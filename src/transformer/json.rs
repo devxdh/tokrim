@@ -13,11 +13,7 @@ pub struct JsonTransformer {
 }
 
 impl Transformer for JsonTransformer {
-    fn transform(
-        &self,
-        input: &[u8],
-        _ctx: &TransformContext<'_>,
-    ) -> TransformResult {
+    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
         // If upstream returned malformed JSON, pass through untouched rather than corrupting data.
         let Ok(mut val) = serde_json::from_slice::<Value>(input) else {
             return TransformResult {
@@ -44,10 +40,7 @@ impl Transformer for JsonTransformer {
     }
 }
 
-fn compact_value(
-    val: &mut Value,
-    profile: JsonProfile,
-) {
+fn compact_value(val: &mut Value, profile: JsonProfile) {
     match val {
         Value::Object(map) => {
             let keys: Vec<String> = map.keys().cloned().collect();

@@ -50,10 +50,7 @@ pub fn find_upstream_binary(target_name: &str) -> Option<PathBuf> {
 
 /// Spawns the underlying binary with `stdin` and `stderr` inherited so errors and
 /// prompts stream directly without buffering, capturing `stdout` for compaction.
-pub fn execute_and_capture(
-    binary_path: &PathBuf,
-    args: &[String],
-) -> io::Result<ExecutionOutput> {
+pub fn execute_and_capture(binary_path: &PathBuf, args: &[String]) -> io::Result<ExecutionOutput> {
     let mut child = Command::new(binary_path)
         .args(args)
         .stdin(Stdio::inherit())
@@ -71,10 +68,7 @@ pub fn execute_and_capture(
 }
 
 /// Executes the underlying binary with all streams inherited (full passthrough).
-pub fn execute_passthrough(
-    binary_path: &PathBuf,
-    args: &[String],
-) -> io::Result<ExitStatus> {
+pub fn execute_passthrough(binary_path: &PathBuf, args: &[String]) -> io::Result<ExitStatus> {
     Command::new(binary_path)
         .args(args)
         .stdin(Stdio::inherit())

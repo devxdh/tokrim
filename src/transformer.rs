@@ -20,9 +20,5 @@ pub struct TransformResult {
 
 /// Rule-based output compactor (no LLM calls).
 pub trait Transformer {
-    fn transform(
-        &self,
-        input: &[u8],
-        ctx: &TransformContext<'_>,
-    ) -> TransformResult;
+    fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult;
 }

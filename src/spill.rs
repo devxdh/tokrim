@@ -135,10 +135,7 @@ pub fn maybe_spill(
 }
 
 /// Removes `.raw` files in `dir` older than `ttl_secs`.
-pub fn prune_expired(
-    dir: &Path,
-    ttl_secs: u64,
-) -> io::Result<usize> {
+pub fn prune_expired(dir: &Path, ttl_secs: u64) -> io::Result<usize> {
     if !dir.exists() {
         return Ok(0);
     }
@@ -176,10 +173,7 @@ fn ensure_private_dir(dir: &Path) -> io::Result<()> {
 
 /// Caps oversized outputs at `max_bytes` while prioritizing failure/error lines
 /// in the middle of logs so middle-of-run CI failures aren't silently sliced out.
-fn error_focused_cap_utf8(
-    bytes: &[u8],
-    max_bytes: usize,
-) -> Vec<u8> {
+fn error_focused_cap_utf8(bytes: &[u8], max_bytes: usize) -> Vec<u8> {
     if bytes.len() <= max_bytes {
         return bytes.to_vec();
     }
@@ -242,10 +236,7 @@ fn is_error_line(line: &str) -> bool {
         || line.contains("FAILED")
 }
 
-fn floor_char_boundary(
-    s: &str,
-    mut idx: usize,
-) -> usize {
+fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
     if idx >= s.len() {
         return s.len();
     }
@@ -255,10 +246,7 @@ fn floor_char_boundary(
     idx
 }
 
-fn ceil_char_boundary(
-    s: &str,
-    mut idx: usize,
-) -> usize {
+fn ceil_char_boundary(s: &str, mut idx: usize) -> usize {
     if idx >= s.len() {
         return s.len();
     }

@@ -8,8 +8,7 @@ name = "tkr"
 path = "src/main.rs"
 
 [dependencies]
-# Multi-pattern SIMD string and byte search
-aho-corasick = "1.1"
+# Fast SIMD byte search
 memchr = "2.7"
 
 # Fast pseudorandom file suffix generator

@@ -6,11 +6,7 @@ use crate::transformer::{TransformContext, TransformResult, Transformer};
 pub struct LogsTransformer;
 
 impl Transformer for LogsTransformer {
-    fn transform(
-        &self,
-        input: &[u8],
-        _ctx: &TransformContext<'_>,
-    ) -> TransformResult {
+    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
         let Ok(text) = std::str::from_utf8(input) else {
             return TransformResult {
                 output: input.to_vec(),
@@ -84,11 +80,7 @@ fn split_gh_log_prefix(line: &str) -> (Option<(&str, &str)>, &str) {
     (None, line)
 }
 
-fn flush_line(
-    out: &mut String,
-    line: &str,
-    repeat_count: usize,
-) {
+fn flush_line(out: &mut String, line: &str, repeat_count: usize) {
     out.push_str(line);
     if repeat_count > 0 {
         out.push_str(&format!(" (x{})", repeat_count + 1));

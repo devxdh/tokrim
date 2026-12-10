@@ -9,11 +9,7 @@ use crate::transformer::{TransformContext, TransformResult, Transformer};
 pub struct HtmlTransformer;
 
 impl Transformer for HtmlTransformer {
-    fn transform(
-        &self,
-        input: &[u8],
-        _ctx: &TransformContext<'_>,
-    ) -> TransformResult {
+    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
         let Ok(raw_text) = std::str::from_utf8(input) else {
             return TransformResult {
                 output: input.to_vec(),
@@ -67,10 +63,7 @@ fn select_main_region(html: &str) -> &str {
 
 /// Finds the inner slice between `<tag...>` and its last `</tag>`.
 /// Checks tag boundaries (`>` or whitespace) so `<main` won't match `<main-header>`.
-fn extract_tag_inner<'a>(
-    html: &'a str,
-    tag: &str,
-) -> Option<&'a str> {
+fn extract_tag_inner<'a>(html: &'a str, tag: &str) -> Option<&'a str> {
     let lower = html.to_ascii_lowercase();
     let open_pat = format!("<{}", tag);
     let close_pat = format!("</{}>", tag);
@@ -298,10 +291,7 @@ fn decode_entities(s: &str) -> String {
         .replace("&nbsp;", " ")
 }
 
-fn push_collapsed_text(
-    out: &mut String,
-    text: &str,
-) {
+fn push_collapsed_text(out: &mut String, text: &str) {
     let mut prev_space = out.ends_with(' ') || out.ends_with('\n') || out.is_empty();
     for ch in text.chars() {
         if ch.is_whitespace() {

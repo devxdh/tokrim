@@ -67,10 +67,7 @@ pub fn parse_invocation(argv: &[String]) -> Option<(TargetTool, Vec<String>)> {
 
 /// Returns true when `tkr` should bypass compaction and pass through directly.
 /// Uses an allowlist for `gh` subcommands so auth/git/interactive commands are never touched.
-pub fn should_bypass(
-    tool: TargetTool,
-    args: &[String],
-) -> bool {
+pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
     if std::env::var_os("TOKRIM_BYPASS").is_some_and(|v| v == "1") {
         return true;
     }
@@ -142,11 +139,7 @@ fn is_gh_allowlisted(args: &[String]) -> bool {
 }
 
 /// Picks the transformer pipeline for `(tool, args, payload)`.
-pub fn select_pipeline(
-    tool: TargetTool,
-    args: &[String],
-    payload: &[u8],
-) -> Pipeline {
+pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pipeline {
     if std::str::from_utf8(payload).is_err() {
         return Pipeline::Passthrough;
     }

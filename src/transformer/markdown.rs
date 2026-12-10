@@ -4,11 +4,7 @@ use crate::transformer::{TransformContext, TransformResult, Transformer};
 pub struct MarkdownTransformer;
 
 impl Transformer for MarkdownTransformer {
-    fn transform(
-        &self,
-        input: &[u8],
-        _ctx: &TransformContext<'_>,
-    ) -> TransformResult {
+    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
         let Ok(text) = std::str::from_utf8(input) else {
             return TransformResult {
                 output: input.to_vec(),
@@ -32,10 +28,7 @@ pub fn compact(input: &str) -> String {
 }
 
 /// Same as [`compact`], with explicit control over optional bot promo footer stripping.
-pub fn compact_with_options(
-    input: &str,
-    strip_bot_footers: bool,
-) -> String {
+pub fn compact_with_options(input: &str, strip_bot_footers: bool) -> String {
     let mut out = String::with_capacity(input.len());
     let mut in_fence: Option<char> = None;
     let mut in_comment = false;
@@ -129,11 +122,7 @@ fn strip_inline_bloat(line: &str) -> String {
     s
 }
 
-fn strip_delimited(
-    input: &str,
-    start_pat: &str,
-    end_pat: &str,
-) -> String {
+fn strip_delimited(input: &str, start_pat: &str, end_pat: &str) -> String {
     let mut res = String::with_capacity(input.len());
     let mut rest = input;
     while let Some(start) = rest.find(start_pat) {
