@@ -1,0 +1,220 @@
+use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetTool {
+    Gh,
+    Curl,
+    Unknown,
+}
+
+impl TargetTool {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TargetTool::Gh => "gh",
+            TargetTool::Curl => "curl",
+            TargetTool::Unknown => "unknown",
+        }
+    }
+
+    fn from_name(name: &str) -> Self {
+        match name {
+            "gh" => TargetTool::Gh,
+            "curl" => TargetTool::Curl,
+            _ => TargetTool::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JsonProfile {
+    GitHub,
+    Generic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pipeline {
+    Markdown,
+    Logs,
+    Json(JsonProfile),
+    Html,
+    Passthrough,
+}
+
+/// Parses either shim invocation (`gh pr view 1`) or explicit invocation (`tkr gh pr view 1`).
+pub fn parse_invocation(argv: &[String]) -> Option<(TargetTool, Vec<String>)> {
+    let first = argv.first()?;
+    let bin_name = Path::new(first)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(first.as_str());
+
+    match TargetTool::from_name(bin_name) {
+        TargetTool::Gh | TargetTool::Curl => {
+            Some((TargetTool::from_name(bin_name), argv[1..].to_vec()))
+        }
+        TargetTool::Unknown => {
+            let second = argv.get(1)?;
+            let tool = TargetTool::from_name(second.as_str());
+            if tool == TargetTool::Unknown {
+                None
+            } else {
+                Some((tool, argv[2..].to_vec()))
+            }
+        }
+    }
+}
+
+/// Returns true when `tkr` should bypass compaction and pass through directly.
+/// Uses an allowlist for `gh` subcommands so auth/git/interactive commands are never touched.
+pub fn should_bypass(
+    tool: TargetTool,
+    args: &[String],
+) -> bool {
+    if std::env::var_os("TOKRIM_BYPASS").is_some_and(|v| v == "1") {
+        return true;
+    }
+
+    match tool {
+        TargetTool::Gh => {
+            for arg in args {
+                if matches!(
+                    arg.as_str(),
+                    "--jq" | "-q" | "--template" | "-t" | "--help" | "-h" | "--version"
+                ) || arg.starts_with("--jq=")
+                    || arg.starts_with("--template=")
+                {
+                    return true;
+                }
+            }
+            !is_gh_allowlisted(args)
+        }
+        TargetTool::Curl => args.iter().any(|arg| {
+            matches!(
+                arg.as_str(),
+                "-o" | "--output"
+                    | "-O"
+                    | "--remote-name"
+                    | "-I"
+                    | "--head"
+                    | "-T"
+                    | "--upload-file"
+                    | "-w"
+                    | "--write-out"
+                    | "-h"
+                    | "--help"
+                    | "-V"
+                    | "--version"
+            ) || arg.starts_with("--output=")
+        }),
+        TargetTool::Unknown => true,
+    }
+}
+
+fn gh_positional_subcommands(args: &[String]) -> (&str, &str) {
+    let mut first = "";
+    let mut second = "";
+    for arg in args {
+        if arg.starts_with('-') {
+            continue;
+        }
+        if first.is_empty() {
+            first = arg.as_str();
+        } else {
+            second = arg.as_str();
+            break;
+        }
+    }
+    (first, second)
+}
+
+fn is_gh_allowlisted(args: &[String]) -> bool {
+    let (cmd, sub) = gh_positional_subcommands(args);
+    matches!(
+        (cmd, sub),
+        ("api", _)
+            | ("pr", "view")
+            | ("pr", "comment")
+            | ("issue", "view")
+            | ("issue", "comment")
+            | ("run", "view")
+    )
+}
+
+/// Selects the deterministic transformer pipeline for `(tool, args, payload)`.
+pub fn select_pipeline(
+    tool: TargetTool,
+    args: &[String],
+    payload: &[u8],
+) -> Pipeline {
+    if std::str::from_utf8(payload).is_err() {
+        return Pipeline::Passthrough;
+    }
+
+    match tool {
+        TargetTool::Gh => {
+            let (cmd, sub) = gh_positional_subcommands(args);
+            let has_json_flag = args
+                .iter()
+                .any(|a| a == "--json" || a.starts_with("--json="));
+            if cmd == "api" || has_json_flag {
+                return Pipeline::Json(JsonProfile::GitHub);
+            }
+            if cmd == "run" && sub == "view" {
+                let has_log = args.iter().any(|a| a == "--log" || a == "--log-failed");
+                return if has_log {
+                    Pipeline::Logs
+                } else {
+                    Pipeline::Passthrough
+                };
+            }
+            if matches!(
+                (cmd, sub),
+                ("pr", "view") | ("pr", "comment") | ("issue", "view") | ("issue", "comment")
+            ) {
+                return Pipeline::Markdown;
+            }
+            Pipeline::Passthrough
+        }
+        TargetTool::Curl => {
+            let body = strip_http_headers_if_present(payload);
+            let trimmed = trim_ascii_start(body);
+            if trimmed.starts_with(b"{") || trimmed.starts_with(b"[") {
+                return Pipeline::Json(JsonProfile::Generic);
+            }
+            if looks_like_html(trimmed) {
+                return Pipeline::Html;
+            }
+            Pipeline::Passthrough
+        }
+        TargetTool::Unknown => Pipeline::Passthrough,
+    }
+}
+
+fn strip_http_headers_if_present(payload: &[u8]) -> &[u8] {
+    if payload.starts_with(b"HTTP/") {
+        if let Some(pos) = payload.windows(4).position(|w| w == b"\r\n\r\n") {
+            return &payload[pos + 4..];
+        }
+    }
+    payload
+}
+
+fn trim_ascii_start(bytes: &[u8]) -> &[u8] {
+    let idx = bytes
+        .iter()
+        .position(|b| !b.is_ascii_whitespace())
+        .unwrap_or(bytes.len());
+    &bytes[idx..]
+}
+
+fn looks_like_html(bytes: &[u8]) -> bool {
+    let sample_len = bytes.len().min(1024);
+    let sample = String::from_utf8_lossy(&bytes[..sample_len]).to_ascii_lowercase();
+    sample.contains("<!doctype")
+        || sample.contains("<html")
+        || sample.contains("<head")
+        || sample.contains("<body")
+        || sample.contains("<main")
+        || sample.contains("<article")
+        || sample.contains("<div")
+}
