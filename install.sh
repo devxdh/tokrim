@@ -85,10 +85,36 @@ main() {
   install -m 0755 "${tmp_dir}/${BIN_NAME}" "${INSTALL_DIR}/${BIN_NAME}"
 
   echo "Installed ${BIN_NAME} to ${INSTALL_DIR}/${BIN_NAME}"
+  configure_gemini_md
   case ":${PATH}:" in
     *":${INSTALL_DIR}:"*) ;;
     *) echo "Add ${INSTALL_DIR} to your PATH: export PATH=\"${INSTALL_DIR}:\$PATH\"" ;;
   esac
+}
+
+configure_gemini_md() {
+  if [ "${TOKRIM_NO_GEMINI:-0}" = "1" ]; then
+    return
+  fi
+
+  local gemini_dir="${HOME}/.gemini"
+  local gemini_file="${gemini_dir}/GEMINI.md"
+
+  mkdir -p "$gemini_dir"
+  if [ ! -f "$gemini_file" ]; then
+    cat > "$gemini_file" <<'EOF'
+## Token-Saving CLI & Web Rules
+- **TKR for GitHub & HTTP:** Prefix `gh` (`pr view`, `issue view`, `run view --log*`, `api`) and `curl` commands with `tkr` (`tkr gh ...`, `tkr curl ...`). Never chain `rtk` and `tkr` together.
+- **TKR Raw Recovery:** When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]`, inspect that `.raw` file locally with `grep` or `head` instead of re-running the command.
+EOF
+    echo "Created ${gemini_file} with tkr rules"
+  elif ! grep -q "tkr gh" "$gemini_file" 2>/dev/null; then
+    cat >> "$gemini_file" <<'EOF'
+- **TKR for GitHub & HTTP:** Prefix `gh` (`pr view`, `issue view`, `run view --log*`, `api`) and `curl` commands with `tkr` (`tkr gh ...`, `tkr curl ...`). Never chain `rtk` and `tkr` together.
+- **TKR Raw Recovery:** When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]`, inspect that `.raw` file locally with `grep` or `head` instead of re-running the command.
+EOF
+    echo "Appended tkr rules to ${gemini_file}"
+  fi
 }
 
 main "$@"

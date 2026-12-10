@@ -56,6 +56,23 @@ try {
     }
 
     Write-Host "Installed $BinName to $(Join-Path $InstallDir $BinName)"
+
+    if ($env:TOKRIM_NO_GEMINI -ne '1') {
+        $GeminiDir = Join-Path $HOME '.gemini'
+        $GeminiFile = Join-Path $GeminiDir 'GEMINI.md'
+        $RuleBlock = @(
+            '- **TKR for GitHub & HTTP:** Prefix `gh` (`pr view`, `issue view`, `run view --log*`, `api`) and `curl` commands with `tkr` (`tkr gh ...`, `tkr curl ...`). Never chain `rtk` and `tkr` together.'
+            '- **TKR Raw Recovery:** When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]`, inspect that `.raw` file locally with `grep` or `head` instead of re-running the command.'
+        )
+        New-Item -ItemType Directory -Force -Path $GeminiDir | Out-Null
+        if (-not (Test-Path $GeminiFile)) {
+            @('## Token-Saving CLI & Web Rules') + $RuleBlock | Set-Content -Path $GeminiFile -Encoding UTF8
+            Write-Host "Created $GeminiFile with tkr rules"
+        } elseif (-not (Select-String -Path $GeminiFile -Pattern 'tkr gh' -SimpleMatch -Quiet)) {
+            $RuleBlock | Add-Content -Path $GeminiFile -Encoding UTF8
+            Write-Host "Appended tkr rules to $GeminiFile"
+        }
+    }
 }
 finally {
     Remove-Item -Path $TmpDir -Recurse -Force -ErrorAction SilentlyContinue
