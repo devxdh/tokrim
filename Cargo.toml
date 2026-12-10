@@ -2,6 +2,13 @@
 name = "tokrim"
 version = "0.1.1"
 edition = "2024"
+description = "Trim noisy gh CLI and curl/wget output for AI coding agents in one fast Rust binary."
+license = "MIT"
+repository = "https://github.com/devxdh/tokrim"
+homepage = "https://github.com/devxdh/tokrim"
+readme = "README.md"
+keywords = ["cli", "github", "llm", "ai-agents", "token-reduction"]
+categories = ["command-line-utilities", "development-tools"]
 
 [[bin]]
 name = "tkr"
