@@ -1,5 +1,5 @@
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
 const RULE_BLOCK: &str = "\
@@ -77,14 +77,16 @@ pub enum InitOutcome {
 /// Runs `tkr init [flags]` against `$HOME` (or `%USERPROFILE%` on Windows).
 pub fn run_init(args: &[String]) -> i32 {
     let mut dry_run = false;
+    let mut auto_yes = false;
     let mut explicit: Vec<AgentTarget> = Vec::new();
     let mut select_all = false;
 
     for arg in args {
         match arg.as_str() {
             "--dry-run" => dry_run = true,
+            "--yes" | "-y" => auto_yes = true,
             "--all" => select_all = true,
-            "--agy" | "--gemini" => explicit.push(AgentTarget::Agy),
+            "--agy" | "--antigravity" | "--gemini" => explicit.push(AgentTarget::Agy),
             "--claude" => explicit.push(AgentTarget::Claude),
             "--codex" => explicit.push(AgentTarget::Codex),
             "--opencode" => explicit.push(AgentTarget::OpenCode),
@@ -127,8 +129,51 @@ pub fn run_init(args: &[String]) -> i32 {
         return 0;
     }
 
-    for target in targets {
-        match apply_to_target(&home, target, dry_run) {
+    // Preview which targets actually need changes before asking for confirmation.
+    let mut pending: Vec<(AgentTarget, PathBuf)> = Vec::new();
+    for &target in &targets {
+        match apply_to_target(&home, target, true) {
+            Ok(InitOutcome::WouldModify(p)) => pending.push((target, p)),
+            Ok(InitOutcome::AlreadyPresent(p)) => {
+                println!(
+                    "[ok]      {} already configured ({})",
+                    target.name(),
+                    p.display()
+                );
+            }
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("tkr init: failed for {}: {}", target.name(), e);
+                return 1;
+            }
+        }
+    }
+
+    if pending.is_empty() {
+        return 0;
+    }
+
+    if dry_run {
+        for (target, p) in &pending {
+            println!("[dry-run] would update {} ({})", target.name(), p.display());
+        }
+        return 0;
+    }
+
+    if !auto_yes {
+        println!("The following config files will be updated:");
+        for (target, p) in &pending {
+            println!("  - {} ({})", target.name(), p.display());
+        }
+        if !confirm_yes("Proceed? [Y/n]: ") {
+            println!("\nSkipped editing files. Paste these lines into your agent config:\n");
+            println!("{}{}", HEADER, RULE_BLOCK);
+            return 0;
+        }
+    }
+
+    for (target, _) in pending {
+        match apply_to_target(&home, target, false) {
             Ok(InitOutcome::Created(p)) => {
                 println!("[created] {} ({})", target.name(), p.display())
             }
@@ -142,9 +187,7 @@ pub fn run_init(args: &[String]) -> i32 {
                     p.display()
                 )
             }
-            Ok(InitOutcome::WouldModify(p)) => {
-                println!("[dry-run] would update {} ({})", target.name(), p.display())
-            }
+            Ok(InitOutcome::WouldModify(_)) => {}
             Err(e) => {
                 eprintln!("tkr init: failed for {}: {}", target.name(), e);
                 return 1;
@@ -153,6 +196,17 @@ pub fn run_init(args: &[String]) -> i32 {
     }
 
     0
+}
+
+fn confirm_yes(prompt: &str) -> bool {
+    print!("{}", prompt);
+    let _ = io::stdout().flush();
+    let mut line = String::new();
+    if io::stdin().lock().read_line(&mut line).is_err() {
+        return false;
+    }
+    let ans = line.trim().to_ascii_lowercase();
+    ans.is_empty() || ans == "y" || ans == "yes"
 }
 
 /// Idempotently creates or appends `tkr` rules for `target` under `home`.
@@ -218,6 +272,7 @@ fn print_help() {
            --opencode   OpenCode (~/.config/opencode/AGENTS.md)\n  \
            --cursor     Cursor (~/.cursor/rules/tokrim.mdc)\n  \
            --windsurf   Windsurf (~/.codeium/windsurf/memories/global_rules.md)\n  \
+           --yes, -y    Skip confirmation prompt\n  \
            --dry-run    Preview changes without writing files"
     );
 }

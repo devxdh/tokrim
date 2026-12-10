@@ -59,7 +59,7 @@ try {
     Write-Host "Installed $BinName to $InstalledBin"
 
     if ($env:TOKRIM_INIT -eq '1') {
-        & $InstalledBin init
+        & $InstalledBin init --yes
     } else {
         Write-Host "Tip: run 'tkr init' to add tkr rules to installed AI agents (agy, claude, codex, opencode, cursor, windsurf)"
     }

@@ -86,7 +86,7 @@ main() {
 
   echo "Installed ${BIN_NAME} to ${INSTALL_DIR}/${BIN_NAME}"
   if [ "${TOKRIM_INIT:-0}" = "1" ]; then
-    "${INSTALL_DIR}/${BIN_NAME}" init
+    "${INSTALL_DIR}/${BIN_NAME}" init --yes
   else
     echo "Tip: run 'tkr init' to add tkr rules to installed AI agents (agy, claude, codex, opencode, cursor, windsurf)"
   fi
