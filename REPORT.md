@@ -41,4 +41,4 @@
 - **Where `tkr` saves the most**: HTML pages (`65–98%`), CI logs (`85%`), large REST JSON responses (`40–88%`).
 - **Where `tkr` intentionally cuts ~0%**: Clean human prose in issues (`asyncapi_issue_2351`), because stripping natural-language bug reports without an LLM would destroy signal.
 - **Spill-to-file recovery**: Every run that dropped >1 KB on a >=4 KB payload or hit the 32 KB soft cap (`asyncapi_run_48542850387`, `github_asyncapi_html`, `wikipedia_rust`, `crates_io_serde_json`, etc.) saved the untouched raw output to `/run/user/<uid>/tokrim/*.raw` (`0600`) and emitted a one-line recovery pointer.
-- **Zero-byte upstream edge case**: `gh pr view 15307 -c` returned `0 B` upstream and `tkr` emitted `1 B` (`\n`). Empty input should ideally pass through as `0 B` (minor polish item).
+- **Empty upstream edge case**: `gh pr view 15307 -c` returned `0 B` upstream and `tkr` emitted `1 B` (`\n`). Empty input should pass through as `0 B` (minor polish item).

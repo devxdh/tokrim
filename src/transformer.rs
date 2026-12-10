@@ -18,7 +18,7 @@ pub struct TransformResult {
     pub compacted: bool,
 }
 
-/// Deterministic, zero-LLM output compactor.
+/// Rule-based output compactor (no LLM calls).
 pub trait Transformer {
     fn transform(
         &self,

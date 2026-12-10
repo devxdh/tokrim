@@ -48,8 +48,8 @@ pub fn find_upstream_binary(target_name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Spawns the underlying binary with `stdin` and `stderr` inherited for zero-latency
-/// error streaming, capturing `stdout` for deterministic compaction.
+/// Spawns the underlying binary with `stdin` and `stderr` inherited so errors and
+/// prompts stream directly without buffering, capturing `stdout` for compaction.
 pub fn execute_and_capture(
     binary_path: &PathBuf,
     args: &[String],
