@@ -93,7 +93,8 @@ main() {
 }
 
 configure_gemini_md() {
-  if [ "${TOKRIM_NO_GEMINI:-0}" = "1" ]; then
+  if [ "${TOKRIM_INIT_GEMINI:-0}" != "1" ]; then
+    echo "Tip: re-run with TOKRIM_INIT_GEMINI=1 to add tkr rules to ~/.gemini/GEMINI.md"
     return
   fi
 

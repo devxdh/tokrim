@@ -57,7 +57,7 @@ try {
 
     Write-Host "Installed $BinName to $(Join-Path $InstallDir $BinName)"
 
-    if ($env:TOKRIM_NO_GEMINI -ne '1') {
+    if ($env:TOKRIM_INIT_GEMINI -eq '1') {
         $GeminiDir = Join-Path $HOME '.gemini'
         $GeminiFile = Join-Path $GeminiDir 'GEMINI.md'
         $RuleBlock = @(
@@ -72,6 +72,8 @@ try {
             $RuleBlock | Add-Content -Path $GeminiFile -Encoding UTF8
             Write-Host "Appended tkr rules to $GeminiFile"
         }
+    } else {
+        Write-Host 'Tip: set $env:TOKRIM_INIT_GEMINI = "1" before running to add tkr rules to ~/.gemini/GEMINI.md'
     }
 }
 finally {
