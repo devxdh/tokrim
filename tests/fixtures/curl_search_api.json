@@ -1,0 +1,22 @@
+{
+  "query": "rust simd memchr",
+  "took_ms": 14,
+  "next_page_token": null,
+  "warnings": [],
+  "meta": {},
+  "results": [
+    {
+      "title": "memchr - Rust",
+      "url": "https://docs.rs/memchr/latest/memchr/",
+      "snippet": "Fast   byte   search   using SIMD.",
+      "thumbnail": null,
+      "tags": []
+    },
+    {
+      "title": "BurntSushi/memchr",
+      "url": "https://github.com/BurntSushi/memchr",
+      "snippet": "Optimized string search primitives.",
+      "thumbnail": null
+    }
+  ]
+}

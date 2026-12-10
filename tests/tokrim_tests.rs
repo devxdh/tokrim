@@ -1,0 +1,588 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::Command;
+
+use tokrim::router::{
+    JsonProfile, Pipeline, TargetTool, parse_invocation, select_pipeline, should_bypass,
+};
+use tokrim::spill::{SpillConfig, maybe_spill, prune_expired};
+use tokrim::transformer::html::HtmlTransformer;
+use tokrim::transformer::json::JsonTransformer;
+use tokrim::transformer::logs::LogsTransformer;
+use tokrim::transformer::markdown::MarkdownTransformer;
+use tokrim::transformer::{TransformContext, Transformer};
+
+fn fixture(name: &str) -> Vec<u8> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(name);
+    fs::read(&path).unwrap_or_else(|e| panic!("failed to read fixture {}: {}", path.display(), e))
+}
+
+fn s(slice: &[&str]) -> Vec<String> {
+    slice.iter().map(|x| (*x).to_string()).collect()
+}
+
+// ============================================================================
+// 1. Router & Bypass Tests
+// ============================================================================
+
+#[test]
+fn router_parses_explicit_and_shim_invocations() {
+    let explicit_gh = s(&["tkr", "gh", "pr", "view", "42"]);
+    assert_eq!(
+        parse_invocation(&explicit_gh),
+        Some((TargetTool::Gh, s(&["pr", "view", "42"])))
+    );
+
+    let explicit_curl = s(&["/usr/local/bin/tkr", "curl", "-s", "https://example.com"]);
+    assert_eq!(
+        parse_invocation(&explicit_curl),
+        Some((TargetTool::Curl, s(&["-s", "https://example.com"])))
+    );
+
+    let shim_gh = s(&["/home/dev/.local/bin/gh", "issue", "view", "7"]);
+    assert_eq!(
+        parse_invocation(&shim_gh),
+        Some((TargetTool::Gh, s(&["issue", "view", "7"])))
+    );
+
+    let shim_curl = s(&["curl", "https://docs.rs"]);
+    assert_eq!(
+        parse_invocation(&shim_curl),
+        Some((TargetTool::Curl, s(&["https://docs.rs"])))
+    );
+}
+
+#[test]
+fn router_bypasses_machine_and_file_flags() {
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&["api", "repos/a/b", "--jq", ".name"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&["pr", "view", "1", "-q", ".title"])
+    ));
+    assert!(should_bypass(TargetTool::Gh, &s(&["auth", "status"])));
+    assert!(should_bypass(TargetTool::Gh, &s(&["pr", "checkout", "42"])));
+    assert!(!should_bypass(TargetTool::Gh, &s(&["pr", "view", "42"])));
+    assert!(!should_bypass(TargetTool::Gh, &s(&["api", "repos/a/b"])));
+
+    assert!(should_bypass(
+        TargetTool::Curl,
+        &s(&["-o", "page.html", "https://example.com"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Curl,
+        &s(&["-I", "https://example.com"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Curl,
+        &s(&["-s", "https://example.com"])
+    ));
+}
+
+#[test]
+fn router_selects_expected_pipelines() {
+    assert_eq!(
+        select_pipeline(TargetTool::Gh, &s(&["pr", "view", "42"]), b"# PR"),
+        Pipeline::Markdown
+    );
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Gh,
+            &s(&["run", "view", "1", "--log-failed"]),
+            b"2026-12-10T00:00:00Z err"
+        ),
+        Pipeline::Logs
+    );
+    assert_eq!(
+        select_pipeline(TargetTool::Gh, &s(&["api", "repos/a/b"]), b"{\"id\":1}"),
+        Pipeline::Json(JsonProfile::GitHub)
+    );
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Gh,
+            &s(&["pr", "view", "--json", "title"]),
+            b"{\"title\":\"x\"}"
+        ),
+        Pipeline::Json(JsonProfile::GitHub)
+    );
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Curl,
+            &s(&["-s", "https://example.com"]),
+            b"<!DOCTYPE html><html></html>"
+        ),
+        Pipeline::Html
+    );
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Curl,
+            &s(&["-s", "https://api.search.com"]),
+            b"{\"results\":[]}"
+        ),
+        Pipeline::Json(JsonProfile::Generic)
+    );
+    // Non-UTF8 binary payload must always pass through untouched
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Curl,
+            &s(&["-s", "https://example.com/bin"]),
+            &[0xff, 0xfe, 0x00, 0x80]
+        ),
+        Pipeline::Passthrough
+    );
+}
+
+// ============================================================================
+// 2. Transformer Fixture Tests (Realistic Benchmarks)
+// ============================================================================
+
+#[test]
+fn markdown_compacts_gh_pr_view_and_preserves_code_and_details() {
+    let raw = fixture("gh_pr_view.md");
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["pr", "view", "42"]),
+    };
+    let res = MarkdownTransformer.transform(&raw, &ctx);
+    let out = String::from_utf8(res.output).expect("valid utf8");
+
+    assert!(res.compacted);
+    // Bloat removed
+    assert!(!out.contains("bot-telemetry"));
+    assert!(!out.contains("img.shields.io"));
+    assert!(!out.contains("PHN2Zy"));
+    assert!(!out.contains("<svg width=\"24\""));
+    // <details> unfolded so review findings are visible
+    assert!(out.contains("Review findings (1 critical)"));
+    assert!(out.contains("stderr` should be inherited"));
+    assert!(!out.contains("<details>"));
+    // Code block 100% preserved
+    assert!(out.contains("const SVG: &str = \"<svg><path d=\\\"M0 0\\\"/></svg>\";"));
+    assert!(out.contains("<!-- keep this inside code block -->"));
+    assert!(out.contains("data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="));
+    // Meaningful size reduction
+    assert!(
+        out.len() * 100 <= raw.len() * 60,
+        "expected >=40% reduction, got {} -> {}",
+        raw.len(),
+        out.len()
+    );
+}
+
+#[test]
+fn logs_compacts_ci_failure_and_keeps_compiler_error() {
+    let raw = fixture("gh_run_failed.log");
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["run", "view", "100", "--log-failed"]),
+    };
+    let res = LogsTransformer.transform(&raw, &ctx);
+    let out = String::from_utf8(res.output).expect("valid utf8");
+
+    assert!(res.compacted);
+    // Timestamps and ANSI escapes stripped
+    assert!(!out.contains("2026-12-10T12:00:01"));
+    assert!(!out.contains("\x1b["));
+    // Repeated "Downloading crates..." deduplicated
+    assert_eq!(out.matches("Downloading crates...").count(), 1);
+    // Compiler error preserved verbatim
+    assert!(out.contains("error[E0308]: mismatched types"));
+    assert!(out.contains("expected `Pipeline`, found integer"));
+    assert!(
+        out.len() * 100 <= raw.len() * 65,
+        "expected >=35% reduction, got {} -> {}",
+        raw.len(),
+        out.len()
+    );
+}
+
+#[test]
+fn json_compacts_github_api_and_embedded_markdown_body() {
+    let raw = fixture("gh_api_pr.json");
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["api", "repos/org/dens/pulls/42"]),
+    };
+    let res = JsonTransformer {
+        profile: JsonProfile::GitHub,
+    }
+    .transform(&raw, &ctx);
+    let out = String::from_utf8(res.output).expect("valid utf8");
+
+    assert!(res.compacted);
+    let parsed: serde_json::Value = serde_json::from_str(&out).expect("must emit valid JSON");
+    // Semantic fields preserved
+    assert_eq!(parsed["number"], 42);
+    assert_eq!(parsed["title"], "feat: add html compactor");
+    assert_eq!(parsed["user"]["login"], "octocat");
+    assert_eq!(parsed["html_url"], "https://github.com/org/dens/pull/42");
+    // Nulls, empties, and GitHub hypermedia bloat stripped
+    assert!(parsed.get("milestone").is_none());
+    assert!(parsed.get("assignees").is_none());
+    assert!(parsed.get("node_id").is_none());
+    assert!(parsed["user"].get("followers_url").is_none());
+    assert!(parsed.get("statuses_url").is_none());
+    // Embedded markdown body also compacted
+    let body = parsed["body"].as_str().expect("body string");
+    assert!(body.contains("Adds fast HTML compaction."));
+    assert!(!body.contains("bot: telemetry"));
+    assert!(!body.contains("PHN2Zz4"));
+    assert!(
+        out.len() * 100 <= raw.len() * 50,
+        "expected >=50% reduction, got {} -> {}",
+        raw.len(),
+        out.len()
+    );
+}
+
+#[test]
+fn json_compacts_http_search_api_cleanly() {
+    let raw = fixture("curl_search_api.json");
+    let ctx = TransformContext {
+        tool: "curl",
+        args: &s(&["-s", "https://api.search.example/v1"]),
+    };
+    let res = JsonTransformer {
+        profile: JsonProfile::Generic,
+    }
+    .transform(&raw, &ctx);
+    let out = String::from_utf8(res.output).expect("valid utf8");
+
+    assert!(res.compacted);
+    let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+    assert_eq!(parsed["results"].as_array().unwrap().len(), 2);
+    assert!(parsed.get("next_page_token").is_none());
+    assert!(parsed.get("warnings").is_none());
+    assert!(parsed.get("meta").is_none());
+    assert_eq!(parsed["results"][0]["title"], "memchr - Rust");
+}
+
+#[test]
+fn html_extracts_main_content_and_preserves_code_blocks() {
+    let raw = fixture("curl_search.html");
+    let ctx = TransformContext {
+        tool: "curl",
+        args: &s(&["-s", "https://docs.rs/memchr"]),
+    };
+    let res = HtmlTransformer.transform(&raw, &ctx);
+    let out = String::from_utf8(res.output).expect("valid utf8");
+
+    assert!(res.compacted);
+    // Chrome, scripts, styles, footer stripped
+    assert!(!out.contains("__NEXT_DATA__"));
+    assert!(!out.contains(".nav { display: flex"));
+    assert!(!out.contains("Pricing"));
+    assert!(!out.contains("Copyright 2026 Example Corp"));
+    // Main content converted to clean markdown
+    assert!(out.contains("# memchr — Fast Byte Search"));
+    assert!(out.contains("searching bytes & substrings."));
+    assert!(out.contains("- Zero-allocation slice scanning"));
+    assert!(out.contains("[official documentation](https://docs.rs/memchr)"));
+    // Code block preserved and entities decoded
+    assert!(out.contains("let pos = memchr::memchr(b'x', haystack); // Option<usize>"));
+    assert!(
+        out.len() * 100 <= raw.len() * 55,
+        "expected >=45% reduction, got {} -> {}",
+        raw.len(),
+        out.len()
+    );
+}
+
+#[test]
+fn html_handles_multibyte_utf8_inside_skipped_subtrees_without_panicking() {
+    // Regression test for panic on `\u{a0}` inside `<nav>`/`<svg>`/`<script>` when skipping.
+    let html = "<!DOCTYPE html><html><body><nav>Menu\u{a0}Item</nav><main><p>Real content here for testing.</p></main></body></html>";
+    let ctx = TransformContext {
+        tool: "curl",
+        args: &s(&["-s", "https://github.com/asyncapi/generator"]),
+    };
+    let res = HtmlTransformer.transform(html.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("Real content here for testing."));
+    assert!(!out.contains("Menu"));
+}
+
+#[test]
+fn logs_strips_gh_tab_delimited_job_step_and_bom() {
+    let raw = "Build\tRun tests\t\u{feff}2026-12-10T12:10:40.1521623Z ##[group]Setup\nBuild\tRun tests\t2026-12-10T12:10:40.1550000Z Compiling dens\nBuild\tRun tests\t2026-12-10T12:10:40.1560000Z error[E0308]: mismatched types\n";
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["run", "view", "1", "--log"]),
+    };
+    let res = LogsTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("=== Build / Run tests ==="));
+    assert!(!out.contains("2026-12-10T12:10:40"));
+    assert!(!out.contains("##[group]"));
+    assert!(out.contains("error[E0308]: mismatched types"));
+}
+
+#[test]
+fn markdown_unfolds_quoted_details_with_picture_and_strips_empty_alt_icons() {
+    let raw = "![](https://sonarsource.github.io/passed-16px.png '') [0 New issues](https://sonarcloud.io)\n> <details>\n> <summary><strong><picture><img src=\"x\"></picture> Run configuration</strong></summary>\n> <dl><dd>\n> - Mode: Auto\n> </dd></dl>\n> </details>\n";
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["pr", "view", "2356", "-c"]),
+    };
+    let res = MarkdownTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(!out.contains("passed-16px.png"));
+    assert!(!out.contains("<picture>"));
+    assert!(!out.contains("<dl>"));
+    assert!(out.contains("### Run configuration"));
+    assert!(out.contains("Mode: Auto"));
+}
+
+// ============================================================================
+// 3. Spill-to-File Tests
+// ============================================================================
+
+#[test]
+fn spill_persists_raw_when_threshold_met_and_sets_0600_perms() {
+    let tmp = std::env::temp_dir().join(format!("tokrim-test-spill-{}", fastrand::u64(..)));
+    let cfg = SpillConfig {
+        dir: tmp.clone(),
+        min_raw_bytes: 4096,
+        min_saved_bytes: 1024,
+        max_output_bytes: 32_768,
+        ttl_secs: 3600,
+        ..Default::default()
+    };
+
+    let raw = vec![b'a'; 6000];
+    let compacted = b"short summary\n";
+
+    let outcome = maybe_spill(&raw, compacted, "gh", &cfg).expect("spill ok");
+    let path = outcome.spill_path.expect("should spill");
+    assert!(path.exists());
+    assert_eq!(fs::read(&path).unwrap(), raw);
+
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+
+    let out_str = String::from_utf8(outcome.output).unwrap();
+    assert!(out_str.contains("short summary"));
+    assert!(out_str.contains("[tkr: compacted"));
+    assert!(out_str.contains(&path.display().to_string()));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn spill_skips_small_payloads_and_caps_huge_compacted_outputs() {
+    let tmp = std::env::temp_dir().join(format!("tokrim-test-cap-{}", fastrand::u64(..)));
+    let cfg = SpillConfig {
+        dir: tmp.clone(),
+        min_raw_bytes: 4096,
+        min_saved_bytes: 1024,
+        max_output_bytes: 512,
+        ttl_secs: 3600,
+        ..Default::default()
+    };
+
+    // Small payload: no spill
+    let small = maybe_spill(b"hello world", b"hello world", "gh", &cfg).unwrap();
+    assert!(small.spill_path.is_none());
+
+    // Huge compacted output (> max_output_bytes): Tier-2 soft cap + spill
+    let huge_compacted = vec![b'x'; 2048];
+    let capped = maybe_spill(&huge_compacted, &huge_compacted, "curl", &cfg).unwrap();
+    assert!(capped.spill_path.is_some());
+    assert!(
+        capped.output.len() < 1024,
+        "soft cap should bound output size"
+    );
+
+    // TTL cleanup (0 secs expires everything)
+    let removed = prune_expired(&tmp, 0).unwrap();
+    assert!(removed >= 1);
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn spill_tier2_prioritizes_middle_error_context_over_naive_head_tail() {
+    let tmp = std::env::temp_dir().join(format!("tokrim-test-errcap-{}", fastrand::u64(..)));
+    let cfg = SpillConfig {
+        dir: tmp.clone(),
+        min_raw_bytes: 4096,
+        min_saved_bytes: 1024,
+        max_output_bytes: 600,
+        ttl_secs: 3600,
+        ..Default::default()
+    };
+
+    // Build a log where the failure is in the exact middle (surrounded by 100+ normal lines).
+    let mut log = String::new();
+    for i in 0..80 {
+        log.push_str(&format!("Compiling crate_{} v0.1.0\n", i));
+    }
+    log.push_str("error[E0308]: middle failure\n  --> src/lib.rs:42:5\n");
+    for i in 80..160 {
+        log.push_str(&format!("Running cleanup step {}\n", i));
+    }
+
+    let outcome = maybe_spill(log.as_bytes(), log.as_bytes(), "gh", &cfg).unwrap();
+    let out_str = String::from_utf8(outcome.output).unwrap();
+    assert!(outcome.spill_path.is_some());
+    assert!(
+        out_str.contains("error[E0308]: middle failure"),
+        "Tier-2 cap must preserve middle error lines, got:\n{}",
+        out_str
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn json_preserves_ssh_url_and_git_url_for_github_repos() {
+    let raw = br#"{
+        "name": "dens",
+        "html_url": "https://github.com/org/dens",
+        "ssh_url": "git@github.com:org/dens.git",
+        "git_url": "git://github.com/org/dens.git",
+        "followers_url": "https://api.github.com/users/org/followers"
+    }"#;
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["api", "repos/org/dens"]),
+    };
+    let res = JsonTransformer {
+        profile: JsonProfile::GitHub,
+    }
+    .transform(raw, &ctx);
+    let parsed: serde_json::Value = serde_json::from_slice(&res.output).unwrap();
+    assert_eq!(parsed["ssh_url"], "git@github.com:org/dens.git");
+    assert_eq!(parsed["git_url"], "git://github.com/org/dens.git");
+    assert!(parsed.get("followers_url").is_none());
+}
+
+#[test]
+fn markdown_strips_bot_promo_footers_when_enabled() {
+    let raw = "Real review comment.\n\nThanks for using [CodeRabbit](https://coderabbit.ai)! It's free for OSS.\n[![Add Dosu to your team](https://img.shields.io/badge/Add%20Dosu-1f6feb)](https://app.dosu.dev)\n";
+    let out = tokrim::transformer::markdown::compact_with_options(raw, true);
+    assert!(out.contains("Real review comment."));
+    assert!(!out.contains("Thanks for using [CodeRabbit]"));
+    assert!(!out.contains("Add Dosu to your team"));
+}
+
+// ============================================================================
+// 4. Real Live Binary Integration Tests (No Mocks!)
+//    Run with: cargo test -- --ignored
+// ============================================================================
+
+#[test]
+#[ignore = "requires live gh auth and network"]
+fn live_gh_pr_view_and_error_exit_code() {
+    let tkr_bin = env!("CARGO_BIN_EXE_tkr");
+
+    // 1. Real PR view against asyncapi/generator
+    let ok_out = Command::new(tkr_bin)
+        .args(["gh", "pr", "view", "2356", "-R", "asyncapi/generator", "-c"])
+        .output()
+        .expect("run tkr gh pr view");
+    assert!(ok_out.status.success());
+    let stdout = String::from_utf8_lossy(&ok_out.stdout);
+    assert!(stdout.contains("protobufjs"));
+
+    // 2. Real non-zero exit code & stderr propagation on non-existent PR
+    let err_out = Command::new(tkr_bin)
+        .args(["gh", "pr", "view", "999999999", "-R", "asyncapi/generator"])
+        .output()
+        .expect("run tkr gh pr view on missing PR");
+    assert!(!err_out.status.success());
+    assert!(!err_out.stderr.is_empty());
+}
+
+#[test]
+#[ignore = "requires live gh auth and network"]
+fn live_gh_api_preserves_ssh_url() {
+    let tkr_bin = env!("CARGO_BIN_EXE_tkr");
+    let out = Command::new(tkr_bin)
+        .args(["gh", "api", "repos/asyncapi/generator"])
+        .output()
+        .expect("run tkr gh api");
+    assert!(out.status.success());
+    let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(parsed["ssh_url"], "git@github.com:asyncapi/generator.git");
+    assert!(parsed.get("followers_url").is_none());
+}
+
+#[test]
+#[ignore = "requires live network"]
+fn live_curl_docs_rs_compacts_cleanly() {
+    let tkr_bin = env!("CARGO_BIN_EXE_tkr");
+    let out = Command::new(tkr_bin)
+        .args(["curl", "-sL", "https://docs.rs/memchr/latest/memchr/"])
+        .output()
+        .expect("run tkr curl");
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("memchr"));
+    assert!(!stdout.contains("<script>"));
+}
+
+#[test]
+#[ignore = "requires live gh auth and network"]
+fn live_gh_issue_view_preserves_issue_details() {
+    let tkr_bin = env!("CARGO_BIN_EXE_tkr");
+    let out = Command::new(tkr_bin)
+        .args(["gh", "issue", "view", "2351", "-R", "asyncapi/generator"])
+        .output()
+        .expect("run tkr gh issue view");
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("SyntaxError"));
+}
+
+#[test]
+#[ignore = "requires live gh auth and network"]
+fn live_gh_run_view_logs_caps_and_spills_raw_file() {
+    let tmp = std::env::temp_dir().join(format!("tokrim-live-log-{}", fastrand::u64(..)));
+    let tkr_bin = env!("CARGO_BIN_EXE_tkr");
+    let out = Command::new(tkr_bin)
+        .args([
+            "gh",
+            "run",
+            "view",
+            "48542850387",
+            "-R",
+            "asyncapi/generator",
+            "--log",
+        ])
+        .env("TOKRIM_SPILL_DIR", &tmp)
+        .output()
+        .expect("run tkr gh run view --log");
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.len() < 40_000,
+        "expected Tier-2 cap, got {} bytes",
+        stdout.len()
+    );
+    assert!(stdout.contains("[tkr: compacted"));
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+#[ignore = "requires live network"]
+fn live_curl_github_html_compacts_and_spills() {
+    let tmp = std::env::temp_dir().join(format!("tokrim-live-html-{}", fastrand::u64(..)));
+    let tkr_bin = env!("CARGO_BIN_EXE_tkr");
+    let out = Command::new(tkr_bin)
+        .args(["curl", "-sL", "https://github.com/asyncapi/generator"])
+        .env("TOKRIM_SPILL_DIR", &tmp)
+        .output()
+        .expect("run tkr curl github");
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("generator"));
+    assert!(stdout.contains("[tkr: compacted"));
+    let _ = fs::remove_dir_all(&tmp);
+}
