@@ -28,7 +28,18 @@ Measured against live GitHub repositories and HTTPS endpoints (full breakdown in
 
 ## Quickstart
 
-### 1. Build & Install
+### 1. Install
+**Linux / macOS** (verifies SHA-256 checksum, installs `tkr` to `~/.local/bin`):
+```bash
+curl -fsSL https://raw.githubusercontent.com/devxdh/tokrim/main/install.sh | bash
+```
+
+**Windows (PowerShell)** (verifies SHA-256 checksum, installs `tkr.exe` to `%LOCALAPPDATA%\tokrim\bin`):
+```powershell
+irm https://raw.githubusercontent.com/devxdh/tokrim/main/install.ps1 | iex
+```
+
+**From source (Cargo)**:
 ```bash
 git clone https://github.com/devxdh/tokrim.git
 cd tokrim
