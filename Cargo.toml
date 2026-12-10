@@ -1,0 +1,29 @@
+[package]
+name = "tokrim"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "tkr"
+path = "src/main.rs"
+
+[dependencies]
+# Multi-pattern SIMD string and byte search
+aho-corasick = "1.1"
+memchr = "2.7"
+
+# POSIX file descriptor inspection and UID checks
+libc = "0.2"
+
+# Fast pseudorandom file suffix generator
+fastrand = "2.1"
+
+# In-place / streaming JSON parsing for `gh api` responses
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
