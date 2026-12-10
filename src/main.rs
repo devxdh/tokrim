@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, exit};
 
@@ -19,10 +20,7 @@ fn main() {
     };
 
     let Some(upstream) = runner::find_upstream_binary(tool.as_str()) else {
-        eprintln!(
-            "tkr: upstream binary '{}' not found in PATH",
-            tool.as_str()
-        );
+        eprintln!("tkr: upstream binary '{}' not found in PATH", tool.as_str());
         exit(127);
     };
 
@@ -69,10 +67,10 @@ fn main() {
             }
             match spill::maybe_spill(&exec.stdout, &transformed.output, tool.as_str(), &cfg) {
                 Ok(outcome) => {
-                    if !cfg.pointer_on_stdout {
-                        if let Some(ptr) = outcome.pointer {
-                            eprintln!("{}", ptr);
-                        }
+                    if !cfg.pointer_on_stdout
+                        && let Some(ptr) = outcome.pointer
+                    {
+                        eprintln!("{}", ptr);
                     }
                     outcome.output
                 }
@@ -81,11 +79,11 @@ fn main() {
         }
     };
 
-    if let Err(e) = io::stdout().write_all(&final_bytes) {
-        if e.kind() != io::ErrorKind::BrokenPipe {
-            eprintln!("tkr: failed to write stdout: {}", e);
-            exit(1);
-        }
+    if let Err(e) = io::stdout().write_all(&final_bytes)
+        && e.kind() != io::ErrorKind::BrokenPipe
+    {
+        eprintln!("tkr: failed to write stdout: {}", e);
+        exit(1);
     }
 
     exit(exit_code_from_status(exec.status));
@@ -93,10 +91,11 @@ fn main() {
 
 fn exit_code_from_status(status: ExitStatus) -> i32 {
     if let Some(code) = status.code() {
-        code
-    } else if let Some(sig) = status.signal() {
-        128 + sig
-    } else {
-        1
+        return code;
     }
+    #[cfg(unix)]
+    if let Some(sig) = status.signal() {
+        return 128 + sig;
+    }
+    1
 }

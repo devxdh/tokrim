@@ -43,10 +43,11 @@ pub enum Pipeline {
 /// Parses either shim invocation (`gh pr view 1`) or explicit invocation (`tkr gh pr view 1`).
 pub fn parse_invocation(argv: &[String]) -> Option<(TargetTool, Vec<String>)> {
     let first = argv.first()?;
-    let bin_name = Path::new(first)
+    let raw_name = Path::new(first)
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(first.as_str());
+    let bin_name = raw_name.strip_suffix(".exe").unwrap_or(raw_name);
 
     match TargetTool::from_name(bin_name) {
         TargetTool::Gh | TargetTool::Curl => {
@@ -191,10 +192,10 @@ pub fn select_pipeline(
 }
 
 fn strip_http_headers_if_present(payload: &[u8]) -> &[u8] {
-    if payload.starts_with(b"HTTP/") {
-        if let Some(pos) = payload.windows(4).position(|w| w == b"\r\n\r\n") {
-            return &payload[pos + 4..];
-        }
+    if payload.starts_with(b"HTTP/")
+        && let Some(pos) = payload.windows(4).position(|w| w == b"\r\n\r\n")
+    {
+        return &payload[pos + 4..];
     }
     payload
 }

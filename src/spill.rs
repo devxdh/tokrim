@@ -1,5 +1,6 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -41,18 +42,25 @@ pub struct SpillOutcome {
 
 /// Resolves a user-isolated ephemeral runtime directory for raw output recovery.
 pub fn resolve_spill_dir() -> PathBuf {
-    if let Ok(custom) = std::env::var("TOKRIM_SPILL_DIR") {
-        if !custom.is_empty() {
-            return PathBuf::from(custom);
-        }
+    if let Ok(custom) = std::env::var("TOKRIM_SPILL_DIR")
+        && !custom.is_empty()
+    {
+        return PathBuf::from(custom);
     }
-    if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR") {
-        if !runtime_dir.is_empty() {
-            return PathBuf::from(runtime_dir).join("tokrim");
-        }
+    if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR")
+        && !runtime_dir.is_empty()
+    {
+        return PathBuf::from(runtime_dir).join("tokrim");
     }
-    let uid = unsafe { libc::getuid() };
-    std::env::temp_dir().join(format!("tokrim-{}", uid))
+    #[cfg(unix)]
+    {
+        let uid = unsafe { libc::getuid() };
+        std::env::temp_dir().join(format!("tokrim-{}", uid))
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::temp_dir().join("tokrim")
+    }
 }
 
 /// Persists `raw` to an isolated `0600` file when significant compaction occurred
@@ -86,11 +94,11 @@ pub fn maybe_spill(
     let filename = format!("{}-{}-{:08x}.raw", tool, epoch, suffix);
     let path = cfg.dir.join(filename);
 
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)?;
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    let mut file = opts.open(&path)?;
     file.write_all(raw)?;
 
     let mut out = if tier2 {
@@ -144,14 +152,12 @@ pub fn prune_expired(
         if path.extension().and_then(|e| e.to_str()) != Some("raw") {
             continue;
         }
-        if let Ok(meta) = entry.metadata() {
-            if let Ok(modified) = meta.modified() {
-                if now.duration_since(modified).unwrap_or_default() >= ttl {
-                    if fs::remove_file(&path).is_ok() {
-                        removed += 1;
-                    }
-                }
-            }
+        if let Ok(meta) = entry.metadata()
+            && let Ok(modified) = meta.modified()
+            && now.duration_since(modified).unwrap_or_default() >= ttl
+            && fs::remove_file(&path).is_ok()
+        {
+            removed += 1;
         }
     }
     Ok(removed)
@@ -159,10 +165,11 @@ pub fn prune_expired(
 
 fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     if !dir.exists() {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        builder.mode(0o700);
+        builder.create(dir)?;
     }
     Ok(())
 }
@@ -207,9 +214,7 @@ fn error_focused_cap_utf8(
             out.extend_from_slice(&text.as_bytes()[..head_end]);
             out.extend_from_slice(b"\n... [tkr: skipped to error context] ...\n");
             out.extend_from_slice(err_slice.as_bytes());
-            out.extend_from_slice(
-                b"... [tkr: skipped to tail; inspect full raw file below] ...\n",
-            );
+            out.extend_from_slice(b"... [tkr: skipped to tail; inspect full raw file below] ...\n");
             out.extend_from_slice(&text.as_bytes()[tail_start..]);
             return out;
         }

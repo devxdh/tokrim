@@ -162,12 +162,12 @@ fn strip_markdown_noise_images(input: &str) -> String {
             let is_base64 =
                 after_paren.starts_with("data:image/") && after_paren.contains(";base64,");
             let is_empty_alt_icon = alt.trim().is_empty();
-            if is_base64 || is_empty_alt_icon {
-                if let Some(close_paren) = after_paren.find(')') {
-                    res.push_str(&rest[..idx]);
-                    rest = &after_paren[close_paren + 1..];
-                    continue;
-                }
+            if (is_base64 || is_empty_alt_icon)
+                && let Some(close_paren) = after_paren.find(')')
+            {
+                res.push_str(&rest[..idx]);
+                rest = &after_paren[close_paren + 1..];
+                continue;
             }
         }
         res.push_str(&rest[..idx + 2]);

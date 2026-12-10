@@ -43,11 +43,11 @@ impl Transformer for HtmlTransformer {
 /// Separates `curl -i` HTTP response headers from the HTML body, keeping only
 /// the HTTP status line so the agent still sees 200/404/500 status codes.
 fn split_http_headers(text: &str) -> (Option<&str>, &str) {
-    if text.starts_with("HTTP/") {
-        if let Some(pos) = text.find("\r\n\r\n") {
-            let status = text.lines().next();
-            return (status, &text[pos + 4..]);
-        }
+    if text.starts_with("HTTP/")
+        && let Some(pos) = text.find("\r\n\r\n")
+    {
+        let status = text.lines().next();
+        return (status, &text[pos + 4..]);
     }
     (None, text)
 }
@@ -56,10 +56,10 @@ fn split_http_headers(text: &str) -> (Option<&str>, &str) {
 /// contains meaningful content, dropping outer navbars/sidebars before scanning.
 fn select_main_region(html: &str) -> &str {
     for tag in ["main", "article", "body"] {
-        if let Some(slice) = extract_tag_inner(html, tag) {
-            if slice.trim().len() >= 40 {
-                return slice;
-            }
+        if let Some(slice) = extract_tag_inner(html, tag)
+            && slice.trim().len() >= 40
+        {
+            return slice;
         }
     }
     html
@@ -216,11 +216,12 @@ fn html_to_markdown(html: &str) -> String {
                         ensure_newline(&mut out);
                     }
                     "a" => {
-                        if let Some(href) = extract_href(tag_raw) {
-                            if !href.starts_with("javascript:") && href != "#" {
-                                link_href = Some(href);
-                                link_text.clear();
-                            }
+                        if let Some(href) = extract_href(tag_raw)
+                            && !href.starts_with("javascript:")
+                            && href != "#"
+                        {
+                            link_href = Some(href);
+                            link_text.clear();
                         }
                     }
                     _ => {}

@@ -1,4 +1,5 @@
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
@@ -11,6 +12,7 @@ pub struct ExecutionOutput {
 
 /// Returns true if standard output is redirected to a regular file (`> out.txt`).
 /// When writing to a file, `tkr` bypasses compaction to avoid altering saved data.
+#[cfg(unix)]
 pub fn stdout_is_regular_file() -> bool {
     let fd = io::stdout().as_raw_fd();
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
@@ -19,6 +21,11 @@ pub fn stdout_is_regular_file() -> bool {
         return false;
     }
     (stat.st_mode & libc::S_IFMT) == libc::S_IFREG
+}
+
+#[cfg(not(unix))]
+pub fn stdout_is_regular_file() -> bool {
+    false
 }
 
 /// Locates the real target binary (e.g. `gh` or `curl`) in `$PATH`
@@ -31,12 +38,11 @@ pub fn find_upstream_binary(target_name: &str) -> Option<PathBuf> {
 
     for dir in env::split_paths(&path_var) {
         let candidate = dir.join(target_name);
-        if candidate.is_file() {
-            if let Ok(canonical_candidate) = fs::canonicalize(&candidate) {
-                if Some(&canonical_candidate) != current_exe.as_ref() {
-                    return Some(candidate);
-                }
-            }
+        if candidate.is_file()
+            && let Ok(canonical_candidate) = fs::canonicalize(&candidate)
+            && Some(&canonical_candidate) != current_exe.as_ref()
+        {
+            return Some(candidate);
         }
     }
     None

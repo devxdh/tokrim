@@ -1,4 +1,5 @@
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -363,8 +364,11 @@ fn spill_persists_raw_when_threshold_met_and_sets_0600_perms() {
     assert!(path.exists());
     assert_eq!(fs::read(&path).unwrap(), raw);
 
-    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600);
+    #[cfg(unix)]
+    {
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
 
     let out_str = String::from_utf8(outcome.output).unwrap();
     assert!(out_str.contains("short summary"));

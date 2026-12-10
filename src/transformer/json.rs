@@ -57,10 +57,11 @@ fn compact_value(
                     continue;
                 }
                 if let Some(child) = map.get_mut(&key) {
-                    if profile == JsonProfile::GitHub && key == "body" {
-                        if let Value::String(s) = child {
-                            *s = markdown::compact(s);
-                        }
+                    if profile == JsonProfile::GitHub
+                        && key == "body"
+                        && let Value::String(s) = child
+                    {
+                        *s = markdown::compact(s);
                     }
                     compact_value(child, profile);
                     if is_empty_value(child) {
@@ -75,11 +76,9 @@ fn compact_value(
             }
             arr.retain(|item| !is_empty_value(item));
         }
-        Value::String(s) => {
-            if profile == JsonProfile::Generic && s.contains("  ") {
-                let collapsed: Vec<&str> = s.split_whitespace().collect();
-                *s = collapsed.join(" ");
-            }
+        Value::String(s) if profile == JsonProfile::Generic && s.contains("  ") => {
+            let collapsed: Vec<&str> = s.split_whitespace().collect();
+            *s = collapsed.join(" ");
         }
         _ => {}
     }

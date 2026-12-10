@@ -76,10 +76,10 @@ impl Transformer for LogsTransformer {
 }
 
 fn split_gh_log_prefix(line: &str) -> (Option<(&str, &str)>, &str) {
-    if let Some((job, after_job)) = line.split_once('\t') {
-        if let Some((step, rest)) = after_job.split_once('\t') {
-            return (Some((job, step)), rest);
-        }
+    if let Some((job, after_job)) = line.split_once('\t')
+        && let Some((step, rest)) = after_job.split_once('\t')
+    {
+        return (Some((job, step)), rest);
     }
     (None, line)
 }
@@ -129,13 +129,12 @@ fn strip_iso_timestamp(line: &str) -> &str {
         && b[13] == b':'
         && b[16] == b':'
         && b[0..4].iter().all(|c| c.is_ascii_digit())
+        && let Some(z_pos) = line[19..].find('Z')
     {
-        if let Some(z_pos) = line[19..].find('Z') {
-            let after_z = 19 + z_pos + 1;
-            return line[after_z..]
-                .strip_prefix(' ')
-                .unwrap_or(&line[after_z..]);
-        }
+        let after_z = 19 + z_pos + 1;
+        return line[after_z..]
+            .strip_prefix(' ')
+            .unwrap_or(&line[after_z..]);
     }
     line
 }
