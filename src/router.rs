@@ -4,6 +4,7 @@ use std::path::Path;
 pub enum TargetTool {
     Gh,
     Curl,
+    Wget,
     Unknown,
 }
 
@@ -12,6 +13,7 @@ impl TargetTool {
         match self {
             TargetTool::Gh => "gh",
             TargetTool::Curl => "curl",
+            TargetTool::Wget => "wget",
             TargetTool::Unknown => "unknown",
         }
     }
@@ -20,6 +22,7 @@ impl TargetTool {
         match name {
             "gh" => TargetTool::Gh,
             "curl" => TargetTool::Curl,
+            "wget" => TargetTool::Wget,
             _ => TargetTool::Unknown,
         }
     }
@@ -35,6 +38,8 @@ pub enum JsonProfile {
 pub enum Pipeline {
     Markdown,
     Logs,
+    Diff,
+    List,
     Json(JsonProfile),
     Html,
     Passthrough,
@@ -50,7 +55,7 @@ pub fn parse_invocation(argv: &[String]) -> Option<(TargetTool, Vec<String>)> {
     let bin_name = raw_name.strip_suffix(".exe").unwrap_or(raw_name);
 
     match TargetTool::from_name(bin_name) {
-        TargetTool::Gh | TargetTool::Curl => {
+        TargetTool::Gh | TargetTool::Curl | TargetTool::Wget => {
             Some((TargetTool::from_name(bin_name), argv[1..].to_vec()))
         }
         TargetTool::Unknown => {
@@ -104,6 +109,24 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
                     | "--version"
             ) || arg.starts_with("--output=")
         }),
+        TargetTool::Wget => {
+            // Only compact when writing to stdout (`-O-` or `-O -` or `-qO-`);
+            // otherwise `wget` writes to a file and stdout is empty/progress.
+            let writes_stdout = args.iter().enumerate().any(|(idx, arg)| {
+                arg == "-O-"
+                    || (arg.starts_with('-') && arg.ends_with("O-"))
+                    || ((arg == "-O" || arg == "--output-document")
+                        && args.get(idx + 1).is_some_and(|next| next == "-"))
+                    || arg == "--output-document=-"
+            });
+            let has_bypass_flag = args.iter().any(|arg| {
+                matches!(
+                    arg.as_str(),
+                    "--spider" | "-h" | "--help" | "-V" | "--version"
+                )
+            });
+            !writes_stdout || has_bypass_flag
+        }
         TargetTool::Unknown => true,
     }
 }
@@ -130,11 +153,9 @@ fn is_gh_allowlisted(args: &[String]) -> bool {
     matches!(
         (cmd, sub),
         ("api", _)
-            | ("pr", "view")
-            | ("pr", "comment")
-            | ("issue", "view")
-            | ("issue", "comment")
-            | ("run", "view")
+            | ("pr", "view" | "comment" | "diff" | "list")
+            | ("issue", "view" | "comment" | "list")
+            | ("run", "view" | "list")
     )
 }
 
@@ -153,6 +174,12 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
             if cmd == "api" || has_json_flag {
                 return Pipeline::Json(JsonProfile::GitHub);
             }
+            if cmd == "pr" && sub == "diff" {
+                return Pipeline::Diff;
+            }
+            if matches!((cmd, sub), ("pr" | "issue" | "run", "list")) {
+                return Pipeline::List;
+            }
             if cmd == "run" && sub == "view" {
                 let has_log = args.iter().any(|a| a == "--log" || a == "--log-failed");
                 return if has_log {
@@ -163,13 +190,13 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
             }
             if matches!(
                 (cmd, sub),
-                ("pr", "view") | ("pr", "comment") | ("issue", "view") | ("issue", "comment")
+                ("pr", "view" | "comment") | ("issue", "view" | "comment")
             ) {
                 return Pipeline::Markdown;
             }
             Pipeline::Passthrough
         }
-        TargetTool::Curl => {
+        TargetTool::Curl | TargetTool::Wget => {
             let body = strip_http_headers_if_present(payload);
             let trimmed = trim_ascii_start(body);
             if trimmed.starts_with(b"{") || trimmed.starts_with(b"[") {

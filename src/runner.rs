@@ -1,13 +1,20 @@
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::{env, fs};
 
+/// Hard ceiling (32 MB) for in-memory `stdout` buffering. Above this limit,
+/// `tkr` flushes what it buffered and streams the remainder directly to `stdout`
+/// so huge accidental binary downloads never cause OOM.
+const MAX_CAPTURE_BYTES: usize = 32 * 1024 * 1024;
+
 pub struct ExecutionOutput {
     pub stdout: Vec<u8>,
     pub status: ExitStatus,
+    /// True if `stdout` exceeded `MAX_CAPTURE_BYTES` and was streamed directly.
+    pub streamed_passthrough: bool,
 }
 
 /// Returns true if standard output is redirected to a regular file (`> out.txt`).
@@ -28,7 +35,7 @@ pub fn stdout_is_regular_file() -> bool {
     false
 }
 
-/// Locates the real target binary (e.g. `gh` or `curl`) in `$PATH`
+/// Locates the real target binary (e.g. `gh`, `curl`, `wget`) in `$PATH`
 /// while avoiding resolving to `tkr` itself.
 pub fn find_upstream_binary(target_name: &str) -> Option<PathBuf> {
     let current_exe = env::current_exe()
@@ -49,7 +56,7 @@ pub fn find_upstream_binary(target_name: &str) -> Option<PathBuf> {
 }
 
 /// Spawns the underlying binary with `stdin` and `stderr` inherited so errors and
-/// prompts stream directly without buffering, capturing `stdout` for compaction.
+/// prompts stream directly without buffering, capturing `stdout` up to `MAX_CAPTURE_BYTES`.
 pub fn execute_and_capture(binary_path: &PathBuf, args: &[String]) -> io::Result<ExecutionOutput> {
     let mut child = Command::new(binary_path)
         .args(args)
@@ -59,12 +66,34 @@ pub fn execute_and_capture(binary_path: &PathBuf, args: &[String]) -> io::Result
         .spawn()?;
 
     let mut stdout = Vec::new();
+    let mut streamed_passthrough = false;
+
     if let Some(mut out_pipe) = child.stdout.take() {
-        out_pipe.read_to_end(&mut stdout)?;
+        let mut buf = [0u8; 65_536];
+        loop {
+            let n = out_pipe.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            if stdout.len() + n > MAX_CAPTURE_BYTES {
+                let mut real_out = io::stdout().lock();
+                real_out.write_all(&stdout)?;
+                real_out.write_all(&buf[..n])?;
+                io::copy(&mut out_pipe, &mut real_out)?;
+                stdout.clear();
+                streamed_passthrough = true;
+                break;
+            }
+            stdout.extend_from_slice(&buf[..n]);
+        }
     }
 
     let status = child.wait()?;
-    Ok(ExecutionOutput { stdout, status })
+    Ok(ExecutionOutput {
+        stdout,
+        status,
+        streamed_passthrough,
+    })
 }
 
 /// Executes the underlying binary with all streams inherited (full passthrough).

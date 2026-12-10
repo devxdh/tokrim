@@ -29,6 +29,9 @@ pub fn compact(input: &str) -> String {
 
 /// Same as [`compact`], with explicit control over optional bot promo footer stripping.
 pub fn compact_with_options(input: &str, strip_bot_footers: bool) -> String {
+    if input.trim().is_empty() {
+        return String::new();
+    }
     let mut out = String::with_capacity(input.len());
     let mut in_fence: Option<char> = None;
     let mut in_comment = false;
