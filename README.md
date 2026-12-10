@@ -17,33 +17,36 @@ When an AI coding agent runs `gh pr view`, `gh run view --log`, `gh api`, or `cu
 
 Measured on live GitHub repositories and HTTPS pages (see [REPORT.md](./REPORT.md) for the full 15-target dataset):
 
-| Command | Raw | `tkr` | Saved |
-| :--- | ---: | ---: | ---: |
+| Command                                                              |          Raw |      `tkr` |   Saved |
+| :------------------------------------------------------------------- | -----------: | ---------: | ------: |
 | `curl -sL https://en.wikipedia.org/wiki/Rust_(programming_language)` | ~271,202 tok | ~4,489 tok | **98%** |
-| `curl -sL https://github.com/asyncapi/generator` | ~94,986 tok | ~5,415 tok | **94%** |
-| `curl -sL https://crates.io/api/v1/crates/serde_json` | ~72,401 tok | ~8,207 tok | **88%** |
-| `gh run view 48542850387 -R asyncapi/generator --log` | ~58,367 tok | ~8,233 tok | **85%** |
-| `gh api repos/BurntSushi/ripgrep` | ~1,371 tok | ~415 tok | **69%** |
-| `curl -sL https://docs.rs/memchr/latest/memchr/` | ~6,609 tok | ~2,306 tok | **65%** |
-| `gh api repos/asyncapi/generator/pulls/2356` | ~6,685 tok | ~2,948 tok | **55%** |
+| `curl -sL https://github.com/asyncapi/generator`                     |  ~94,986 tok | ~5,415 tok | **94%** |
+| `curl -sL https://crates.io/api/v1/crates/serde_json`                |  ~72,401 tok | ~8,207 tok | **88%** |
+| `gh run view 48542850387 -R asyncapi/generator --log`                |  ~58,367 tok | ~8,233 tok | **85%** |
+| `gh api repos/BurntSushi/ripgrep`                                    |   ~1,371 tok |   ~415 tok | **69%** |
+| `curl -sL https://docs.rs/memchr/latest/memchr/`                     |   ~6,609 tok | ~2,306 tok | **65%** |
+| `gh api repos/asyncapi/generator/pulls/2356`                         |   ~6,685 tok | ~2,948 tok | **55%** |
 
-*(Plain human prose—like a normal issue description—is left untouched so real details aren't lost.)*
+_(Plain human prose—like a normal issue description—is left untouched so real details aren't lost.)_
 
 ---
 
 ## Install
 
 **Linux & macOS** (verifies SHA-256 checksum, installs `tkr` to `~/.local/bin`):
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/devxdh/tokrim/main/install.sh | bash
 ```
 
 **Windows (PowerShell)** (verifies SHA-256 checksum, installs `tkr.exe` to `%LOCALAPPDATA%\tokrim\bin`):
+
 ```powershell
 irm https://raw.githubusercontent.com/devxdh/tokrim/main/install.ps1 | iex
 ```
 
 **From source**:
+
 ```bash
 git clone https://github.com/devxdh/tokrim.git
 cd tokrim
@@ -65,6 +68,7 @@ tkr curl -sL https://docs.rs/memchr/latest/memchr/
 ```
 
 ### Using with AI Agents
+
 Add this to your `AGENTS.md`, `CLAUDE.md`, or agent instructions:
 
 ```markdown
@@ -93,12 +97,12 @@ Add this to your `AGENTS.md`, `CLAUDE.md`, or agent instructions:
 
 ## Configuration
 
-| Variable | Default | Purpose |
-| :--- | :--- | :--- |
-| `TOKRIM_BYPASS` | unset | Set to `1` to skip compaction and pass raw output through. |
-| `TOKRIM_MAX_BYTES` | `32768` | Maximum output size before error-focused capping + raw spill triggers. |
-| `TOKRIM_SPILL_DIR` | `$XDG_RUNTIME_DIR/tokrim` | Directory for `.raw` recovery files (falls back to `/tmp/tokrim-<uid>`). |
-| `TOKRIM_STRIP_BOT_FOOTERS` | unset | Set to `1` to strip repetitive bot promo lines (CodeRabbit, Dosu, SonarQube). |
+| Variable                   | Default                   | Purpose                                                                       |
+| :------------------------- | :------------------------ | :---------------------------------------------------------------------------- |
+| `TOKRIM_BYPASS`            | unset                     | Set to `1` to skip compaction and pass raw output through.                    |
+| `TOKRIM_MAX_BYTES`         | `32768`                   | Maximum output size before error-focused capping + raw spill triggers.        |
+| `TOKRIM_SPILL_DIR`         | `$XDG_RUNTIME_DIR/tokrim` | Directory for `.raw` recovery files (falls back to `/tmp/tokrim-<uid>`).      |
+| `TOKRIM_STRIP_BOT_FOOTERS` | unset                     | Set to `1` to strip repetitive bot promo lines (CodeRabbit, Dosu, SonarQube). |
 
 ---
 
@@ -109,10 +113,3 @@ Add this to your `AGENTS.md`, `CLAUDE.md`, or agent instructions:
 - **Prose-Heavy Issues**: Natural-language bug reports aren't summarized (0% cut) so important context isn't accidentally deleted.
 
 ---
-
-## Development
-
-```bash
-cargo test                 # offline unit & fixture tests
-cargo test -- --ignored    # live integration tests (requires gh auth + network)
-```
