@@ -69,7 +69,23 @@ tkr curl -sL https://docs.rs/memchr/latest/memchr/
 
 ### Using with AI Agents
 
-Add this to your `AGENTS.md`, `CLAUDE.md`, or agent instructions:
+Run `tkr init` to automatically add `tkr` rules to any installed AI coding agent on your machine (or pass `--all` / specific flags):
+
+```bash
+tkr init             # auto-detects installed agents in $HOME
+tkr init --dry-run   # preview changes without writing
+tkr init --all       # configure all supported agents
+```
+
+Supported global agent configs:
+- **Antigravity / Gemini CLI** (`--agy`): `~/.gemini/GEMINI.md`
+- **Claude Code** (`--claude`): `~/.claude/CLAUDE.md`
+- **OpenAI Codex CLI** (`--codex`): `~/.codex/AGENTS.md`
+- **OpenCode** (`--opencode`): `~/.config/opencode/AGENTS.md`
+- **Cursor** (`--cursor`): `~/.cursor/rules/tokrim.mdc`
+- **Windsurf** (`--windsurf`): `~/.codeium/windsurf/memories/global_rules.md`
+
+For tools that use project-level instructions (such as **Groq CLI**, **Aider**, or **Cline**), add these two lines to your project's `AGENTS.md`:
 
 ```markdown
 - Prefix `gh` (`pr view`, `issue view`, `run view --log*`, `api`) and `curl` commands with `tkr` to trim noise before reading output.

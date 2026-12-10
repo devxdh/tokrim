@@ -55,25 +55,13 @@ try {
         Write-Host "Added $InstallDir to your User PATH (restart your shell to pick it up)."
     }
 
-    Write-Host "Installed $BinName to $(Join-Path $InstallDir $BinName)"
+    $InstalledBin = Join-Path $InstallDir $BinName
+    Write-Host "Installed $BinName to $InstalledBin"
 
-    if ($env:TOKRIM_INIT_GEMINI -eq '1') {
-        $GeminiDir = Join-Path $HOME '.gemini'
-        $GeminiFile = Join-Path $GeminiDir 'GEMINI.md'
-        $RuleBlock = @(
-            '- **TKR for GitHub & HTTP:** Prefix `gh` (`pr view`, `issue view`, `run view --log*`, `api`) and `curl` commands with `tkr` (`tkr gh ...`, `tkr curl ...`). Never chain `rtk` and `tkr` together.'
-            '- **TKR Raw Recovery:** When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]`, inspect that `.raw` file locally with `grep` or `head` instead of re-running the command.'
-        )
-        New-Item -ItemType Directory -Force -Path $GeminiDir | Out-Null
-        if (-not (Test-Path $GeminiFile)) {
-            @('## Token-Saving CLI & Web Rules') + $RuleBlock | Set-Content -Path $GeminiFile -Encoding UTF8
-            Write-Host "Created $GeminiFile with tkr rules"
-        } elseif (-not (Select-String -Path $GeminiFile -Pattern 'tkr gh' -SimpleMatch -Quiet)) {
-            $RuleBlock | Add-Content -Path $GeminiFile -Encoding UTF8
-            Write-Host "Appended tkr rules to $GeminiFile"
-        }
+    if ($env:TOKRIM_INIT -eq '1') {
+        & $InstalledBin init
     } else {
-        Write-Host 'Tip: set $env:TOKRIM_INIT_GEMINI = "1" before running to add tkr rules to ~/.gemini/GEMINI.md'
+        Write-Host "Tip: run 'tkr init' to add tkr rules to installed AI agents (agy, claude, codex, opencode, cursor, windsurf)"
     }
 }
 finally {

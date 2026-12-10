@@ -3,6 +3,7 @@ use std::io::{self, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, exit};
 
+use tokrim::init;
 use tokrim::router::{self, Pipeline};
 use tokrim::runner;
 use tokrim::spill::{self, SpillConfig};
@@ -14,8 +15,12 @@ use tokrim::transformer::{TransformContext, Transformer};
 
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
+    if argv.get(1).map(|s| s.as_str()) == Some("init") {
+        exit(init::run_init(&argv[2..]));
+    }
+
     let Some((tool, args)) = router::parse_invocation(&argv) else {
-        eprintln!("Usage: tkr <gh|curl> [args...]");
+        eprintln!("Usage: tkr <gh|curl|init> [args...]");
         exit(2);
     };
 

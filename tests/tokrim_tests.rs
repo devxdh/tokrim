@@ -476,6 +476,54 @@ fn markdown_strips_bot_promo_footers_when_enabled() {
     assert!(!out.contains("Add Dosu to your team"));
 }
 
+#[test]
+fn init_configures_all_agents_idempotently_and_supports_dry_run() {
+    use tokrim::init::{AgentTarget, InitOutcome, apply_to_target};
+
+    let tmp = std::env::temp_dir().join(format!("tokrim-test-init-{}", fastrand::u64(..)));
+    fs::create_dir_all(&tmp).unwrap();
+
+    // Pre-populate an existing GEMINI.md (simulating existing RTK rules)
+    let gemini_dir = tmp.join(".gemini");
+    fs::create_dir_all(&gemini_dir).unwrap();
+    let gemini_md = gemini_dir.join("GEMINI.md");
+    fs::write(&gemini_md, "## Existing Rules\n- Use rtk git\n").unwrap();
+
+    // Dry-run does not modify anything
+    let dry = apply_to_target(&tmp, AgentTarget::Agy, true).unwrap();
+    assert_eq!(dry, InitOutcome::WouldModify(gemini_md.clone()));
+    assert!(!fs::read_to_string(&gemini_md).unwrap().contains("tkr gh"));
+
+    // First apply appends to existing GEMINI.md; second apply is a no-op
+    let first = apply_to_target(&tmp, AgentTarget::Agy, false).unwrap();
+    assert_eq!(first, InitOutcome::Appended(gemini_md.clone()));
+    let content = fs::read_to_string(&gemini_md).unwrap();
+    assert!(content.contains("Use rtk git"));
+    assert!(content.contains("tkr gh"));
+
+    let second = apply_to_target(&tmp, AgentTarget::Agy, false).unwrap();
+    assert_eq!(second, InitOutcome::AlreadyPresent(gemini_md));
+
+    // Cursor gets YAML frontmatter; Claude/Codex/OpenCode/Windsurf get created cleanly
+    for target in [
+        AgentTarget::Claude,
+        AgentTarget::Codex,
+        AgentTarget::OpenCode,
+        AgentTarget::Cursor,
+        AgentTarget::Windsurf,
+    ] {
+        let res = apply_to_target(&tmp, target, false).unwrap();
+        assert!(matches!(res, InitOutcome::Created(_)));
+        let written = fs::read_to_string(tmp.join(target.rel_path())).unwrap();
+        assert!(written.contains("tkr gh"));
+        if target == AgentTarget::Cursor {
+            assert!(written.contains("alwaysApply: true"));
+        }
+    }
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
 // ============================================================================
 // 4. Real Live Binary Integration Tests (No Mocks!)
 //    Run with: cargo test -- --ignored
