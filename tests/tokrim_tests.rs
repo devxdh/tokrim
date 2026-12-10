@@ -638,3 +638,132 @@ fn live_curl_github_html_compacts_and_spills() {
     assert!(stdout.contains("[tkr: compacted"));
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn markdown_empty_input_passes_through_as_zero_bytes() {
+    assert_eq!(tokrim::transformer::markdown::compact(""), "");
+    assert_eq!(tokrim::transformer::markdown::compact("   \n\n"), "");
+}
+
+#[test]
+fn diff_omits_lockfiles_and_preserves_source_code_diffs() {
+    use tokrim::transformer::diff::DiffTransformer;
+
+    let raw = "\
+diff --git a/Cargo.lock b/Cargo.lock
+index 1111111..2222222 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1,4 +1,4 @@
+ [[package]]
+ name = \"serde\"
+-version = \"1.0.0\"
++version = \"1.0.1\"
+diff --git a/src/main.rs b/src/main.rs
+index 3333333..4444444 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,3 +1,3 @@
+-fn old() {}
++fn new() {}
+";
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["pr", "diff", "42"]),
+    };
+    let res = DiffTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(out.contains("[tkr: omitted lockfile diff Cargo.lock"));
+    assert!(!out.contains("version = \"1.0.1\""));
+    assert!(out.contains("diff --git a/src/main.rs b/src/main.rs"));
+    assert!(out.contains("+fn new() {}"));
+}
+
+#[test]
+fn list_compacts_tabular_gh_output() {
+    use tokrim::transformer::list::ListTransformer;
+
+    let raw = "42\tfeat: add tkr init\tOPEN\t\t\t2026-12-10T00:00:00Z\n43\tfix: bug\tMERGED\t\t2026-12-10T01:00:00Z\n";
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["pr", "list"]),
+    };
+    let res = ListTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(out.contains("42 | feat: add tkr init | OPEN"));
+    assert!(out.contains("43 | fix: bug | MERGED"));
+}
+
+#[test]
+fn router_supports_wget_pr_diff_and_pr_list() {
+    assert_eq!(
+        parse_invocation(&s(&["tkr", "wget", "-qO-", "https://example.com"])),
+        Some((TargetTool::Wget, s(&["-qO-", "https://example.com"])))
+    );
+    assert!(should_bypass(
+        TargetTool::Wget,
+        &s(&["-O", "out.html", "https://example.com"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Wget,
+        &s(&["-qO-", "https://example.com"])
+    ));
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Wget,
+            &s(&["-qO-", "https://example.com"]),
+            b"<html><body><p>hi</p></body></html>"
+        ),
+        Pipeline::Html
+    );
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Gh,
+            &s(&["pr", "diff", "42"]),
+            b"diff --git a/x b/x"
+        ),
+        Pipeline::Diff
+    );
+    assert_eq!(
+        select_pipeline(TargetTool::Gh, &s(&["pr", "list"]), b"42\ttitle\tOPEN"),
+        Pipeline::List
+    );
+}
+
+#[test]
+fn stats_records_and_aggregates_savings() {
+    let tmp = std::env::temp_dir().join(format!("tokrim-test-stats-{}", fastrand::u64(..)));
+    let path = tmp.join("stats.tsv");
+
+    tokrim::stats::record_to_path(&path, 10_000, 2_000).unwrap();
+    tokrim::stats::record_to_path(&path, 4_000, 1_000).unwrap();
+    let summary = tokrim::stats::read_from_path(&path).unwrap();
+    assert_eq!(summary.runs, 2);
+    assert_eq!(summary.raw_bytes, 14_000);
+    assert_eq!(summary.compacted_bytes, 3_000);
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn cli_supports_version_help_and_completions() {
+    let tkr_bin = env!("CARGO_BIN_EXE_tkr");
+
+    let ver = Command::new(tkr_bin).arg("--version").output().unwrap();
+    assert!(ver.status.success());
+    assert!(String::from_utf8_lossy(&ver.stdout).contains(env!("CARGO_PKG_VERSION")));
+
+    let help = Command::new(tkr_bin).arg("--help").output().unwrap();
+    assert!(help.status.success());
+    let help_out = String::from_utf8_lossy(&help.stdout);
+    assert!(help_out.contains("Usage:") && help_out.contains("tkr <gh|curl|wget>"));
+
+    let comp = Command::new(tkr_bin)
+        .args(["completions", "bash"])
+        .output()
+        .unwrap();
+    assert!(comp.status.success());
+    assert!(String::from_utf8_lossy(&comp.stdout).contains("_tkr_completions"));
+}
