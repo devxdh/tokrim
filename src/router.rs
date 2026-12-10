@@ -141,7 +141,7 @@ fn is_gh_allowlisted(args: &[String]) -> bool {
     )
 }
 
-/// Selects the deterministic transformer pipeline for `(tool, args, payload)`.
+/// Picks the transformer pipeline for `(tool, args, payload)`.
 pub fn select_pipeline(
     tool: TargetTool,
     args: &[String],

@@ -1,13 +1,13 @@
-# `dens` Architecture Specification (v0.1 — `gh` & HTTP)
+# `tokrim` (`tkr`) Architecture Specification
 
 ## 1. Scope & Goals
 
-`dens` is a zero-LLM, deterministic CLI output compactor written in Rust. For v0.1, it targets two high-bloat agent workflows:
+`tokrim` (`tkr`) is a rule-based CLI output compactor written in Rust (no LLM calls). For v0.1, it targets two noisy agent workflows:
 
 1. **GitHub CLI (`gh`)**: `pr view`, `issue view`, `run view --log*`, `api`, and `--json` outputs.
 2. **HTTP Web Searches & Fetches (`curl`)**: HTML web pages, search engine results, and JSON search API responses.
 
-All compaction happens at the shell/process boundary with near-zero latency, preserving exit codes, `stderr`, and code blocks, while spilling large raw outputs to a user-isolated ephemeral file for instant local recovery.
+Compaction runs at the shell/process boundary, preserving exit codes, `stderr`, and code blocks, while saving large raw outputs to a user-isolated temporary file for local lookup.
 
 ---
 
@@ -62,7 +62,7 @@ src/
 
 ### 3.1 Routing (`src/router.rs`)
 
-The router inspects `(TargetTool, args, &stdout)` to select the deterministic pipeline:
+The router inspects `(TargetTool, args, &stdout)` to pick the pipeline:
 
 | Tool   | Args / Heuristic                                       | Payload Sniff                                  | Pipeline                     |
 | :----- | :----------------------------------------------------- | :--------------------------------------------- | :--------------------------- |
@@ -126,7 +126,7 @@ Powered by `serde_json` (in-place `Value` walk):
 
 ### 4.4 `html.rs` — HTTP Web Search & Page Compactor
 
-A fast, zero-DOM-allocation byte/tag scanner using `aho-corasick` and `memchr` (no `html5ever` or headless browser overhead):
+A fast, single-pass byte/tag scanner using `memchr` (no `html5ever` or headless browser overhead):
 
 1. **Drop non-content subtrees**: Skip `<script>`, `<style>`, `<noscript>`, `<svg>`, `<nav>`, `<footer>`, `<aside>`, `<iframe>`, and `<!-- ... -->` entirely.
 2. **Preserve code**: Convert `<pre>...</pre>` and `<code>...</code>` to fenced/inline Markdown without mutating inner whitespace.
@@ -157,4 +157,4 @@ When compaction reduces a sizable payload, `dens` persists the untouched raw `st
 
 ## 6. Dependencies & Build Profile
 
-The existing [Cargo.toml](file:///home/dev/projects/dens/Cargo.toml) already includes the exact core crates needed for this architecture (`aho-corasick`, `memchr`, `libc`, `fastrand`, `serde_json`) with `opt-level = 3`, `lto = "fat"`, `panic = "abort"`, and `strip = true` — requiring **zero new dependencies** to implement v0.1.
+[Cargo.toml](file:///home/dev/projects/dens/Cargo.toml) includes the core crates (`aho-corasick`, `memchr`, `libc`, `fastrand`, `serde_json`) with `opt-level = 3`, `lto = "fat"`, `panic = "abort"`, and `strip = true`.

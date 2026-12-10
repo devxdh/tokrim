@@ -2,10 +2,10 @@ use memchr::memchr;
 
 use crate::transformer::{TransformContext, TransformResult, Transformer};
 
-/// Deterministic HTML-to-Markdown compactor for HTTP web pages and search results.
+/// HTML-to-Markdown compactor for HTTP web pages and search results.
 ///
-/// Uses a single-pass byte/tag scanner instead of a full DOM parser so it runs in
-/// sub-millisecond time with minimal memory overhead.
+/// Uses a single-pass byte/tag scanner instead of a full DOM parser so it runs
+/// quickly with minimal memory overhead.
 pub struct HtmlTransformer;
 
 impl Transformer for HtmlTransformer {

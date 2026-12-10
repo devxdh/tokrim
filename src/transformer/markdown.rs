@@ -24,7 +24,7 @@ impl Transformer for MarkdownTransformer {
     }
 }
 
-/// Deterministically strips bot telemetry, base64 assets, inline `<svg>`, and badge
+/// Strips bot telemetry, base64 assets, inline `<svg>`, and badge
 /// scaffolding while unfolding `<details>` blocks and keeping fenced code untouched.
 pub fn compact(input: &str) -> String {
     let strip_footers = std::env::var_os("TOKRIM_STRIP_BOT_FOOTERS").is_some_and(|v| v == "1");
