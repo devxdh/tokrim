@@ -90,15 +90,26 @@ pub fn maybe_spill(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let suffix = fastrand::u32(..);
-    let filename = format!("{}-{}-{:08x}.raw", tool, epoch, suffix);
-    let path = cfg.dir.join(filename);
 
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-    let mut file = opts.open(&path)?;
+    let (path, mut file) = {
+        let mut attempt = 0;
+        loop {
+            let suffix = fastrand::u32(..);
+            let filename = format!("{}-{}-{:08x}.raw", tool, epoch, suffix);
+            let candidate = cfg.dir.join(filename);
+            let mut opts = OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            opts.mode(0o600);
+            match opts.open(&candidate) {
+                Ok(f) => break (candidate, f),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < 3 => {
+                    attempt += 1;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    };
     file.write_all(raw)?;
 
     let mut out = if tier2 {
@@ -107,11 +118,8 @@ pub fn maybe_spill(
         compacted.to_vec()
     };
 
-    let pct = if raw.is_empty() {
-        0
-    } else {
-        (saved * 100) / raw.len()
-    };
+    let saved_final = raw.len().saturating_sub(out.len());
+    let pct = (saved_final * 100).checked_div(raw.len()).unwrap_or(0);
     let pointer = format!(
         "[tkr: compacted {} -> {} ({}% saved) | raw: {}]",
         fmt_bytes(raw.len()),

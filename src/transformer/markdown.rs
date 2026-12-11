@@ -119,14 +119,32 @@ fn strip_inline_bloat(line: &str) -> Cow<'_, str> {
         return Cow::Borrowed(line);
     }
     let mut s = strip_delimited(line, "<!--", "-->");
-    s = strip_delimited(&s, "<svg", "</svg>");
-    s = strip_delimited(&s, "<picture", "</picture>");
+    s = strip_delimited_ci(&s, "<svg", "</svg>");
+    s = strip_delimited_ci(&s, "<picture", "</picture>");
     for tag in ["<dl>", "</dl>", "<dd>", "</dd>", "<br>", "<br/>", "<br />"] {
         if s.contains(tag) {
             s = s.replace(tag, "");
         }
     }
     Cow::Owned(strip_markdown_noise_images(&s))
+}
+
+fn strip_delimited_ci(input: &str, start_pat: &str, end_pat: &str) -> String {
+    let lower = input.to_ascii_lowercase();
+    let mut res = String::with_capacity(input.len());
+    let mut pos = 0;
+    while let Some(rel_start) = lower[pos..].find(start_pat) {
+        let start = pos + rel_start;
+        res.push_str(&input[pos..start]);
+        let after_start = start + start_pat.len();
+        if let Some(rel_end) = lower[after_start..].find(end_pat) {
+            pos = after_start + rel_end + end_pat.len();
+        } else {
+            return res;
+        }
+    }
+    res.push_str(&input[pos..]);
+    res
 }
 
 fn strip_delimited(input: &str, start_pat: &str, end_pat: &str) -> String {
@@ -216,8 +234,11 @@ fn unfold_details_line(trimmed: &str) -> Option<String> {
     if lower == "<details>" || lower == "</details>" || lower.starts_with("<details ") {
         return Some(String::new());
     }
-    if lower.starts_with("<summary>") && lower.ends_with("</summary>") {
-        let inner = &unquoted["<summary>".len()..unquoted.len() - "</summary>".len()];
+    if (lower.starts_with("<summary>") || lower.starts_with("<summary "))
+        && lower.ends_with("</summary>")
+        && let Some(gt) = unquoted.find('>')
+    {
+        let inner = &unquoted[gt + 1..unquoted.len() - "</summary>".len()];
         let clean = strip_inline_html_tags(inner);
         return Some(format!("### {}\n", clean.trim()));
     }

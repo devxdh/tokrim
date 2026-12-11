@@ -46,13 +46,28 @@ pub fn find_upstream_binary(target_name: &str) -> Option<PathBuf> {
     let path_var = env::var_os("PATH")?;
 
     for dir in env::split_paths(&path_var) {
-        let candidate = dir.join(target_name);
-        if candidate.is_file()
-            && is_executable(&candidate)
-            && let Ok(canonical_candidate) = fs::canonicalize(&candidate)
+        let candidate = resolve_candidate(&dir, target_name);
+        if let Some(cand) = candidate
+            && is_executable(&cand)
+            && let Ok(canonical_candidate) = fs::canonicalize(&cand)
             && Some(&canonical_candidate) != current_exe.as_ref()
         {
-            return Some(candidate);
+            return Some(cand);
+        }
+    }
+    None
+}
+
+fn resolve_candidate(dir: &std::path::Path, target_name: &str) -> Option<PathBuf> {
+    let direct = dir.join(target_name);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    #[cfg(windows)]
+    if !target_name.ends_with(".exe") {
+        let with_exe = dir.join(format!("{}.exe", target_name));
+        if with_exe.is_file() {
+            return Some(with_exe);
         }
     }
     None

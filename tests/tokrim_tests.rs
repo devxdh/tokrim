@@ -890,3 +890,85 @@ fn runner_is_executable_rejects_non_executable_files() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn router_handles_bundled_curl_flags_and_gh_leading_repo_flag() {
+    assert!(should_bypass(
+        TargetTool::Curl,
+        &s(&["-sI", "https://example.com"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Curl,
+        &s(&["-sLo", "out.html", "https://example.com"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&["pr", "view", "42", "--web"])
+    ));
+
+    // `-R <owner/repo>` before `pr view` must not confuse positional subcommand detection.
+    let gh_leading_r = s(&["-R", "asyncapi/generator", "pr", "view", "2356"]);
+    assert!(!should_bypass(TargetTool::Gh, &gh_leading_r));
+    assert_eq!(
+        select_pipeline(TargetTool::Gh, &gh_leading_r, b"# PR"),
+        Pipeline::Markdown
+    );
+}
+
+#[test]
+fn html_handles_less_than_inside_script_and_ignores_data_href() {
+    let html = "<!DOCTYPE html><html><head><script>if (a < b && c < d) { console.log(1); }</script></head><body><main><p>Read the <a data-href=\"https://wrong.example\" href=\"https://docs.rs/memchr\">official docs</a> carefully.</p></main></body></html>";
+    let ctx = TransformContext {
+        tool: "curl",
+        args: &s(&["-s", "https://docs.rs/memchr"]),
+    };
+    let res = HtmlTransformer.transform(html.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("[official docs](https://docs.rs/memchr)"));
+    assert!(!out.contains("wrong.example"));
+    assert!(!out.contains("console.log"));
+}
+
+#[test]
+fn markdown_handles_uppercase_svg_and_summary_with_attributes() {
+    let raw = "<SVG width=\"16\"><path/></SVG>\n<details>\n<summary class=\"x\">Check details</summary>\nFound bug\n</details>\n";
+    let out = tokrim::transformer::markdown::compact(raw);
+    assert!(!out.contains("<SVG"));
+    assert!(out.contains("### Check details"));
+    assert!(out.contains("Found bug"));
+}
+
+#[test]
+fn logs_strips_ansi_osc_hyperlinks() {
+    let raw = b"\x1b]8;;https://example.com\x1b\\Click here\x1b]8;;\x1b\\\nerror: failed\n";
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["run", "view", "1", "--log"]),
+    };
+    let res = LogsTransformer.transform(raw, &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("Click here"));
+    assert!(!out.contains("\x1b]"));
+    assert!(out.contains("error: failed"));
+}
+
+#[test]
+fn spill_tier2_reports_accurate_saved_percentage() {
+    let tmp = std::env::temp_dir().join(format!("tokrim-test-pct-{}", fastrand::u64(..)));
+    let cfg = SpillConfig {
+        dir: tmp.clone(),
+        min_raw_bytes: 4096,
+        min_saved_bytes: 1024,
+        max_output_bytes: 400,
+        ttl_secs: 3600,
+        ..Default::default()
+    };
+
+    let huge = vec![b'a'; 2000];
+    let outcome = maybe_spill(&huge, &huge, "curl", &cfg).unwrap();
+    let out_str = String::from_utf8(outcome.output).unwrap();
+    assert!(!out_str.contains("(0% saved)"));
+    assert!(out_str.contains("saved)"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}

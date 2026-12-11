@@ -211,6 +211,18 @@ fn html_to_markdown(html: &str) -> String {
         // Why: incrementing `i += 1` byte-by-byte can land inside a multi-byte UTF-8 character
         // (e.g. `\u{a0}` non-breaking space) and panic when slicing `&html[i..]`.
         if let Some(end_tag) = state.skip_until_tag {
+            // Raw-text elements (`<script>`, `<style>`) often contain `<` comparisons like `a < b`.
+            // Searching directly for `</script>` or `</style>` avoids getting trapped by `<` inside JS/CSS.
+            if end_tag == "script" || end_tag == "style" {
+                if let Some(end_pos) = find_closing_tag_ci(&html[i..], end_tag) {
+                    i += end_pos;
+                    state.skip_until_tag = None;
+                    state.skip_depth = 0;
+                    continue;
+                } else {
+                    break;
+                }
+            }
             let Some(lt_rel) = memchr(b'<', &bytes[i..]) else {
                 break;
             };
@@ -292,9 +304,36 @@ fn html_to_markdown(html: &str) -> String {
     collapse_blank_lines(&state.out)
 }
 
+fn find_closing_tag_ci(haystack: &str, tag: &str) -> Option<usize> {
+    let lower = haystack.to_ascii_lowercase();
+    let pat = format!("</{}", tag);
+    let mut from = 0;
+    while let Some(rel) = lower[from..].find(&pat) {
+        let pos = from + rel;
+        let after = pos + pat.len();
+        if let Some(gt_rel) = lower[after..].find('>') {
+            let between = lower[after..after + gt_rel].trim();
+            if between.is_empty() {
+                return Some(after + gt_rel + 1);
+            }
+        }
+        from = after;
+    }
+    None
+}
+
 fn extract_href(tag_raw: &str) -> Option<String> {
     let lower = tag_raw.to_ascii_lowercase();
-    let idx = lower.find("href=")?;
+    let mut from = 0;
+    let idx = loop {
+        let rel = lower[from..].find("href=")?;
+        let candidate = from + rel;
+        let prev_ok = candidate == 0 || lower.as_bytes()[candidate - 1].is_ascii_whitespace();
+        if prev_ok {
+            break candidate;
+        }
+        from = candidate + 5;
+    };
     let rest = tag_raw[idx + 5..].trim_start();
     let quote = rest.chars().next()?;
     if quote == '"' || quote == '\'' {

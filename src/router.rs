@@ -82,7 +82,15 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
             for arg in args {
                 if matches!(
                     arg.as_str(),
-                    "--jq" | "-q" | "--template" | "-t" | "--help" | "-h" | "--version"
+                    "--jq"
+                        | "-q"
+                        | "--template"
+                        | "-t"
+                        | "--web"
+                        | "-w"
+                        | "--help"
+                        | "-h"
+                        | "--version"
                 ) || arg.starts_with("--jq=")
                     || arg.starts_with("--template=")
                 {
@@ -92,7 +100,7 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
             !is_gh_allowlisted(args)
         }
         TargetTool::Curl => args.iter().any(|arg| {
-            matches!(
+            if matches!(
                 arg.as_str(),
                 "-o" | "--output"
                     | "-O"
@@ -108,6 +116,16 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
                     | "-V"
                     | "--version"
             ) || arg.starts_with("--output=")
+            {
+                return true;
+            }
+            // Handle bundled short flags like `-sI`, `-sLo`, or `-ofile.html`.
+            if arg.starts_with('-') && !arg.starts_with("--") {
+                return arg[1..]
+                    .chars()
+                    .any(|c| matches!(c, 'o' | 'O' | 'I' | 'T' | 'w'));
+            }
+            false
         }),
         TargetTool::Wget => {
             // Only compact when writing to stdout (`-O-` or `-O -` or `-qO-`);
@@ -134,8 +152,19 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
 fn gh_positional_subcommands(args: &[String]) -> (&str, &str) {
     let mut first = "";
     let mut second = "";
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if arg.starts_with('-') {
+            if matches!(
+                arg.as_str(),
+                "-R" | "--repo" | "-C" | "--hostname" | "-X" | "--method" | "-F" | "-f" | "-H"
+            ) {
+                skip_next = true;
+            }
             continue;
         }
         if first.is_empty() {
