@@ -871,3 +871,22 @@ fn init_project_appends_to_existing_agents_md_without_overwriting() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[cfg(unix)]
+#[test]
+fn runner_is_executable_rejects_non_executable_files() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = std::env::temp_dir().join(format!("tokrim-test-exec-{}", fastrand::u64(..)));
+    fs::create_dir_all(&tmp).unwrap();
+    let file = tmp.join("gh");
+    fs::write(&file, "#!/bin/sh\n").unwrap();
+
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(!tokrim::runner::is_executable(&file));
+
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(tokrim::runner::is_executable(&file));
+
+    let _ = fs::remove_dir_all(&tmp);
+}

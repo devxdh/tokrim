@@ -1,5 +1,7 @@
 use std::io::{self, Read, Write};
 #[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
@@ -46,6 +48,7 @@ pub fn find_upstream_binary(target_name: &str) -> Option<PathBuf> {
     for dir in env::split_paths(&path_var) {
         let candidate = dir.join(target_name);
         if candidate.is_file()
+            && is_executable(&candidate)
             && let Ok(canonical_candidate) = fs::canonicalize(&candidate)
             && Some(&canonical_candidate) != current_exe.as_ref()
         {
@@ -53,6 +56,19 @@ pub fn find_upstream_binary(target_name: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Checks that `path` has at least one executable bit set on Unix.
+#[cfg(unix)]
+pub fn is_executable(path: &std::path::Path) -> bool {
+    fs::metadata(path)
+        .map(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0)
+        .unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+pub fn is_executable(path: &std::path::Path) -> bool {
+    path.is_file()
 }
 
 /// Spawns the underlying binary with `stdin` and `stderr` inherited so errors and
@@ -77,9 +93,12 @@ pub fn execute_and_capture(binary_path: &PathBuf, args: &[String]) -> io::Result
             }
             if stdout.len() + n > MAX_CAPTURE_BYTES {
                 let mut real_out = io::stdout().lock();
-                real_out.write_all(&stdout)?;
-                real_out.write_all(&buf[..n])?;
-                io::copy(&mut out_pipe, &mut real_out)?;
+                if let Err(e) =
+                    write_streaming_fallback(&mut real_out, &stdout, &buf[..n], &mut out_pipe)
+                    && e.kind() != io::ErrorKind::BrokenPipe
+                {
+                    return Err(e);
+                }
                 stdout.clear();
                 streamed_passthrough = true;
                 break;
@@ -94,6 +113,18 @@ pub fn execute_and_capture(binary_path: &PathBuf, args: &[String]) -> io::Result
         status,
         streamed_passthrough,
     })
+}
+
+fn write_streaming_fallback(
+    out: &mut impl Write,
+    buffered: &[u8],
+    chunk: &[u8],
+    pipe: &mut impl Read,
+) -> io::Result<()> {
+    out.write_all(buffered)?;
+    out.write_all(chunk)?;
+    io::copy(pipe, out)?;
+    Ok(())
 }
 
 /// Executes the underlying binary with all streams inherited (full passthrough).
