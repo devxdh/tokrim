@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::runner;
+
 const RULE_BLOCK: &str = "\
 - **TKR for GitHub & HTTP:** Always prefix `gh` (`pr view/comment/diff/list`, `issue view/comment/list`, `run view/list`, `api`), `curl`, and `wget` with `tkr` instead of `rtk` or bare commands (`tkr gh ...`, `tkr curl ...`, `tkr wget ...`). Never chain `rtk` and `tkr` together.\n\
 - **TKR Raw Recovery:** When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]`, inspect that `.raw` file locally with `grep` or `head` instead of re-running the command.\n";
@@ -81,6 +83,7 @@ pub fn run_init(args: &[String]) -> i32 {
     let mut dry_run = false;
     let mut auto_yes = false;
     let mut install_hook = false;
+    let mut project_only = false;
     let mut explicit: Vec<AgentTarget> = Vec::new();
     let mut select_all = false;
 
@@ -89,6 +92,7 @@ pub fn run_init(args: &[String]) -> i32 {
             "--dry-run" => dry_run = true,
             "--yes" | "-y" => auto_yes = true,
             "--hook" => install_hook = true,
+            "--project" | "--local" => project_only = true,
             "--all" => select_all = true,
             "--agy" | "--antigravity" | "--gemini" => explicit.push(AgentTarget::Agy),
             "--claude" => explicit.push(AgentTarget::Claude),
@@ -106,6 +110,15 @@ pub fn run_init(args: &[String]) -> i32 {
                 return 2;
             }
         }
+    }
+
+    if project_only {
+        let Ok(cwd) = std::env::current_dir() else {
+            eprintln!("tkr init: could not determine current directory");
+            return 1;
+        };
+        let agents_md = cwd.join("AGENTS.md");
+        return run_project_init(&agents_md, dry_run, auto_yes);
     }
 
     let Some(home) = home_dir() else {
@@ -405,36 +418,38 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
 /// Idempotently creates or appends `tkr` rules for `target` under `home`.
 pub fn apply_to_target(home: &Path, target: AgentTarget, dry_run: bool) -> io::Result<InitOutcome> {
     let path = home.join(target.rel_path());
+    apply_to_file(&path, target == AgentTarget::Cursor, dry_run)
+}
 
+/// Idempotently creates or appends `tkr` rules to any Markdown file (e.g. `./AGENTS.md`).
+/// Never overwrites existing content.
+pub fn apply_to_file(path: &Path, is_cursor_mdc: bool, dry_run: bool) -> io::Result<InitOutcome> {
     if path.exists() {
-        let content = fs::read_to_string(&path)?;
+        let content = fs::read_to_string(path)?;
         if content.contains("tkr gh") {
-            return Ok(InitOutcome::AlreadyPresent(path));
+            return Ok(InitOutcome::AlreadyPresent(path.to_path_buf()));
         }
         if dry_run {
-            return Ok(InitOutcome::WouldModify(path));
+            return Ok(InitOutcome::WouldModify(path.to_path_buf()));
         }
-        let mut file = OpenOptions::new().append(true).open(&path)?;
+        let mut file = OpenOptions::new().append(true).open(path)?;
         if !content.is_empty() && !content.ends_with('\n') {
             file.write_all(b"\n")?;
         }
         file.write_all(RULE_BLOCK.as_bytes())?;
-        return Ok(InitOutcome::Appended(path));
+        return Ok(InitOutcome::Appended(path.to_path_buf()));
     }
 
     if dry_run {
-        return Ok(InitOutcome::WouldModify(path));
+        return Ok(InitOutcome::WouldModify(path.to_path_buf()));
     }
 
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
 
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)?;
-    if target == AgentTarget::Cursor {
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    if is_cursor_mdc {
         // Cursor `.mdc` rules use YAML frontmatter so they apply globally.
         file.write_all(
             b"---\ndescription: Use tkr to compact gh and curl output\nalwaysApply: true\n---\n\n",
@@ -442,7 +457,117 @@ pub fn apply_to_target(home: &Path, target: AgentTarget, dry_run: bool) -> io::R
     }
     file.write_all(HEADER.as_bytes())?;
     file.write_all(RULE_BLOCK.as_bytes())?;
-    Ok(InitOutcome::Created(path))
+    Ok(InitOutcome::Created(path.to_path_buf()))
+}
+
+fn run_project_init(agents_md: &Path, dry_run: bool, auto_yes: bool) -> i32 {
+    match apply_to_file(agents_md, false, true) {
+        Ok(InitOutcome::AlreadyPresent(p)) => {
+            println!(
+                "[ok]      project AGENTS.md already configured ({})",
+                p.display()
+            );
+            return 0;
+        }
+        Ok(InitOutcome::WouldModify(p)) => {
+            if dry_run {
+                println!("[dry-run] would update project AGENTS.md ({})", p.display());
+                return 0;
+            }
+            if !auto_yes {
+                println!("The following project file will be updated:");
+                println!("  - {}", p.display());
+                if !confirm("Proceed? [Y/n]: ", true) {
+                    println!(
+                        "\nSkipped editing file. Paste these lines into {}:\n",
+                        p.display()
+                    );
+                    println!("{}{}", HEADER, RULE_BLOCK);
+                    return 0;
+                }
+            }
+        }
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!("tkr init: failed for {}: {}", agents_md.display(), e);
+            return 1;
+        }
+    }
+
+    match apply_to_file(agents_md, false, false) {
+        Ok(InitOutcome::Created(p)) => println!("[created] project AGENTS.md ({})", p.display()),
+        Ok(InitOutcome::Appended(p)) => println!("[updated] project AGENTS.md ({})", p.display()),
+        Ok(InitOutcome::AlreadyPresent(p)) => {
+            println!(
+                "[ok]      project AGENTS.md already configured ({})",
+                p.display()
+            )
+        }
+        Ok(InitOutcome::WouldModify(_)) => {}
+        Err(e) => {
+            eprintln!("tkr init: failed for {}: {}", agents_md.display(), e);
+            return 1;
+        }
+    }
+    0
+}
+
+/// Runs `tkr doctor` to verify upstream binaries (`gh`, `curl`, `wget`) and active agent setups.
+pub fn run_doctor() -> i32 {
+    println!("tkr {} doctor\n", env!("CARGO_PKG_VERSION"));
+    println!("Upstream binaries in PATH:");
+    for tool in ["gh", "curl", "wget"] {
+        match runner::find_upstream_binary(tool) {
+            Some(p) => println!("  [ok]    {:<5} -> {}", tool, p.display()),
+            None => println!("  [miss]  {:<5} not found in PATH", tool),
+        }
+    }
+
+    println!("\nAgent configurations:");
+    if let Some(home) = home_dir() {
+        for &target in AgentTarget::all() {
+            let detected = home.join(target.detect_dir()).exists();
+            let rules_ok = apply_to_target(&home, target, true)
+                .map(|o| matches!(o, InitOutcome::AlreadyPresent(_)))
+                .unwrap_or(false);
+            let hook_note = match target {
+                AgentTarget::Agy | AgentTarget::Claude => {
+                    let hook_ok = apply_hook(&home, target, true)
+                        .map(|o| matches!(o, InitOutcome::AlreadyPresent(_)))
+                        .unwrap_or(false);
+                    if hook_ok { ", hook: ok" } else { ", hook: off" }
+                }
+                _ => "",
+            };
+            let status = if rules_ok {
+                "configured"
+            } else if detected {
+                "detected (run `tkr init`)"
+            } else {
+                "not installed"
+            };
+            println!("  {:<12} {}{}", target.name(), status, hook_note);
+        }
+    }
+
+    if let Ok(cwd) = std::env::current_dir() {
+        let local_agents = cwd.join("AGENTS.md");
+        if local_agents.exists() {
+            let ok = apply_to_file(&local_agents, false, true)
+                .map(|o| matches!(o, InitOutcome::AlreadyPresent(_)))
+                .unwrap_or(false);
+            println!(
+                "\nProject AGENTS.md: {}",
+                if ok {
+                    "configured"
+                } else {
+                    "present (run `tkr init --project` to append)"
+                }
+            );
+        }
+    }
+
+    0
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -465,6 +590,7 @@ fn print_help() {
            --opencode   OpenCode (~/.config/opencode/AGENTS.md)\n  \
            --cursor     Cursor (~/.cursor/rules/tokrim.mdc)\n  \
            --windsurf   Windsurf (~/.codeium/windsurf/memories/global_rules.md)\n  \
+           --project    Append tkr rules to ./AGENTS.md (for Groq CLI, Aider, etc.)\n  \
            --hook       Also install PreToolUse hook (Antigravity & Claude Code)\n  \
            --yes, -y    Skip confirmation prompt\n  \
            --dry-run    Preview changes without writing files"

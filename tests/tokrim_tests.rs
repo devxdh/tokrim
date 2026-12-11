@@ -849,3 +849,25 @@ fn init_hook_installs_agy_plugin_and_merges_claude_settings_safely() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn init_project_appends_to_existing_agents_md_without_overwriting() {
+    use tokrim::init::{InitOutcome, apply_to_file};
+
+    let tmp = std::env::temp_dir().join(format!("tokrim-test-proj-{}", fastrand::u64(..)));
+    fs::create_dir_all(&tmp).unwrap();
+    let agents_md = tmp.join("AGENTS.md");
+    fs::write(&agents_md, "# Project Rules\n- Keep tests green.\n").unwrap();
+
+    let first = apply_to_file(&agents_md, false, false).unwrap();
+    assert_eq!(first, InitOutcome::Appended(agents_md.clone()));
+    let content = fs::read_to_string(&agents_md).unwrap();
+    assert!(content.contains("# Project Rules"));
+    assert!(content.contains("Keep tests green."));
+    assert!(content.contains("tkr gh"));
+
+    let second = apply_to_file(&agents_md, false, false).unwrap();
+    assert_eq!(second, InitOutcome::AlreadyPresent(agents_md));
+
+    let _ = fs::remove_dir_all(&tmp);
+}

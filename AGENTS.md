@@ -25,7 +25,8 @@ src/
   router.rs                 # Allowlist routing (`gh`, `curl`, `wget`) and payload sniffing
   spill.rs                  # 0700/0600 raw log persistence, 24h TTL cleanup, error-focused Tier-2 cap
   stats.rs                  # Append-only savings log (`stats.tsv`) and `tkr stats` summary
-  init.rs                   # `tkr init` interactive agent config setup (agy, claude, codex, opencode, cursor, windsurf)
+  init.rs                   # `tkr init` (global & `--project` AGENTS.md) and `tkr doctor`
+  hook.rs                   # `tkr hook` (`PreToolUse` rewriting for Antigravity & Claude Code)
   completions.rs            # Static shell completion scripts (bash, zsh, fish, powershell)
   transformer.rs            # `Transformer` trait, `TransformContext`, `TransformResult`
   transformer/

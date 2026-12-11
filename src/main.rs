@@ -32,6 +32,7 @@ fn main() {
                 exit(0);
             }
             "init" => exit(init::run_init(&argv[2..])),
+            "doctor" => exit(init::run_doctor()),
             "hook" => exit(hook::run_hook(&argv[2..])),
             "stats" => exit(stats::run_stats(&argv[2..])),
             "completions" => exit(completions::run_completions(&argv[2..])),
@@ -145,7 +146,8 @@ fn print_help() {
            gh           Wrap GitHub CLI (pr/issue/run/api/diff/list)\n  \
            curl         Wrap curl HTTP requests (HTML/JSON)\n  \
            wget         Wrap wget stdout requests (-O- / -qO-)\n  \
-           init         Add tkr rules to AI agent global configs\n  \
+           init         Add tkr rules to AI agent global or project configs\n  \
+           doctor       Verify upstream binaries and agent configurations\n  \
            stats        Show cumulative bytes and tokens saved\n  \
            completions  Generate shell completion scripts\n\n\
          Options:\n  \

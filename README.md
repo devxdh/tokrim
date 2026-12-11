@@ -72,10 +72,12 @@ tkr curl -sL https://docs.rs/memchr/latest/memchr/
 Run `tkr init` to automatically add `tkr` rules to any installed AI coding agent on your machine (or pass `--all` / specific flags):
 
 ```bash
-tkr init             # auto-detects installed agents in $HOME
+tkr init              # auto-detects installed global agents in $HOME
 tkr init --agy --hook # also install PreToolUse hook (Antigravity / Claude Code)
-tkr init --dry-run   # preview changes without writing
-tkr init --all       # configure all supported agents
+tkr init --project    # append rules to ./AGENTS.md (Groq CLI, Aider, Cline)
+tkr doctor            # verify gh/curl/wget and active agent configs
+tkr init --dry-run    # preview changes without writing
+tkr init --all        # configure all supported global agents
 ```
 
 Supported global agent configs:
