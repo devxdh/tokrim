@@ -4,6 +4,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, exit};
 
 use tokrim::completions;
+use tokrim::hook;
 use tokrim::init;
 use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
@@ -31,6 +32,7 @@ fn main() {
                 exit(0);
             }
             "init" => exit(init::run_init(&argv[2..])),
+            "hook" => exit(hook::run_hook(&argv[2..])),
             "stats" => exit(stats::run_stats(&argv[2..])),
             "completions" => exit(completions::run_completions(&argv[2..])),
             _ => {}

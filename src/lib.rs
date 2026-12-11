@@ -1,4 +1,5 @@
 pub mod completions;
+pub mod hook;
 pub mod init;
 pub mod router;
 pub mod runner;

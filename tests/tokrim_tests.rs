@@ -767,3 +767,38 @@ fn cli_supports_version_help_and_completions() {
     assert!(comp.status.success());
     assert!(String::from_utf8_lossy(&comp.stdout).contains("_tkr_completions"));
 }
+
+#[test]
+fn hook_rewrites_allowlisted_and_rtk_gh_curl_without_breaking_other_tools() {
+    use tokrim::hook::rewrite_command;
+
+    assert_eq!(
+        rewrite_command("gh pr view 42 -R org/repo"),
+        Some("tkr gh pr view 42 -R org/repo".to_string())
+    );
+    assert_eq!(
+        rewrite_command("rtk gh api repos/org/repo"),
+        Some("tkr gh api repos/org/repo".to_string())
+    );
+    assert_eq!(
+        rewrite_command("curl -sL \"https://docs.rs/memchr\""),
+        Some("tkr curl -sL \"https://docs.rs/memchr\"".to_string())
+    );
+    assert_eq!(
+        rewrite_command("wget -qO- https://example.com"),
+        Some("tkr wget -qO- https://example.com".to_string())
+    );
+
+    // Must NOT touch other tools, bypassable flags, pipes, redirects, or already-tkr commands
+    assert_eq!(rewrite_command("rtk git status"), None);
+    assert_eq!(rewrite_command("cargo test"), None);
+    assert_eq!(rewrite_command("gh auth status"), None);
+    assert_eq!(rewrite_command("gh api repos/a/b --jq .name"), None);
+    assert_eq!(
+        rewrite_command("curl -o page.html https://example.com"),
+        None
+    );
+    assert_eq!(rewrite_command("gh pr view 1 > out.md"), None);
+    assert_eq!(rewrite_command("gh pr view 1 | head -n 5"), None);
+    assert_eq!(rewrite_command("tkr gh pr view 1"), None);
+}
