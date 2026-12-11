@@ -802,3 +802,50 @@ fn hook_rewrites_allowlisted_and_rtk_gh_curl_without_breaking_other_tools() {
     assert_eq!(rewrite_command("gh pr view 1 | head -n 5"), None);
     assert_eq!(rewrite_command("tkr gh pr view 1"), None);
 }
+
+#[test]
+fn init_hook_installs_agy_plugin_and_merges_claude_settings_safely() {
+    use tokrim::init::{AgentTarget, InitOutcome, apply_hook};
+
+    let tmp = std::env::temp_dir().join(format!("tokrim-test-hook-init-{}", fastrand::u64(..)));
+    fs::create_dir_all(&tmp).unwrap();
+
+    // 1. Antigravity plugin install + idempotency
+    let agy_first = apply_hook(&tmp, AgentTarget::Agy, false).unwrap();
+    assert!(matches!(agy_first, InitOutcome::Created(_)));
+    let hooks_json =
+        fs::read_to_string(tmp.join(".gemini/config/plugins/tokrim/hooks.json")).unwrap();
+    assert!(hooks_json.contains("tkr hook antigravity"));
+    assert_eq!(
+        apply_hook(&tmp, AgentTarget::Agy, false).unwrap(),
+        InitOutcome::AlreadyPresent(tmp.join(".gemini/config/plugins/tokrim/hooks.json"))
+    );
+
+    // 2. Claude Code settings.json safe merge (preserving existing theme & hooks)
+    let claude_dir = tmp.join(".claude");
+    fs::create_dir_all(&claude_dir).unwrap();
+    let settings_path = claude_dir.join("settings.json");
+    fs::write(
+        &settings_path,
+        r#"{"theme":"dark","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"existing-hook"}]}]}}"#,
+    )
+    .unwrap();
+
+    let claude_first = apply_hook(&tmp, AgentTarget::Claude, false).unwrap();
+    assert!(matches!(claude_first, InitOutcome::Appended(_)));
+    let merged: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&settings_path).unwrap()).unwrap();
+    assert_eq!(merged["theme"], "dark");
+    let pre = merged["hooks"]["PreToolUse"].as_array().unwrap();
+    assert_eq!(pre.len(), 2);
+    assert_eq!(pre[0]["hooks"][0]["command"], "existing-hook");
+    assert_eq!(pre[1]["hooks"][0]["command"], "tkr hook claude");
+
+    // Idempotent on second run
+    assert_eq!(
+        apply_hook(&tmp, AgentTarget::Claude, false).unwrap(),
+        InitOutcome::AlreadyPresent(settings_path)
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}

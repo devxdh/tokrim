@@ -73,6 +73,7 @@ Run `tkr init` to automatically add `tkr` rules to any installed AI coding agent
 
 ```bash
 tkr init             # auto-detects installed agents in $HOME
+tkr init --agy --hook # also install PreToolUse hook (Antigravity / Claude Code)
 tkr init --dry-run   # preview changes without writing
 tkr init --all       # configure all supported agents
 ```
