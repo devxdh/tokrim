@@ -5,7 +5,7 @@ use std::process::{ExitStatus, exit};
 
 use tokrim::completions;
 use tokrim::init;
-use tokrim::router::{self, Pipeline};
+use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
 use tokrim::spill::{self, SpillConfig};
 use tokrim::stats;
@@ -42,88 +42,84 @@ fn main() {
         exit(2);
     };
 
+    exit(run_proxy(tool, &args));
+}
+
+fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
     let Some(upstream) = runner::find_upstream_binary(tool.as_str()) else {
         eprintln!("tkr: upstream binary '{}' not found in PATH", tool.as_str());
-        exit(127);
+        return 127;
     };
 
-    if runner::stdout_is_regular_file() || router::should_bypass(tool, &args) {
-        match runner::execute_passthrough(&upstream, &args) {
-            Ok(status) => exit(exit_code_from_status(status)),
+    if runner::stdout_is_regular_file() || router::should_bypass(tool, args) {
+        return match runner::execute_passthrough(&upstream, args) {
+            Ok(status) => exit_code_from_status(status),
             Err(e) => {
                 eprintln!("tkr: failed to execute '{}': {}", upstream.display(), e);
-                exit(1);
+                1
             }
-        }
+        };
     }
 
-    let exec = match runner::execute_and_capture(&upstream, &args) {
+    let exec = match runner::execute_and_capture(&upstream, args) {
         Ok(out) => out,
         Err(e) => {
             eprintln!("tkr: failed to execute '{}': {}", upstream.display(), e);
-            exit(1);
+            return 1;
         }
     };
 
     if exec.streamed_passthrough {
-        exit(exit_code_from_status(exec.status));
+        return exit_code_from_status(exec.status);
     }
 
-    let pipeline = router::select_pipeline(tool, &args, &exec.stdout);
-    let ctx = TransformContext {
-        tool: tool.as_str(),
-        args: &args,
-    };
-
-    let final_bytes = match pipeline {
-        Pipeline::Passthrough => exec.stdout,
-        _ => {
-            let transformed = match pipeline {
-                Pipeline::Markdown => MarkdownTransformer.transform(&exec.stdout, &ctx),
-                Pipeline::Logs => LogsTransformer.transform(&exec.stdout, &ctx),
-                Pipeline::Diff => DiffTransformer.transform(&exec.stdout, &ctx),
-                Pipeline::List => ListTransformer.transform(&exec.stdout, &ctx),
-                Pipeline::Json(profile) => {
-                    JsonTransformer { profile }.transform(&exec.stdout, &ctx)
-                }
-                Pipeline::Html => HtmlTransformer.transform(&exec.stdout, &ctx),
-                Pipeline::Passthrough => unreachable!(),
-            };
-
-            let mut cfg = SpillConfig::default();
-            if matches!(pipeline, Pipeline::Json(_)) {
-                cfg.pointer_on_stdout = false;
-            }
-            let out_bytes =
-                match spill::maybe_spill(&exec.stdout, &transformed.output, tool.as_str(), &cfg) {
-                    Ok(outcome) => {
-                        if !cfg.pointer_on_stdout
-                            && let Some(ptr) = outcome.pointer
-                        {
-                            eprintln!("{}", ptr);
-                        }
-                        outcome.output
-                    }
-                    Err(_) => transformed.output,
-                };
-
-            let _ = stats::record_to_path(
-                &stats::default_stats_path(),
-                exec.stdout.len(),
-                out_bytes.len(),
-            );
-            out_bytes
-        }
-    };
+    let pipeline = router::select_pipeline(tool, args, &exec.stdout);
+    let final_bytes = apply_pipeline(pipeline, tool.as_str(), args, exec.stdout);
 
     if let Err(e) = io::stdout().write_all(&final_bytes)
         && e.kind() != io::ErrorKind::BrokenPipe
     {
         eprintln!("tkr: failed to write stdout: {}", e);
-        exit(1);
+        return 1;
     }
 
-    exit(exit_code_from_status(exec.status));
+    exit_code_from_status(exec.status)
+}
+
+fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>) -> Vec<u8> {
+    if pipeline == Pipeline::Passthrough {
+        return raw;
+    }
+
+    let ctx = TransformContext { tool, args };
+    let transformed = match pipeline {
+        Pipeline::Markdown => MarkdownTransformer.transform(&raw, &ctx),
+        Pipeline::Logs => LogsTransformer.transform(&raw, &ctx),
+        Pipeline::Diff => DiffTransformer.transform(&raw, &ctx),
+        Pipeline::List => ListTransformer.transform(&raw, &ctx),
+        Pipeline::Json(profile) => JsonTransformer { profile }.transform(&raw, &ctx),
+        Pipeline::Html => HtmlTransformer.transform(&raw, &ctx),
+        Pipeline::Passthrough => unreachable!(),
+    };
+
+    let mut cfg = SpillConfig::default();
+    if matches!(pipeline, Pipeline::Json(_)) {
+        cfg.pointer_on_stdout = false;
+    }
+    let out_bytes = match spill::maybe_spill(&raw, &transformed.output, tool, &cfg) {
+        Ok(outcome) => {
+            if !cfg.pointer_on_stdout
+                && let Some(ptr) = outcome.pointer
+            {
+                eprintln!("{}", ptr);
+            }
+            outcome.output
+        }
+        Err(_) => transformed.output,
+    };
+
+    let _ = stats::record_to_path(&stats::default_stats_path(), raw.len(), out_bytes.len());
+    out_bytes
 }
 
 fn exit_code_from_status(status: ExitStatus) -> i32 {

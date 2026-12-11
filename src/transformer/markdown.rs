@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::transformer::{TransformContext, TransformResult, Transformer};
 
 /// Compacts GitHub PR, issue, and comment Markdown without ever altering code blocks.
@@ -112,7 +114,10 @@ pub fn compact_with_options(input: &str, strip_bot_footers: bool) -> String {
     collapse_blank_lines(&out)
 }
 
-fn strip_inline_bloat(line: &str) -> String {
+fn strip_inline_bloat(line: &str) -> Cow<'_, str> {
+    if !line.contains('<') && !line.contains("![") {
+        return Cow::Borrowed(line);
+    }
     let mut s = strip_delimited(line, "<!--", "-->");
     s = strip_delimited(&s, "<svg", "</svg>");
     s = strip_delimited(&s, "<picture", "</picture>");
@@ -121,8 +126,7 @@ fn strip_inline_bloat(line: &str) -> String {
             s = s.replace(tag, "");
         }
     }
-    s = strip_markdown_noise_images(&s);
-    s
+    Cow::Owned(strip_markdown_noise_images(&s))
 }
 
 fn strip_delimited(input: &str, start_pat: &str, end_pat: &str) -> String {

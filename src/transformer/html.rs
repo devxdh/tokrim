@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use memchr::memchr;
 
 use crate::transformer::{TransformContext, TransformResult, Transformer};
@@ -51,8 +53,10 @@ fn split_http_headers(text: &str) -> (Option<&str>, &str) {
 /// Readability-lite region selector: prefers `<main>` or `<article>` when it
 /// contains meaningful content, dropping outer navbars/sidebars before scanning.
 fn select_main_region(html: &str) -> &str {
+    // Compute lowercase once instead of per-tag to avoid multi-MB allocations on large pages.
+    let lower = html.to_ascii_lowercase();
     for tag in ["main", "article", "body"] {
-        if let Some(slice) = extract_tag_inner(html, tag)
+        if let Some(slice) = extract_tag_inner(html, &lower, tag)
             && slice.trim().len() >= 40
         {
             return slice;
@@ -63,8 +67,7 @@ fn select_main_region(html: &str) -> &str {
 
 /// Finds the inner slice between `<tag...>` and its last `</tag>`.
 /// Checks tag boundaries (`>` or whitespace) so `<main` won't match `<main-header>`.
-fn extract_tag_inner<'a>(html: &'a str, tag: &str) -> Option<&'a str> {
-    let lower = html.to_ascii_lowercase();
+fn extract_tag_inner<'a>(html: &'a str, lower: &str, tag: &str) -> Option<&'a str> {
     let open_pat = format!("<{}", tag);
     let close_pat = format!("</{}>", tag);
 
@@ -84,25 +87,130 @@ fn extract_tag_inner<'a>(html: &'a str, tag: &str) -> Option<&'a str> {
     Some(&html[after_open..end_idx])
 }
 
+struct HtmlScanState {
+    out: String,
+    skip_until_tag: Option<&'static str>,
+    skip_depth: usize,
+    in_pre: bool,
+    in_code: bool,
+    link_href: Option<String>,
+    link_text: String,
+}
+
+impl HtmlScanState {
+    fn new(capacity: usize) -> Self {
+        Self {
+            out: String::with_capacity(capacity),
+            skip_until_tag: None,
+            skip_depth: 0,
+            in_pre: false,
+            in_code: false,
+            link_href: None,
+            link_text: String::new(),
+        }
+    }
+
+    fn handle_open_tag(&mut self, tag_name: &str, tag_raw: &str, is_self_closing: bool) {
+        match tag_name {
+            "script" | "style" | "noscript" | "svg" | "nav" | "footer" | "aside" | "iframe"
+                if !is_self_closing =>
+            {
+                self.skip_until_tag = Some(match tag_name {
+                    "script" => "script",
+                    "style" => "style",
+                    "noscript" => "noscript",
+                    "svg" => "svg",
+                    "nav" => "nav",
+                    "footer" => "footer",
+                    "aside" => "aside",
+                    _ => "iframe",
+                });
+                self.skip_depth = 1;
+            }
+            "pre" => {
+                self.in_pre = true;
+                ensure_newline(&mut self.out);
+                self.out.push_str("```\n");
+            }
+            "code" if !self.in_pre => {
+                self.in_code = true;
+                self.out.push('`');
+            }
+            "h1" => {
+                ensure_newline(&mut self.out);
+                self.out.push_str("# ");
+            }
+            "h2" => {
+                ensure_newline(&mut self.out);
+                self.out.push_str("## ");
+            }
+            "h3" => {
+                ensure_newline(&mut self.out);
+                self.out.push_str("### ");
+            }
+            "h4" | "h5" | "h6" => {
+                ensure_newline(&mut self.out);
+                self.out.push_str("#### ");
+            }
+            "li" => {
+                ensure_newline(&mut self.out);
+                self.out.push_str("- ");
+            }
+            "p" | "br" | "div" | "tr" | "section" => {
+                ensure_newline(&mut self.out);
+            }
+            "a" => {
+                if let Some(href) = extract_href(tag_raw)
+                    && !href.starts_with("javascript:")
+                    && href != "#"
+                {
+                    self.link_href = Some(href);
+                    self.link_text.clear();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_close_tag(&mut self, tag_name: &str) {
+        match tag_name {
+            "pre" => {
+                self.in_pre = false;
+                ensure_newline(&mut self.out);
+                self.out.push_str("```\n");
+            }
+            "code" if !self.in_pre && self.in_code => {
+                self.in_code = false;
+                self.out.push('`');
+            }
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "div" | "tr" => {
+                ensure_newline(&mut self.out);
+            }
+            "a" => {
+                if let Some(href) = self.link_href.take() {
+                    let label = self.link_text.trim();
+                    if !label.is_empty() {
+                        self.out.push_str(&format!("[{}]({})", label, href));
+                    }
+                    self.link_text.clear();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Converts an HTML fragment into clean Markdown while skipping noise subtrees.
 fn html_to_markdown(html: &str) -> String {
-    let mut out = String::with_capacity(html.len() / 2);
+    let mut state = HtmlScanState::new(html.len() / 2);
     let bytes = html.as_bytes();
     let mut i = 0;
-
-    // Tracks nested or active noise subtrees like `<script>` or `<svg>`.
-    let mut skip_until_tag: Option<&'static str> = None;
-    let mut skip_depth: usize = 0;
-    let mut in_pre = false;
-    let mut in_code = false;
-    let mut link_href: Option<String> = None;
-    let mut link_text = String::new();
 
     while i < bytes.len() {
         // When skipping a noise subtree, jump straight to the next ASCII `<` via SIMD `memchr`.
         // Why: incrementing `i += 1` byte-by-byte can land inside a multi-byte UTF-8 character
         // (e.g. `\u{a0}` non-breaking space) and panic when slicing `&html[i..]`.
-        if let Some(end_tag) = skip_until_tag {
+        if let Some(end_tag) = state.skip_until_tag {
             let Some(lt_rel) = memchr(b'<', &bytes[i..]) else {
                 break;
             };
@@ -121,18 +229,17 @@ fn html_to_markdown(html: &str) -> String {
                 .unwrap_or("");
             if name == end_tag {
                 if is_closing {
-                    skip_depth = skip_depth.saturating_sub(1);
-                    if skip_depth == 0 {
-                        skip_until_tag = None;
+                    state.skip_depth = state.skip_depth.saturating_sub(1);
+                    if state.skip_depth == 0 {
+                        state.skip_until_tag = None;
                     }
                 } else if !tag_lower.trim_end().ends_with('/') {
-                    skip_depth += 1;
+                    state.skip_depth += 1;
                 }
             }
             continue;
         }
 
-        // Skip HTML comments `<!-- ... -->`
         if html[i..].starts_with("<!--") {
             if let Some(end) = html[i + 4..].find("-->") {
                 i += 4 + end + 3;
@@ -159,91 +266,9 @@ fn html_to_markdown(html: &str) -> String {
                 .unwrap_or("");
 
             if !is_closing {
-                match tag_name {
-                    "script" | "style" | "noscript" | "svg" | "nav" | "footer" | "aside"
-                    | "iframe"
-                        if !is_self_closing =>
-                    {
-                        skip_until_tag = Some(match tag_name {
-                            "script" => "script",
-                            "style" => "style",
-                            "noscript" => "noscript",
-                            "svg" => "svg",
-                            "nav" => "nav",
-                            "footer" => "footer",
-                            "aside" => "aside",
-                            _ => "iframe",
-                        });
-                        skip_depth = 1;
-                    }
-                    "pre" => {
-                        in_pre = true;
-                        ensure_newline(&mut out);
-                        out.push_str("```\n");
-                    }
-                    "code" if !in_pre => {
-                        in_code = true;
-                        out.push('`');
-                    }
-                    "h1" => {
-                        ensure_newline(&mut out);
-                        out.push_str("# ");
-                    }
-                    "h2" => {
-                        ensure_newline(&mut out);
-                        out.push_str("## ");
-                    }
-                    "h3" => {
-                        ensure_newline(&mut out);
-                        out.push_str("### ");
-                    }
-                    "h4" | "h5" | "h6" => {
-                        ensure_newline(&mut out);
-                        out.push_str("#### ");
-                    }
-                    "li" => {
-                        ensure_newline(&mut out);
-                        out.push_str("- ");
-                    }
-                    "p" | "br" | "div" | "tr" | "section" => {
-                        ensure_newline(&mut out);
-                    }
-                    "a" => {
-                        if let Some(href) = extract_href(tag_raw)
-                            && !href.starts_with("javascript:")
-                            && href != "#"
-                        {
-                            link_href = Some(href);
-                            link_text.clear();
-                        }
-                    }
-                    _ => {}
-                }
+                state.handle_open_tag(tag_name, tag_raw, is_self_closing);
             } else {
-                match tag_name {
-                    "pre" => {
-                        in_pre = false;
-                        ensure_newline(&mut out);
-                        out.push_str("```\n");
-                    }
-                    "code" if !in_pre && in_code => {
-                        in_code = false;
-                        out.push('`');
-                    }
-                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "div" | "tr" => {
-                        ensure_newline(&mut out);
-                    }
-                    "a" => {
-                        if let Some(href) = link_href.take() {
-                            let label = link_text.trim();
-                            if !label.is_empty() {
-                                out.push_str(&format!("[{}]({})", label, href));
-                            }
-                            link_text.clear();
-                        }
-                    }
-                    _ => {}
-                }
+                state.handle_close_tag(tag_name);
             }
             continue;
         }
@@ -254,17 +279,17 @@ fn html_to_markdown(html: &str) -> String {
             .unwrap_or(bytes.len());
         let decoded = decode_entities(&html[i..next_lt]);
 
-        if link_href.is_some() {
-            link_text.push_str(&decoded);
-        } else if in_pre || in_code {
-            out.push_str(&decoded);
+        if state.link_href.is_some() {
+            state.link_text.push_str(&decoded);
+        } else if state.in_pre || state.in_code {
+            state.out.push_str(&decoded);
         } else {
-            push_collapsed_text(&mut out, &decoded);
+            push_collapsed_text(&mut state.out, &decoded);
         }
         i = next_lt;
     }
 
-    collapse_blank_lines(&out)
+    collapse_blank_lines(&state.out)
 }
 
 fn extract_href(tag_raw: &str) -> Option<String> {
@@ -282,13 +307,19 @@ fn extract_href(tag_raw: &str) -> Option<String> {
     }
 }
 
-fn decode_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ")
+/// Decodes common HTML entities without allocating when no `&` is present.
+fn decode_entities(s: &str) -> Cow<'_, str> {
+    if !s.contains('&') {
+        return Cow::Borrowed(s);
+    }
+    Cow::Owned(
+        s.replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&nbsp;", " "),
+    )
 }
 
 fn push_collapsed_text(out: &mut String, text: &str) {

@@ -43,23 +43,21 @@ impl Transformer for JsonTransformer {
 fn compact_value(val: &mut Value, profile: JsonProfile) {
     match val {
         Value::Object(map) => {
-            let keys: Vec<String> = map.keys().cloned().collect();
-            for key in keys {
+            // Move out and rebuild in-place instead of cloning every key into a temporary Vec.
+            let old = std::mem::take(map);
+            for (key, mut child) in old {
                 if profile == JsonProfile::GitHub && is_github_noise_key(&key) {
-                    map.remove(&key);
                     continue;
                 }
-                if let Some(child) = map.get_mut(&key) {
-                    if profile == JsonProfile::GitHub
-                        && key == "body"
-                        && let Value::String(s) = child
-                    {
-                        *s = markdown::compact(s);
-                    }
-                    compact_value(child, profile);
-                    if is_empty_value(child) {
-                        map.remove(&key);
-                    }
+                if profile == JsonProfile::GitHub
+                    && key == "body"
+                    && let Value::String(ref mut s) = child
+                {
+                    *s = markdown::compact(s);
+                }
+                compact_value(&mut child, profile);
+                if !is_empty_value(&child) {
+                    map.insert(key, child);
                 }
             }
         }
