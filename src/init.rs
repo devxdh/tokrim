@@ -8,6 +8,7 @@ use crate::runner;
 
 const RULE_BLOCK: &str = "\
 - **TKR for GitHub & HTTP:** Always prefix `gh` (`pr view/comment/diff/list`, `issue view/comment/list`, `run view/list`, `api`), `curl`, and `wget` with `tkr` instead of `rtk` or bare commands (`tkr gh ...`, `tkr curl ...`, `tkr wget ...`). Never chain `rtk` and `tkr` together.\n\
+- **TKR Pipe for Scripts:** When a Python/Node script or command prints large raw JSON, HTML, diffs, or logs, pipe it through `| tkr pipe`.\n\
 - **TKR Raw Recovery:** When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]`, inspect that `.raw` file locally with `grep` or `head` instead of re-running the command.\n";
 
 const HEADER: &str = "## Token-Saving CLI & Web Rules\n";

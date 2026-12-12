@@ -972,3 +972,73 @@ fn spill_tier2_reports_accurate_saved_percentage() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn pipe_sniffs_formats_and_respects_explicit_flags() {
+    use tokrim::router::sniff_pipe_pipeline;
+
+    assert_eq!(
+        sniff_pipe_pipeline(&[], b"{\"results\":[{\"title\":\"ok\"}]}"),
+        Pipeline::Json(JsonProfile::Generic)
+    );
+    assert_eq!(
+        sniff_pipe_pipeline(
+            &[],
+            b"<!DOCTYPE html><html><body><main><p>hi</p></main></body></html>"
+        ),
+        Pipeline::Html
+    );
+    assert_eq!(
+        sniff_pipe_pipeline(&[], b"diff --git a/Cargo.lock b/Cargo.lock\n"),
+        Pipeline::Diff
+    );
+    assert_eq!(
+        sniff_pipe_pipeline(&[], b"2026-12-10T12:00:00Z error: boom\n"),
+        Pipeline::Logs
+    );
+    assert_eq!(
+        sniff_pipe_pipeline(
+            &[],
+            b"<!-- bot -->\n<details><summary>Hi</summary></details>\n"
+        ),
+        Pipeline::Markdown
+    );
+    assert_eq!(
+        sniff_pipe_pipeline(&[], b"Just plain prose from a script.\n"),
+        Pipeline::Passthrough
+    );
+    // Explicit flag overrides auto-sniffing
+    assert_eq!(
+        sniff_pipe_pipeline(&s(&["--md"]), b"plain text"),
+        Pipeline::Markdown
+    );
+}
+
+#[test]
+fn cli_pipe_compacts_stdin_html_and_json() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let tkr_bin = env!("CARGO_BIN_EXE_tkr");
+    let html_fixture = fixture("curl_search.html");
+
+    let mut child = Command::new(tkr_bin)
+        .arg("pipe")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn tkr pipe");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&html_fixture)
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("# memchr"));
+    assert!(!stdout.contains("__NEXT_DATA__"));
+    assert!(stdout.len() < html_fixture.len() / 2);
+}

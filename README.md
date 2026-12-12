@@ -65,6 +65,7 @@ tkr gh pr view 2356 -R asyncapi/generator -c
 tkr gh run view 48542850387 -R asyncapi/generator --log
 tkr gh api repos/BurntSushi/ripgrep
 tkr curl -sL https://docs.rs/memchr/latest/memchr/
+python3 fetch_docs.py | tkr pipe
 ```
 
 ### Using with AI Agents

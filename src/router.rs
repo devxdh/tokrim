@@ -240,6 +240,77 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
     }
 }
 
+/// Selects a pipeline for `tkr pipe` from explicit flags (`--json`, `--html`, `--md`,
+/// `--log`, `--diff`, `--list`) or by auto-sniffing `payload`.
+pub fn sniff_pipe_pipeline(args: &[String], payload: &[u8]) -> Pipeline {
+    for arg in args {
+        match arg.as_str() {
+            "--json" => return Pipeline::Json(JsonProfile::Generic),
+            "--html" => return Pipeline::Html,
+            "--md" | "--markdown" => return Pipeline::Markdown,
+            "--log" | "--logs" => return Pipeline::Logs,
+            "--diff" => return Pipeline::Diff,
+            "--list" => return Pipeline::List,
+            _ => {}
+        }
+    }
+
+    if std::str::from_utf8(payload).is_err() {
+        return Pipeline::Passthrough;
+    }
+
+    let body = strip_http_headers_if_present(payload);
+    let trimmed = trim_ascii_start(body);
+    if trimmed.is_empty() {
+        return Pipeline::Passthrough;
+    }
+
+    if trimmed.starts_with(b"{") || trimmed.starts_with(b"[") {
+        return Pipeline::Json(JsonProfile::Generic);
+    }
+
+    let sample_len = trimmed.len().min(4096);
+    let sample = String::from_utf8_lossy(&trimmed[..sample_len]);
+
+    if sample.starts_with("diff --git ") || sample.contains("\ndiff --git ") {
+        return Pipeline::Diff;
+    }
+    if looks_like_html(trimmed) {
+        return Pipeline::Html;
+    }
+    if sample.contains("\x1b[")
+        || sample.contains("\x1b]")
+        || sample.contains("##[group]")
+        || sample.contains("##[error]")
+        || has_rfc3339_timestamp(&sample)
+    {
+        return Pipeline::Logs;
+    }
+    if sample.contains("<!--")
+        || sample.contains("<details")
+        || sample.contains("<svg")
+        || sample.contains("data:image/")
+        || sample.contains("img.shields.io")
+    {
+        return Pipeline::Markdown;
+    }
+
+    Pipeline::Passthrough
+}
+
+fn has_rfc3339_timestamp(sample: &str) -> bool {
+    sample.lines().take(5).any(|line| {
+        let b = line.as_bytes();
+        b.len() >= 20
+            && b[4] == b'-'
+            && b[7] == b'-'
+            && b[10] == b'T'
+            && b[13] == b':'
+            && b[16] == b':'
+            && b[0..4].iter().all(|c| c.is_ascii_digit())
+    })
+}
+
 fn strip_http_headers_if_present(payload: &[u8]) -> &[u8] {
     if payload.starts_with(b"HTTP/")
         && let Some(pos) = payload.windows(4).position(|w| w == b"\r\n\r\n")

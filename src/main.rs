@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, exit};
@@ -34,6 +34,7 @@ fn main() {
             "init" => exit(init::run_init(&argv[2..])),
             "doctor" => exit(init::run_doctor()),
             "hook" => exit(hook::run_hook(&argv[2..])),
+            "pipe" => exit(run_pipe(&argv[2..])),
             "stats" => exit(stats::run_stats(&argv[2..])),
             "completions" => exit(completions::run_completions(&argv[2..])),
             _ => {}
@@ -41,11 +42,73 @@ fn main() {
     }
 
     let Some((tool, args)) = router::parse_invocation(&argv) else {
-        eprintln!("Usage: tkr <gh|curl|wget|init|stats|completions> [args...]");
+        eprintln!("Usage: tkr <gh|curl|wget|pipe|init|doctor|stats|completions> [args...]");
         exit(2);
     };
 
     exit(run_proxy(tool, &args));
+}
+
+fn run_pipe(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!(
+            "Usage: <cmd> | tkr pipe [--json|--html|--md|--log|--diff|--list]\n\n\
+             Reads stdin, auto-detects (or uses explicit flag for) the format, and compacts stdout."
+        );
+        return 0;
+    }
+
+    if std::env::var_os("TOKRIM_BYPASS").is_some_and(|v| v == "1")
+        || runner::stdout_is_regular_file()
+    {
+        let mut stdin = io::stdin().lock();
+        let mut stdout = io::stdout().lock();
+        if let Err(e) = io::copy(&mut stdin, &mut stdout)
+            && e.kind() != io::ErrorKind::BrokenPipe
+        {
+            eprintln!("tkr pipe: stream error: {}", e);
+            return 1;
+        }
+        return 0;
+    }
+
+    const MAX_PIPE_BYTES: usize = 32 * 1024 * 1024;
+    let mut raw = Vec::new();
+    let mut stdin = io::stdin().lock();
+    let mut buf = [0u8; 65_536];
+    loop {
+        match stdin.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if raw.len() + n > MAX_PIPE_BYTES {
+                    let mut out = io::stdout().lock();
+                    if out.write_all(&raw).is_err()
+                        || out.write_all(&buf[..n]).is_err()
+                        || io::copy(&mut stdin, &mut out).is_err()
+                    {
+                        return 0;
+                    }
+                    return 0;
+                }
+                raw.extend_from_slice(&buf[..n]);
+            }
+            Err(e) => {
+                eprintln!("tkr pipe: failed to read stdin: {}", e);
+                return 1;
+            }
+        }
+    }
+
+    let pipeline = router::sniff_pipe_pipeline(args, &raw);
+    let final_bytes = apply_pipeline(pipeline, "pipe", args, raw);
+
+    if let Err(e) = io::stdout().write_all(&final_bytes)
+        && e.kind() != io::ErrorKind::BrokenPipe
+    {
+        eprintln!("tkr pipe: failed to write stdout: {}", e);
+        return 1;
+    }
+    0
 }
 
 fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
@@ -146,6 +209,7 @@ fn print_help() {
            gh           Wrap GitHub CLI (pr/issue/run/api/diff/list)\n  \
            curl         Wrap curl HTTP requests (HTML/JSON)\n  \
            wget         Wrap wget stdout requests (-O- / -qO-)\n  \
+           pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
            init         Add tkr rules to AI agent global or project configs\n  \
            doctor       Verify upstream binaries and agent configurations\n  \
            stats        Show cumulative bytes and tokens saved\n  \

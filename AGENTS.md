@@ -20,9 +20,9 @@ This document is the source of truth for contributors, code reviewers, and AI co
 Cargo.toml                  # Package `tokrim`, binary `tkr`, unix-gated `libc`
 src/
   lib.rs                    # Library crate root exposing all modules for integration tests
-  main.rs                   # CLI entrypoint, built-in commands, `run_proxy`, `apply_pipeline`
+  main.rs                   # CLI entrypoint, built-in commands, `run_proxy`, `run_pipe`, `apply_pipeline`
   runner.rs                 # `$PATH` upstream lookup, `fstat` redirect check, 32 MB streaming capture
-  router.rs                 # Allowlist routing (`gh`, `curl`, `wget`) and payload sniffing
+  router.rs                 # Allowlist routing (`gh`, `curl`, `wget`), `tkr pipe` sniffer, and payload sniffing
   spill.rs                  # 0700/0600 raw log persistence, 24h TTL cleanup, error-focused Tier-2 cap
   stats.rs                  # Append-only savings log (`stats.tsv`) and `tkr stats` summary
   init.rs                   # `tkr init` (global & `--project` AGENTS.md) and `tkr doctor`
