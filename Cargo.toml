@@ -1,6 +1,6 @@
 [package]
 name = "tokrim"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Trim noisy gh CLI and curl/wget output for AI coding agents in one fast Rust binary."
 license = "MIT"
