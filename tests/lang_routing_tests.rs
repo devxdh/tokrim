@@ -333,3 +333,104 @@ fn go_allowlist_bypass_and_hook_rewriting() {
     );
     assert_eq!(rewrite_command("go run main.go"), None);
 }
+
+#[test]
+fn pytool_allowlists_bypasses_and_hook_rewriting() {
+    // ruff
+    assert!(!should_bypass(TargetTool::Ruff, &s(&["check", "."])));
+    assert!(!should_bypass(
+        TargetTool::Ruff,
+        &s(&["format", "--check", "."])
+    ));
+    assert!(should_bypass(TargetTool::Ruff, &s(&["format", "."])));
+    assert!(should_bypass(
+        TargetTool::Ruff,
+        &s(&["check", "--fix", "."])
+    ));
+    assert!(should_bypass(
+        TargetTool::Ruff,
+        &s(&["check", "--output-format=json", "."])
+    ));
+    assert!(should_bypass(
+        TargetTool::Ruff,
+        &s(&["check", "--watch", "."])
+    ));
+    assert!(should_bypass(TargetTool::Ruff, &s(&["--help"])));
+    assert_eq!(
+        select_pipeline(TargetTool::Ruff, &s(&["check", "."]), b""),
+        Pipeline::PyTool
+    );
+    assert_eq!(
+        tokrim::hook::rewrite_command("ruff check ."),
+        Some("tkr ruff check .".to_string())
+    );
+    assert_eq!(tokrim::hook::rewrite_command("ruff check --fix ."), None);
+
+    // mypy
+    assert!(!should_bypass(TargetTool::Mypy, &s(&["app.py"])));
+    assert!(should_bypass(
+        TargetTool::Mypy,
+        &s(&["--output=json", "app.py"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Mypy,
+        &s(&["--junit-xml", "out.xml", "app.py"])
+    ));
+    assert!(should_bypass(TargetTool::Mypy, &s(&["--version"])));
+    assert_eq!(
+        select_pipeline(TargetTool::Mypy, &s(&["app.py"]), b""),
+        Pipeline::PyTool
+    );
+    assert_eq!(
+        tokrim::hook::rewrite_command("mypy src/"),
+        Some("tkr mypy src/".to_string())
+    );
+
+    // pip / pip3
+    assert!(!should_bypass(TargetTool::Pip, &s(&["list"])));
+    assert!(!should_bypass(TargetTool::Pip, &s(&["list", "--outdated"])));
+    assert!(!should_bypass(
+        TargetTool::Pip,
+        &s(&["install", "requests"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Pip,
+        &s(&["list", "--format=json"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Pip,
+        &s(&["uninstall", "requests"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Pip,
+        &s(&["install", "-q", "requests"])
+    ));
+    assert_eq!(
+        tokrim::hook::rewrite_command("pip3 list"),
+        Some("tkr pip3 list".to_string())
+    );
+    assert_eq!(
+        tokrim::hook::rewrite_command("pip list --format=json"),
+        None
+    );
+
+    // uv
+    assert!(!should_bypass(TargetTool::Uv, &s(&["sync"])));
+    assert!(!should_bypass(TargetTool::Uv, &s(&["pip", "list"])));
+    assert!(!should_bypass(
+        TargetTool::Uv,
+        &s(&["pip", "install", "ruff"])
+    ));
+    assert!(!should_bypass(TargetTool::Uv, &s(&["pip", "check"])));
+    assert!(should_bypass(TargetTool::Uv, &s(&["run", "pytest"])));
+    assert!(should_bypass(
+        TargetTool::Uv,
+        &s(&["pip", "list", "--format=json"])
+    ));
+    assert!(should_bypass(TargetTool::Uv, &s(&["venv"])));
+    assert_eq!(
+        tokrim::hook::rewrite_command("uv sync"),
+        Some("tkr uv sync".to_string())
+    );
+    assert_eq!(tokrim::hook::rewrite_command("uv run python app.py"), None);
+}

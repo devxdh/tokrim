@@ -1,0 +1,59 @@
+{
+  "id": "pytool",
+  "title": "Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`) Benchmark Report",
+  "report_path": "reports/pytool.md",
+  "date": "2026-12-20",
+  "env": "Linux (x86_64), `tkr 1.3.0`, `rtk 1.3.0`",
+  "notes": [
+    "Runs against `/tmp/py-bench` (15 ruff issues across 2 files, formatting diffs, mypy type errors, pip list, and uv pip install dry-run).",
+    "All targets use `capture_both: true` so both `stdout` and `stderr` are measured fairly.",
+    "`tkr` groups repeated `ruff`/`mypy` codes per file, strips source gutters and `help:` diffs, compacts `pip list` to `pkg==ver`, and strips `uv`/`pip` download noise while keeping 100% of errors and conflicts."
+  ],
+  "targets": [
+    {
+      "category": "ruff-check",
+      "name": "ruff_check",
+      "cmd_display": "ruff check .",
+      "raw_bytes": 3989,
+      "rtk_bytes": 1087,
+      "rtk_exit": 1,
+      "tkr_bytes": 503
+    },
+    {
+      "category": "ruff-format",
+      "name": "ruff_format_check",
+      "cmd_display": "ruff format --check .",
+      "raw_bytes": 370,
+      "rtk_bytes": 370,
+      "rtk_exit": 1,
+      "tkr_bytes": 40
+    },
+    {
+      "category": "mypy",
+      "name": "mypy_check",
+      "cmd_display": "/tmp/py-bench/.venv/bin/mypy app.py utils.py",
+      "raw_bytes": 316,
+      "rtk_bytes": 316,
+      "rtk_exit": 1,
+      "tkr_bytes": 115
+    },
+    {
+      "category": "pip-list",
+      "name": "pip_list",
+      "cmd_display": "pip list",
+      "raw_bytes": 3320,
+      "rtk_bytes": 2183,
+      "rtk_exit": 0,
+      "tkr_bytes": 1762
+    },
+    {
+      "category": "uv-dry-run",
+      "name": "uv_pip_install_dry",
+      "cmd_display": "uv pip install --python /tmp/py-bench/.venv/bin/python --dry-run ruff",
+      "raw_bytes": 91,
+      "rtk_bytes": 91,
+      "rtk_exit": 0,
+      "tkr_bytes": 91
+    }
+  ]
+}

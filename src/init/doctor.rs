@@ -15,9 +15,9 @@ pub fn run_doctor() -> i32 {
     println!("tkr {} doctor\n", env!("CARGO_PKG_VERSION"));
     println!("Upstream binaries in PATH:");
     for tool in [
-        "gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "go", "vitest", "jest", "bun",
-        "node", "tsc", "eslint", "biome", "prettier", "npm", "npx", "pnpm", "yarn", "vite",
-        "esbuild", "next", "curl", "wget",
+        "gh", "glab", "kubectl", "docker", "git", "pytest", "ruff", "mypy", "pip", "uv", "cargo",
+        "go", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "npm", "npx",
+        "pnpm", "yarn", "vite", "esbuild", "next", "curl", "wget",
     ] {
         match runner::find_upstream_binary(tool) {
             Some(p) => println!("  [ok]    {:<7} -> {}", tool, p.display()),
