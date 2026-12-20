@@ -433,6 +433,21 @@ pub(super) fn pytest_should_bypass(args: &[String]) -> bool {
     })
 }
 
+/// Returns true when `go` should bypass compaction — only `test`, `build`, `vet`, and `doc`
+/// without `-json`, `--help`, `-h`, or `version` are allowlisted.
+pub(super) fn go_should_bypass(args: &[String]) -> bool {
+    let mut subcommand: Option<&str> = None;
+    for arg in args {
+        if matches!(arg.as_str(), "--help" | "-h" | "-json") {
+            return true;
+        }
+        if subcommand.is_none() && !arg.starts_with('-') {
+            subcommand = Some(arg.as_str());
+        }
+    }
+    !matches!(subcommand, Some("test" | "build" | "vet" | "doc"))
+}
+
 /// Returns true when `cargo` invocation is on the read-only/safe allowlist
 /// (`test`/`t`, `build`/`b`, `check`/`c`, `clippy`, `doc`, `bench`, `fmt --check`)
 /// and has no bypass flags (`--help`, `--version`, `--message-format=json*`, `--quiet`, `--nocapture`, `--list`).

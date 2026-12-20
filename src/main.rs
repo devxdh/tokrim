@@ -22,6 +22,7 @@ use tokrim::transformer::cargo::CargoTransformer;
 use tokrim::transformer::describe::DescribeTransformer;
 use tokrim::transformer::diff::DiffTransformer;
 use tokrim::transformer::git::GitTransformer;
+use tokrim::transformer::go::GoTransformer;
 use tokrim::transformer::html::HtmlTransformer;
 use tokrim::transformer::jsdiag::JsDiagTransformer;
 use tokrim::transformer::json::JsonTransformer;
@@ -164,6 +165,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
 
     let dual_pipeline = match tool {
         TargetTool::Cargo => Some(Pipeline::Cargo),
+        TargetTool::Go => Some(Pipeline::Go),
         TargetTool::Vitest | TargetTool::Jest | TargetTool::Node => Some(Pipeline::JsTest),
         TargetTool::Tsc | TargetTool::Eslint | TargetTool::Biome | TargetTool::Prettier => {
             Some(Pipeline::JsDiag)
@@ -265,6 +267,7 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
         Pipeline::Git => GitTransformer.transform(&raw, &ctx),
         Pipeline::Pytest => PytestTransformer.transform(&raw, &ctx),
         Pipeline::Cargo => CargoTransformer.transform(&raw, &ctx),
+        Pipeline::Go => GoTransformer.transform(&raw, &ctx),
         Pipeline::JsTest => JsTestTransformer.transform(&raw, &ctx),
         Pipeline::JsDiag => JsDiagTransformer.transform(&raw, &ctx),
         Pipeline::JsPkg => JsPkgTransformer.transform(&raw, &ctx),
@@ -435,6 +438,7 @@ fn print_help() {
            git          Wrap Git CLI (diff/show/log/status/branch/stash)\n  \
            pytest       Wrap pytest (collapse passes/warnings, keep all failures/errors)\n  \
            cargo        Wrap cargo (test/build/check/clippy/doc/bench/fmt --check)\n  \
+           go           Wrap go (test/build/vet/doc, dual-stream)\n  \
            vitest/jest  Wrap JS/TS test runners (keep all failures & stdout)\n  \
            bun/node     Wrap `bun test` and `node --test` (dual-stream)\n  \
            tsc/eslint   Wrap `tsc`, `eslint`, `biome`, and `prettier --check`\n  \

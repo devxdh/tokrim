@@ -38,7 +38,7 @@ DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
 
-SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "npm", "npx", "pnpm", "yarn", "vite", "esbuild", "next", "curl", "wget")
+SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "go", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "npm", "npx", "pnpm", "yarn", "vite", "esbuild", "next", "curl", "wget")
 # Realistic agent harness stdout cap (similar to Claude Code / Antigravity):
 # when stdout exceeds this, the harness spills it to a temp file and returns head+tail.
 HARNESS_SPILL_CHARS = 24_000
@@ -264,6 +264,24 @@ TASKS: list[dict[str, Any]] = [
             "4. `esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist-esbuild`\n"
             "5. `esbuild src/broken.ts --bundle --outdir=dist-err`\n"
             "Return a concise structured summary: pass count for `npm test`, status of `npm install --dry-run`, output files and warning for `vite build`, output summary for `esbuild`, and the exact error message from `src/broken.ts`."
+        ),
+    },
+    {
+        "id": "go_suite_ops",
+        "tool_group": "go",
+        "title": "Go Tooling (`go test`, `go vet`, `go build`, 5 commands)",
+        "requires": ["go"],
+        "cwd": "/tmp/go-bench",
+        "preflight": ["test", "-d", "/tmp/go-bench/passpkg"],
+        "expected_facts": ["35", "debug before fail", "db connection refused"],
+        "prompt": (
+            "Run these 5 Go commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `go test -v ./passpkg/...`\n"
+            "2. `go test -v ./failpkg/...`\n"
+            "3. `go test ./...`\n"
+            "4. `go vet ./vetpkg/...`\n"
+            "5. `go build ./builderr/...`\n"
+            "Return a concise structured summary: pass count for `passpkg`, failing test names and log/error lines for `failpkg`, vet warning for `vetpkg`, and build error for `builderr`."
         ),
     },
     {

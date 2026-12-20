@@ -1,0 +1,59 @@
+{
+  "id": "go",
+  "title": "Go (`go test`, `go vet`, `go build`) Benchmark Report",
+  "report_path": "reports/go.md",
+  "date": "2026-12-20",
+  "env": "Linux (x86_64), `tkr 1.3.0`, `rtk 1.3.0`",
+  "notes": [
+    "Runs against `/tmp/go-bench` (35 passing tests, failing tests with `t.Log`, no-test package, `go vet`, build error).",
+    "All targets use `capture_both: true` so both `stdout` (test output) and `stderr` (build/vet errors) are measured fairly.",
+    "`tkr` drops verbose `=== RUN` / `--- PASS:` / `t.Log` noise on passing tests while keeping 100% of failing test logs, build errors, and `go vet` diagnostics."
+  ],
+  "targets": [
+    {
+      "category": "go-test-pass",
+      "name": "go_test_v_pass",
+      "cmd_display": "go test -v ./passpkg/...",
+      "raw_bytes": 3220,
+      "rtk_bytes": 33,
+      "rtk_exit": 0,
+      "tkr_bytes": 24
+    },
+    {
+      "category": "go-test-fail",
+      "name": "go_test_v_fail",
+      "cmd_display": "go test -v ./failpkg/...",
+      "raw_bytes": 303,
+      "rtk_bytes": 272,
+      "rtk_exit": 1,
+      "tkr_bytes": 189
+    },
+    {
+      "category": "go-test-all",
+      "name": "go_test_all",
+      "cmd_display": "go test ./...",
+      "raw_bytes": 658,
+      "rtk_bytes": 515,
+      "rtk_exit": 1,
+      "tkr_bytes": 447
+    },
+    {
+      "category": "go-vet",
+      "name": "go_vet",
+      "cmd_display": "go vet ./vetpkg/...",
+      "raw_bytes": 86,
+      "rtk_bytes": 86,
+      "rtk_exit": 1,
+      "tkr_bytes": 86
+    },
+    {
+      "category": "go-build-err",
+      "name": "go_build_error",
+      "cmd_display": "go build ./builderr/...",
+      "raw_bytes": 135,
+      "rtk_bytes": 126,
+      "rtk_exit": 1,
+      "tkr_bytes": 104
+    }
+  ]
+}

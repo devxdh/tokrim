@@ -12,6 +12,7 @@ pub mod cargo;
 pub mod describe;
 pub mod diff;
 pub mod git;
+pub mod go;
 pub mod html;
 pub mod jsdiag;
 pub mod json;
