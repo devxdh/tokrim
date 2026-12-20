@@ -219,7 +219,7 @@ fn html_preserves_tables_code_langs_entities_and_spa_metadata() {
 
 #[test]
 fn json_github_strips_links_and_compacts_embedded_pr_repos() {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     let raw = serde_json::to_vec(&json!({
         "number": 2356,
@@ -267,7 +267,7 @@ fn json_github_strips_links_and_compacts_embedded_pr_repos() {
     .transform(&raw, &ctx);
     assert!(res.compacted);
 
-    let parsed: Value = serde_json::from_slice(&res.output).unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&res.output).unwrap();
     assert!(parsed.get("_links").is_none());
     assert_eq!(parsed["base"]["ref"], "main");
     assert_eq!(parsed["base"]["repo"]["full_name"], "org/repo");
@@ -280,7 +280,7 @@ fn json_github_strips_links_and_compacts_embedded_pr_repos() {
 
 #[test]
 fn json_gitlab_compacts_description_and_strips_boilerplate() {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     let raw = serde_json::to_vec(&json!({
         "iid": 4562,
@@ -324,7 +324,7 @@ fn json_gitlab_compacts_description_and_strips_boilerplate() {
     .transform(&raw, &ctx);
     assert!(res.compacted);
 
-    let parsed: Value = serde_json::from_slice(&res.output).unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&res.output).unwrap();
     assert!(parsed.get("_links").is_none());
     assert!(parsed.get("time_stats").is_none());
     assert!(parsed.get("references").is_none());
@@ -348,7 +348,7 @@ fn json_gitlab_compacts_description_and_strips_boilerplate() {
 
 #[test]
 fn json_kubernetes_strips_managed_fields_and_last_applied_annotation() {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     let raw = serde_json::to_vec(&json!({
         "apiVersion": "v1",
@@ -384,7 +384,7 @@ fn json_kubernetes_strips_managed_fields_and_last_applied_annotation() {
     .transform(&raw, &ctx);
     assert!(res.compacted);
 
-    let parsed: Value = serde_json::from_slice(&res.output).unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&res.output).unwrap();
     assert_eq!(parsed["metadata"]["name"], "web-0");
     assert_eq!(parsed["metadata"]["namespace"], "prod");
     assert_eq!(parsed["metadata"]["labels"]["app"], "web");
@@ -446,7 +446,7 @@ fn html_strips_fragment_urls_wiki_edit_and_citation_links() {
 
 #[test]
 fn json_docker_inspect_strips_graphdriver_and_zero_defaults_while_keeping_exit_code() {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     let raw = serde_json::to_vec(&json!([{
         "Id": "abc123",
@@ -490,7 +490,7 @@ fn json_docker_inspect_strips_graphdriver_and_zero_defaults_while_keeping_exit_c
     .transform(&raw, &ctx);
     assert!(res.compacted);
 
-    let parsed: Value = serde_json::from_slice(&res.output).unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&res.output).unwrap();
     let obj = &parsed[0];
     assert!(obj.get("GraphDriver").is_none());
     assert!(obj.get("RestartCount").is_none());
@@ -521,7 +521,7 @@ fn json_docker_inspect_strips_graphdriver_and_zero_defaults_while_keeping_exit_c
         profile: JsonProfile::Docker,
     }
     .transform(&info_raw, &info_ctx);
-    let info_parsed: Value = serde_json::from_slice(&info_res.output).unwrap();
+    let info_parsed: serde_json::Value = serde_json::from_slice(&info_res.output).unwrap();
     assert_eq!(
         info_parsed["Runtimes"]["io.containerd.runc.v2"]["path"],
         "runc"
@@ -531,4 +531,37 @@ fn json_docker_inspect_strips_graphdriver_and_zero_defaults_while_keeping_exit_c
             .get("status")
             .is_none()
     );
+}
+
+#[test]
+fn github_json_drops_zero_reactions_permissions_and_default_user_type() {
+    let raw = serde_json::json!({
+        "number": 42,
+        "title": "Fix parser",
+        "user": { "login": "octocat", "type": "User", "site_admin": false },
+        "permissions": { "admin": false, "push": false, "pull": true },
+        "performed_via_github_app": { "id": 12345 },
+        "reactions": { "total_count": 0, "+1": 0, "-1": 0 },
+        "reactionGroups": [
+            { "content": "THUMBS_UP", "users": { "totalCount": 0 } },
+            { "content": "HEART", "users": { "totalCount": 0 } }
+        ]
+    });
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["pr", "view", "42", "--json", "number,title"]),
+    };
+    let res = JsonTransformer {
+        profile: JsonProfile::GitHub,
+    }
+    .transform(&serde_json::to_vec(&raw).unwrap(), &ctx);
+    let parsed: serde_json::Value = serde_json::from_slice(&res.output).unwrap();
+    assert_eq!(parsed["number"], 42);
+    assert_eq!(parsed["user"]["login"], "octocat");
+    assert!(parsed["user"].get("type").is_none());
+    assert!(parsed["user"].get("site_admin").is_none());
+    assert!(parsed.get("permissions").is_none());
+    assert!(parsed.get("performed_via_github_app").is_none());
+    assert!(parsed.get("reactions").is_none());
+    assert!(parsed.get("reactionGroups").is_none());
 }

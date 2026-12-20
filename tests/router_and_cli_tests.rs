@@ -929,3 +929,40 @@ fn cargo_allowlist_bypass_and_hook_rewriting() {
     assert_eq!(rewrite_command("cargo fmt"), None);
     assert_eq!(rewrite_command("cargo run --bin app"), None);
 }
+
+#[test]
+fn gh_api_mutating_methods_bypass_and_new_read_only_routes() {
+    assert!(!should_bypass(
+        TargetTool::Gh,
+        &s(&["api", "repos/a/b", "-X", "GET"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&["api", "repos/a/b/issues", "-X", "POST"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&["api", "repos/a/b/issues/1", "--method=DELETE"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&["api", "repos/a/b/issues/1", "-XPATCH"])
+    ));
+    assert!(!should_bypass(TargetTool::Gh, &s(&["pr", "status"])));
+    assert!(!should_bypass(
+        TargetTool::Gh,
+        &s(&["search", "commits", "fix"])
+    ));
+    assert_eq!(
+        select_pipeline(TargetTool::Gh, &s(&["run", "view", "123"]), b"X job1"),
+        Pipeline::List
+    );
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Gh,
+            &s(&["run", "view", "123", "--log"]),
+            b"job\tstep\tline"
+        ),
+        Pipeline::Logs
+    );
+}

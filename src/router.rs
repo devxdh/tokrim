@@ -296,8 +296,8 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
                         | "label"
                         | "gist",
                     "list"
-                ) | ("pr", "checks")
-                    | ("search", "issues" | "prs" | "code" | "repos")
+                ) | ("pr", "checks" | "status")
+                    | ("search", "issues" | "prs" | "code" | "repos" | "commits")
                     | ("status", _)
             ) {
                 return Pipeline::List;
@@ -315,7 +315,7 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
                 return if has_log {
                     Pipeline::Logs
                 } else {
-                    Pipeline::Passthrough
+                    Pipeline::List
                 };
             }
             if matches!(

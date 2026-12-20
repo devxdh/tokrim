@@ -1,7 +1,7 @@
 # GitHub CLI (`gh`) Benchmark Report
 
 **Generated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`  
+**Environment:** Linux (x86_64), `tkr 1.1.1`, `rtk 1.3.0`  
 **Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
 
 ---
@@ -13,8 +13,8 @@
 | `gh-pr` | `gh pr view 2356 -R asyncapi/generator -c` | 6,608 B (~1,652 tok) | 0 B *(exit 1)* | 4,572 B (**30%**) |
 | `gh-pr` | `gh pr view 2356 -R asyncapi/generator --json title,body,comments` | 10,495 B (~2,624 tok) | 10,495 B (0%) | 8,169 B (**22%**) |
 | `gh-issue` | `gh issue view 2351 -R asyncapi/generator` | 3,303 B (~826 tok) | 3,363 B (-1%) | 3,293 B (**0%**) |
-| `gh-api` | `gh api repos/asyncapi/generator/pulls/2356` | 25,100 B (~6,275 tok) | 25,100 B (0%) | 6,164 B (**75%**) |
-| `gh-api` | `gh api repos/BurntSushi/ripgrep` | 5,485 B (~1,372 tok) | 5,485 B (0%) | 1,634 B (**70%**) |
+| `gh-api` | `gh api repos/asyncapi/generator/pulls/2356` | 25,100 B (~6,275 tok) | 25,100 B (0%) | 5,942 B (**76%**) |
+| `gh-api` | `gh api repos/BurntSushi/ripgrep` | 5,485 B (~1,372 tok) | 5,485 B (0%) | 1,514 B (**72%**) |
 | `gh-diff` | `gh pr diff 2356 -R asyncapi/generator` | 958 B (~240 tok) | 700 B (26%) | 958 B (**0%**) |
 | `gh-list` | `gh pr list -R asyncapi/generator --limit 10` | 1,336 B (~334 tok) | 851 B (36%) | 1,316 B (**1%**) |
 | `gh-checks` | `gh pr checks 2356 -R asyncapi/generator` | 2,333 B (~584 tok) | 86 B (96%) | 29 B (**98%**) |
@@ -25,8 +25,8 @@
 
 ## Totals
 
-- **All 10 targets**: Raw 292,060 B (~73,015 tok) → `tkr` 49,742 B (~12,436 tok) (**83.0%**) | `rtk` 282,522 B (~70,631 tok) (3.3%)
-- **Targets where both succeeded (9)**: Raw 285,452 B (~71,363 tok) → `tkr` 45,170 B (~11,293 tok) (**84.2%**) | `rtk` 282,522 B (~70,631 tok) (1.0%)
+- **All 10 targets**: Raw 292,060 B (~73,015 tok) → `tkr` 49,400 B (~12,350 tok) (**83.1%**) | `rtk` 282,522 B (~70,631 tok) (3.3%)
+- **Targets where both succeeded (9)**: Raw 285,452 B (~71,363 tok) → `tkr` 44,828 B (~11,207 tok) (**84.3%**) | `rtk` 282,522 B (~70,631 tok) (1.0%)
 
 ---
 
