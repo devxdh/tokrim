@@ -4,14 +4,14 @@
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
 **Versions:** `tkr 1.3.0`, `rtk 1.3.0`  
 **Size Limit Simulation:** outputs over `24,000` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  
-**Tasks Run:** 13 (0 skipped)  
+**Tasks Run:** 14 (0 skipped)  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)
 
 ### Quick Summary
 
-- **Total API tokens:** `tkr` used **123,794** tokens vs `raw` **172,824** (**28.4%** saved) and `rtk` **363,906** (**66.0%** fewer than `rtk`).
-- **Reliability:** `tkr` had **9 failed** and **0 repeated** commands, compared to `rtk`'s **25 failed** and **9 repeated** commands.
-- **Accuracy:** expected facts matched — `raw` 29/33, `rtk` 23/33, `tkr` 26/33.
+- **Total API tokens:** `tkr` used **125,901** tokens vs `raw` **176,230** (**28.6%** saved) and `rtk` **366,002** (**65.6%** fewer than `rtk`).
+- **Reliability:** `tkr` had **13 failed** and **0 repeated** commands, compared to `rtk`'s **29 failed** and **9 repeated** commands.
+- **Accuracy:** expected facts matched — `raw` 32/36, `rtk` 26/36, `tkr` 29/36.
 
 ---
 
@@ -19,17 +19,17 @@
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Lookup Calls (grep / read / recall) | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 172,824 (baseline) | 28 | 60 | 0 | 9 | 13 | 1 / 1 / 0 | 1,749,555 B (0.0%) | 29/33 |
-| `rtk` | 363,906 (**-110.6%**) | 53 | 76 | 9 | 25 | 12 | 1 / 1 / 1 | 1,567,320 B (10.4%) | 23/33 |
-| `tkr` | 123,794 (**28.4%**) | 28 | 60 | 0 | 9 | 0 | 1 / 1 / 0 | 254,421 B (85.5%) | 26/33 |
+| `raw` | 176,230 (baseline) | 30 | 65 | 0 | 13 | 13 | 1 / 1 / 0 | 1,753,486 B (0.0%) | 32/36 |
+| `rtk` | 366,002 (**-107.7%**) | 55 | 81 | 9 | 29 | 12 | 1 / 1 / 1 | 1,568,352 B (10.6%) | 26/36 |
+| `tkr` | 125,901 (**28.6%**) | 30 | 65 | 0 | 13 | 0 | 1 / 1 / 0 | 254,891 B (85.5%) | 29/36 |
 
 ---
 
 ## 2. What Happened in Each Mode
 
-- **`raw`:** 9 commands exited non-zero; 13 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
-- **`rtk`:** 25 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
-- **`tkr`:** 9 commands exited non-zero; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`raw`:** 13 commands exited non-zero; 13 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`rtk`:** 29 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`tkr`:** 13 commands exited non-zero; the agent ran 1 `grep_file` and 1 `read_file` lookups.
 
 ---
 
@@ -456,6 +456,39 @@
 - `vite build`: 696 B -> 272 B
 - `esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist-esbuild`: 0 B -> 0 B
 - `esbuild src/broken.ts --bundle --outdir=dist-err`: 0 B -> 0 B _(exit 1)_
+
+</details>
+
+### Go Tooling (`go test`, `go vet`, `go build`, 5 commands) (`go_suite_ops`)
+
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 3,406 (baseline) | 2 | 5 (0 / 4) | 0 | 0 / 0 / 0 | 3,931 B / 3,931 B (**0.0%**) | 3/3 |
+| `rtk` | 2,096 (38.5%) | 2 | 5 (0 / 4) | 0 | 0 / 0 / 0 | 1,032 B / 3,931 B (**73.7%**) | 3/3 |
+| `tkr` | 2,107 (38.1%) | 2 | 5 (0 / 4) | 0 | 0 / 0 / 0 | 470 B / 3,931 B (**88.0%**) | 3/3 |
+
+<details><summary>Command-by-command trace</summary>
+
+**`raw` shell calls:**
+- `go test -v ./passpkg/...`: 3,220 B -> 3,220 B
+- `go test -v ./failpkg/...`: 303 B -> 303 B _(exit 1)_
+- `go test ./...`: 408 B -> 408 B _(exit 1)_
+- `go vet ./vetpkg/...`: 0 B -> 0 B _(exit 1)_
+- `go build ./builderr/...`: 0 B -> 0 B _(exit 1)_
+
+**`rtk` shell calls:**
+- `go test -v ./passpkg/...`: 3,220 B -> 33 B
+- `go test -v ./failpkg/...`: 303 B -> 272 B _(exit 1)_
+- `go test ./...`: 408 B -> 515 B _(exit 1)_
+- `go vet ./vetpkg/...`: 0 B -> 86 B _(exit 1)_
+- `go build ./builderr/...`: 0 B -> 126 B _(exit 1)_
+
+**`tkr` shell calls:**
+- `go test -v ./passpkg/...`: 3,220 B -> 24 B
+- `go test -v ./failpkg/...`: 303 B -> 189 B _(exit 1)_
+- `go test ./...`: 408 B -> 257 B _(exit 1)_
+- `go vet ./vetpkg/...`: 0 B -> 0 B _(exit 1)_
+- `go build ./builderr/...`: 0 B -> 0 B _(exit 1)_
 
 </details>
 

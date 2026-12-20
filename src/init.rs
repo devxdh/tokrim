@@ -1,35 +1,28 @@
 //! AI agent configuration and diagnostics (`tkr init` and `tkr doctor`).
 //!
 //! `tkr init` writes idempotent `tkr` rules (and optional `PreToolUse` hooks or Code Mode rules)
-//! into supported global agent files (`~/.gemini/GEMINI.md`, `~/.claude/CLAUDE.md`, etc.) or
-//! project-level `./AGENTS.md`. `tkr doctor` checks `$PATH` for `gh`/`curl`/`wget` and reports
-//! which agent configs and hooks are active.
+//! into supported global agent files (`~/.gemini/config/plugins/tokrim/rules/AGENTS.md`,
+//! `~/.claude/CLAUDE.md`, etc.) or project-level `./AGENTS.md`. `tkr doctor` checks `$PATH` for
+//! supported upstream binaries and reports which agent configs and hooks are active.
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
-use crate::runner;
-
+mod doctor;
 mod hooks;
 pub mod rtk;
+mod rules;
+pub use doctor::{is_tkr_in_noninteractive_shell, run_doctor};
 pub use hooks::{apply_hook, resolve_tkr_hook_command};
-
-const RULE_BLOCK: &str = "\
-- **TKR for GitHub, GitLab, Kubernetes, Docker, Git, Pytest, Cargo, JS/TS Tools & HTTP:** Prefix `gh` (`pr`, `issue`, `run`, `workflow`, `release`, `repo`, `search`, `cache`, `label`, `status`, `gist list`, `api`), `glab` (`mr`, `issue`, `ci`, `release`, `repo`, `label`, `api`), `kubectl` (`get`, `describe`, `logs`, `events`, `top`, `explain`, `rollout`, `api-resources`), `docker` (`ps`, `images`, `logs`, `inspect`, `compose logs/ps`, `info`, `stats --no-stream`), `git` (`diff`, `show`, `log`, `status`, `branch`, `stash list/show`), `pytest`, `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`), `vitest`, `jest`, `bun` (`test`, `run`, `build`, `audit`, `outdated`, `install`), `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `npm`/`pnpm`/`yarn` (`test`, `run`, `audit`, `outdated`, `install`), `npx`, `vite build`, `esbuild`, `next` (`build`, `lint`, `info`), `curl`, and `wget` with `tkr` instead of `rtk` or bare commands (`tkr gh ...`, `tkr cargo ...`, `tkr npm test`, `tkr npx tsc --noEmit`, `tkr vite build`, `tkr curl ...`). Skip `tkr` when you already filter with `--jq`, `--template`, `-o jsonpath`, or pipes (`| jq`, `| grep`), and never chain `rtk` and `tkr` together.\n\
-- **Read Web & API Output via `stdout`:** When fetching a web page or JSON API to read it, run `tkr curl -sL <url>` or `tkr wget -qO- <url>` directly to `stdout` — do **not** redirect `> file.html` (which bypasses `tkr` compaction and forces extra `grep` turns).\n\
-- **TKR Pipe for Scripts:** When a Python/Node script or command prints large raw JSON, HTML, diffs, or logs, pipe it through `| tkr pipe`.\n\
-- **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, **always `grep` or read that `.raw` file first**. Only run a new or follow-up command if the information is confirmed absent from the `.raw` file.\n";
-
-const HEADER: &str = "## Token-Saving CLI & Web Rules\n";
-
-const CODE_MODE_HEADER: &str = "\n## Code Mode (Max Token Efficiency)\n";
-
-const CODE_MODE_BLOCK: &str = "\
-- **Scripted Batching Over Multi-Turn Loops:** When inspecting, transforming, or aggregating data across multiple files, endpoints, or PRs, write a single short script (piped through `| tkr pipe` if large) that filters and prints only the distilled summary—avoid sequential round-trip tool calls.\n\
-- **Targeted Reads Only:** Search for symbols first (e.g. `rg -n`), then read only the needed line range instead of dumping entire large files.\n\
-- **Batch Independent Calls:** Issue independent file reads and shell commands in parallel in a single turn.\n\
-- **Targeted Tests:** Run single test files or filtered test flags (`cargo test <name>`, `go test -run <name>`) so passing test logs don't flood context.\n";
+use rules::{
+    AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH, AGY_PLUGIN_REL_DIR, CODE_MODE_BLOCK,
+    CODE_MODE_HEADER, HEADER, RULE_BLOCK, apply_agy_plugin_rules, remove_tagged_rules_from_file,
+};
+pub use rules::{
+    CODEMODE_TAG, InitOutcome, TOKRIM_TAG, apply_section_to_file, apply_tagged_section_to_file,
+    apply_to_file, find_tagged_block, remove_tagged_block, wrap_tagged_block,
+};
 
 /// Global AI coding agent configuration target supported by `tkr init`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,32 +81,6 @@ impl AgentTarget {
             AgentTarget::Windsurf => ".codeium/windsurf",
         }
     }
-}
-
-/// HTML comment tag wrapping `tkr` rules for safe in-place updates and removal.
-pub const TOKRIM_TAG: &str = "tokrim";
-
-/// HTML comment tag wrapping optional `Code Mode` rules for safe in-place updates and removal.
-pub const CODEMODE_TAG: &str = "tokrim-codemode";
-
-/// Antigravity native plugin directory under `$HOME`.
-const AGY_PLUGIN_REL_DIR: &str = ".gemini/config/plugins/tokrim";
-
-/// Legacy shared `GEMINI.md` path (cleaned up on Antigravity migration, never overwritten).
-const AGY_GEMINI_REL_PATH: &str = ".gemini/GEMINI.md";
-
-/// Legacy Antigravity nested `GEMINI.md` path (cleaned up on migration, never overwritten).
-const AGY_LEGACY_REL_PATH: &str = ".gemini/antigravity/GEMINI.md";
-
-/// Result of applying `tkr` rules or hooks to a config file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum InitOutcome {
-    Created(PathBuf),
-    Appended(PathBuf),
-    Updated(PathBuf),
-    Removed(PathBuf),
-    AlreadyPresent(PathBuf),
-    WouldModify(PathBuf),
 }
 
 /// Runs `tkr init [flags]` against `$HOME` (or `%USERPROFILE%` on Windows).
@@ -546,247 +513,6 @@ pub fn apply_code_mode_to_target(
     )
 }
 
-/// Writes Antigravity's native plugin `rules/AGENTS.md` (plain Markdown, no HTML tags needed)
-/// and ensures `plugin.json` exists with the current version and tool description.
-/// Cleans up legacy tagged `tokrim` blocks from `~/.gemini/GEMINI.md` and
-/// `~/.gemini/antigravity/GEMINI.md` when not in `dry_run`.
-fn apply_agy_plugin_rules(
-    home: &Path,
-    add_code_mode: bool,
-    dry_run: bool,
-) -> io::Result<InitOutcome> {
-    let plugin_dir = home.join(AGY_PLUGIN_REL_DIR);
-    let rules_path = plugin_dir.join("rules").join("AGENTS.md");
-    let existing = fs::read_to_string(&rules_path).unwrap_or_default();
-
-    let keep_code_mode = add_code_mode || existing.contains(CODE_MODE_HEADER.trim());
-    let mut desired = format!("{HEADER}{RULE_BLOCK}");
-    if keep_code_mode {
-        desired.push_str(CODE_MODE_HEADER);
-        desired.push_str(CODE_MODE_BLOCK);
-    }
-
-    let legacy_has_tags = [AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH]
-        .iter()
-        .any(|rel| {
-            let p = home.join(rel);
-            fs::read_to_string(&p)
-                .map(|c| {
-                    find_tagged_block(&c, TOKRIM_TAG).is_some()
-                        || (add_code_mode && find_tagged_block(&c, CODEMODE_TAG).is_some())
-                })
-                .unwrap_or(false)
-        });
-
-    let rules_up_to_date = rules_path.exists() && existing == desired;
-    let manifest_up_to_date = fs::read_to_string(plugin_dir.join("plugin.json"))
-        .map(|c| {
-            c.contains(&format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION")))
-                && c.contains("cargo")
-        })
-        .unwrap_or(false);
-
-    if rules_up_to_date && manifest_up_to_date && !legacy_has_tags {
-        return Ok(InitOutcome::AlreadyPresent(rules_path));
-    }
-    if dry_run {
-        return Ok(InitOutcome::WouldModify(rules_path));
-    }
-
-    let outcome = if !rules_path.exists() {
-        InitOutcome::Created(rules_path.clone())
-    } else if rules_up_to_date {
-        InitOutcome::AlreadyPresent(rules_path.clone())
-    } else {
-        InitOutcome::Updated(rules_path.clone())
-    };
-
-    hooks::write_agy_plugin_manifest(&plugin_dir)?;
-    if let Some(parent) = rules_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&rules_path, desired)?;
-
-    // Migrate away from legacy HTML-tagged blocks in shared GEMINI.md files.
-    for rel in [AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH] {
-        let legacy = home.join(rel);
-        if legacy.exists() {
-            let _ = remove_tagged_rules_from_file(&legacy, false);
-        }
-    }
-
-    Ok(outcome)
-}
-
-/// Idempotently creates, appends, or upgrades tagged `tkr` rules in any Markdown file (e.g. `./AGENTS.md`).
-/// Never overwrites unrelated content or untagged legacy user edits.
-pub fn apply_to_file(path: &Path, is_cursor_mdc: bool, dry_run: bool) -> io::Result<InitOutcome> {
-    apply_tagged_section_to_file(
-        path,
-        TOKRIM_TAG,
-        HEADER,
-        RULE_BLOCK,
-        "tkr gh",
-        is_cursor_mdc,
-        dry_run,
-    )
-}
-
-/// Wraps a Markdown header + rule block in versioned HTML comment delimiters.
-pub fn wrap_tagged_block(tag: &str, header: &str, block: &str) -> String {
-    let body = header.trim_start_matches('\n');
-    format!(
-        "<!-- {tag}:start version={ver} -->\n{body}{block}<!-- {tag}:end -->\n",
-        ver = env!("CARGO_PKG_VERSION")
-    )
-}
-
-/// Finds `<!-- <tag>:start ... -->` through `<!-- <tag>:end -->` in `content`.
-/// Returns `(start_byte, end_byte_exclusive, optional_version)`.
-pub fn find_tagged_block(content: &str, tag: &str) -> Option<(usize, usize, Option<String>)> {
-    let start_prefix = format!("<!-- {tag}:start");
-    let end_marker = format!("<!-- {tag}:end -->");
-
-    let start_idx = content.find(&start_prefix)?;
-    let after_prefix = &content[start_idx + start_prefix.len()..];
-    let open_end_rel = after_prefix.find("-->")?;
-    let header_attrs = after_prefix[..open_end_rel].trim();
-    let version = header_attrs
-        .split_whitespace()
-        .find_map(|tok| tok.strip_prefix("version="))
-        .map(str::to_string);
-
-    let search_from = start_idx + start_prefix.len() + open_end_rel + 3;
-    let end_rel = content[search_from..].find(&end_marker)?;
-    let mut end_idx = search_from + end_rel + end_marker.len();
-    if content[end_idx..].starts_with('\r') {
-        end_idx += 1;
-    }
-    if content[end_idx..].starts_with('\n') {
-        end_idx += 1;
-    }
-    Some((start_idx, end_idx, version))
-}
-
-/// Removes a tagged HTML block from `content`, returning `None` if the tag is absent.
-pub fn remove_tagged_block(content: &str, tag: &str) -> Option<String> {
-    let (start, end, _) = find_tagged_block(content, tag)?;
-    let before = content[..start].trim_end_matches(['\r', '\n']);
-    let after = content[end..].trim_start_matches(['\r', '\n']);
-    let out = match (before.is_empty(), after.is_empty()) {
-        (true, true) => String::new(),
-        (true, false) => after.to_string(),
-        (false, true) => format!("{before}\n"),
-        (false, false) => format!("{before}\n\n{after}"),
-    };
-    Some(out)
-}
-
-fn remove_tagged_rules_from_file(path: &Path, dry_run: bool) -> io::Result<InitOutcome> {
-    if !path.exists() {
-        return Ok(InitOutcome::AlreadyPresent(path.to_path_buf()));
-    }
-    let content = fs::read_to_string(path)?;
-    let mut updated = content.clone();
-    let mut changed = false;
-    for tag in [TOKRIM_TAG, CODEMODE_TAG] {
-        if let Some(next) = remove_tagged_block(&updated, tag) {
-            updated = next;
-            changed = true;
-        }
-    }
-    if !changed {
-        return Ok(InitOutcome::AlreadyPresent(path.to_path_buf()));
-    }
-    if dry_run {
-        return Ok(InitOutcome::WouldModify(path.to_path_buf()));
-    }
-    fs::write(path, updated)?;
-    Ok(InitOutcome::Removed(path.to_path_buf()))
-}
-
-/// Applies a version-tagged Markdown section to `path`, updating in place if the tag exists
-/// with outdated content/version and leaving legacy untagged sections untouched.
-pub fn apply_tagged_section_to_file(
-    path: &Path,
-    tag: &str,
-    header: &str,
-    block: &str,
-    legacy_marker: &str,
-    is_cursor_mdc: bool,
-    dry_run: bool,
-) -> io::Result<InitOutcome> {
-    let wrapped = wrap_tagged_block(tag, header, block);
-
-    if path.exists() {
-        let content = fs::read_to_string(path)?;
-        if let Some((start, end, _)) = find_tagged_block(&content, tag) {
-            if &content[start..end] == wrapped.as_str() {
-                return Ok(InitOutcome::AlreadyPresent(path.to_path_buf()));
-            }
-            if dry_run {
-                return Ok(InitOutcome::WouldModify(path.to_path_buf()));
-            }
-            let mut next = String::with_capacity(content.len() + wrapped.len());
-            next.push_str(&content[..start]);
-            next.push_str(&wrapped);
-            next.push_str(&content[end..]);
-            fs::write(path, next)?;
-            return Ok(InitOutcome::Updated(path.to_path_buf()));
-        }
-        if content.contains(legacy_marker) {
-            return Ok(InitOutcome::AlreadyPresent(path.to_path_buf()));
-        }
-        if dry_run {
-            return Ok(InitOutcome::WouldModify(path.to_path_buf()));
-        }
-        let mut file = OpenOptions::new().append(true).open(path)?;
-        if !content.is_empty() && !content.ends_with('\n') {
-            file.write_all(b"\n")?;
-        }
-        if !content.is_empty() && !content.ends_with("\n\n") {
-            file.write_all(b"\n")?;
-        }
-        file.write_all(wrapped.as_bytes())?;
-        return Ok(InitOutcome::Appended(path.to_path_buf()));
-    }
-
-    if dry_run {
-        return Ok(InitOutcome::WouldModify(path.to_path_buf()));
-    }
-
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    if is_cursor_mdc {
-        // Cursor `.mdc` rules use YAML frontmatter so they apply globally.
-        file.write_all(
-            b"---\ndescription: Use tkr to compact gh, glab, kubectl, docker, git, pytest, cargo, and curl output\nalwaysApply: true\n---\n\n",
-        )?;
-    }
-    file.write_all(wrapped.as_bytes())?;
-    Ok(InitOutcome::Created(path.to_path_buf()))
-}
-
-/// Shared idempotent Markdown section appender used by both `tkr` rules and `--code-mode`.
-pub fn apply_section_to_file(
-    path: &Path,
-    header: &str,
-    block: &str,
-    marker: &str,
-    is_cursor_mdc: bool,
-    dry_run: bool,
-) -> io::Result<InitOutcome> {
-    let tag = if marker == "Code Mode" {
-        CODEMODE_TAG
-    } else {
-        TOKRIM_TAG
-    };
-    apply_tagged_section_to_file(path, tag, header, block, marker, is_cursor_mdc, dry_run)
-}
-
 fn run_project_init(
     agents_md: &Path,
     dry_run: bool,
@@ -876,155 +602,6 @@ fn run_project_init(
         }
     }
     0
-}
-
-/// Runs `tkr doctor` to verify upstream binaries (`gh`, `curl`, `wget`) and active agent setups.
-pub fn run_doctor() -> i32 {
-    println!("tkr {} doctor\n", env!("CARGO_PKG_VERSION"));
-    println!("Upstream binaries in PATH:");
-    for tool in [
-        "gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun",
-        "node", "tsc", "eslint", "biome", "prettier", "npm", "npx", "pnpm", "yarn", "vite",
-        "esbuild", "next", "curl", "wget",
-    ] {
-        match runner::find_upstream_binary(tool) {
-            Some(p) => println!("  [ok]    {:<7} -> {}", tool, p.display()),
-            None => println!("  [miss]  {:<7} not found in PATH", tool),
-        }
-    }
-
-    if let Some(rtk_bin) = runner::find_upstream_binary("rtk") {
-        println!("\nRTK coexistence ({}):", rtk_bin.display());
-        if let Some(home) = home_dir() {
-            let rtk_cfg = rtk::resolve_rtk_config_path(&home);
-            let missing = rtk::missing_rtk_exclusions(&rtk_cfg);
-            if missing.is_empty() {
-                println!(
-                    "  [ok]    rtk excludes all {} tkr-owned tools ({})",
-                    rtk::TKR_OWNED_TOOLS.len(),
-                    rtk_cfg.display()
-                );
-            } else {
-                println!("  [warn]  rtk still intercepts: {}", missing.join(", "));
-                println!(
-                    "          Run `tkr init --exclude-rtk` to add them to {}",
-                    rtk_cfg.display()
-                );
-            }
-        }
-    }
-
-    println!("\nNon-interactive shell visibility:");
-    if is_tkr_in_noninteractive_shell() {
-        println!("  [ok]    tkr is reachable in non-interactive shell PATH");
-    } else {
-        println!("  [warn]  tkr is NOT in non-interactive shell PATH (e.g. .bashrc brew shellenv)");
-        println!(
-            "          Re-run `tkr init --hook` to write the full path, or symlink into /usr/local/bin"
-        );
-    }
-
-    println!("\nAgent configurations:");
-    if let Some(home) = home_dir() {
-        for &target in AgentTarget::all() {
-            let detected = home.join(target.detect_dir()).exists();
-            let rules_path = home.join(target.rel_path());
-            let rule_status = if target == AgentTarget::Agy {
-                if rules_path.exists() {
-                    let content = fs::read_to_string(&rules_path).unwrap_or_default();
-                    let has_legacy = [AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH]
-                        .iter()
-                        .any(|rel| {
-                            fs::read_to_string(home.join(rel))
-                                .map(|c| find_tagged_block(&c, TOKRIM_TAG).is_some())
-                                .unwrap_or(false)
-                        });
-                    if content.contains("tkr cargo") && content.contains("tkr gh") {
-                        if has_legacy {
-                            "configured (plugin; legacy GEMINI.md tags found, run `tkr init`)"
-                                .to_string()
-                        } else {
-                            "configured (plugin rules/AGENTS.md)".to_string()
-                        }
-                    } else {
-                        "outdated (run `tkr init`)".to_string()
-                    }
-                } else if detected {
-                    "detected (run `tkr init` to install plugin rules)".to_string()
-                } else {
-                    "not installed".to_string()
-                }
-            } else if rules_path.exists() {
-                let content = fs::read_to_string(&rules_path).unwrap_or_default();
-                if let Some((_, _, ver)) = find_tagged_block(&content, TOKRIM_TAG) {
-                    let cur = env!("CARGO_PKG_VERSION");
-                    match ver.as_deref() {
-                        Some(v) if v == cur => format!("configured (v{v})"),
-                        Some(v) => format!("outdated (v{v} -> v{cur}, run `tkr init`)"),
-                        None => "configured (unversioned tag)".to_string(),
-                    }
-                } else if content.contains("tkr gh") {
-                    "configured (legacy untagged)".to_string()
-                } else if detected {
-                    "detected (run `tkr init`)".to_string()
-                } else {
-                    "not installed".to_string()
-                }
-            } else if detected {
-                "detected (run `tkr init`)".to_string()
-            } else {
-                "not installed".to_string()
-            };
-            let hook_note = match target {
-                AgentTarget::Agy | AgentTarget::Claude => {
-                    let hook_ok = apply_hook(&home, target, true)
-                        .map(|o| matches!(o, InitOutcome::AlreadyPresent(_)))
-                        .unwrap_or(false);
-                    if hook_ok { ", hook: ok" } else { ", hook: off" }
-                }
-                _ => "",
-            };
-            println!("  {:<12} {}{}", target.name(), rule_status, hook_note);
-        }
-    }
-
-    if let Ok(cwd) = std::env::current_dir() {
-        let local_agents = cwd.join("AGENTS.md");
-        if local_agents.exists() {
-            let ok = apply_to_file(&local_agents, false, true)
-                .map(|o| matches!(o, InitOutcome::AlreadyPresent(_)))
-                .unwrap_or(false);
-            println!(
-                "\nProject AGENTS.md: {}",
-                if ok {
-                    "configured"
-                } else {
-                    "present (run `tkr init --project` to append)"
-                }
-            );
-        }
-    }
-
-    0
-}
-
-/// Checks whether `tkr` is reachable from a non-interactive shell (`sh -c` on Unix,
-/// `cmd /C` on Windows), matching how agent `PreToolUse` hooks invoke commands.
-pub fn is_tkr_in_noninteractive_shell() -> bool {
-    #[cfg(unix)]
-    {
-        std::process::Command::new("sh")
-            .args(["-c", "command -v tkr"])
-            .output()
-            .is_ok_and(|o| o.status.success())
-    }
-    #[cfg(not(unix))]
-    {
-        std::process::Command::new("cmd")
-            .args(["/C", "where tkr"])
-            .output()
-            .is_ok_and(|o| o.status.success())
-    }
 }
 
 fn home_dir() -> Option<PathBuf> {

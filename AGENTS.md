@@ -26,7 +26,7 @@ src/
   main.rs                   # CLI entrypoint, built-in commands, `run_proxy`, `run_pipe`, `apply_pipeline`
   runner.rs                 # `$PATH` upstream lookup, `fstat` redirect check, 32 MB streaming capture
   router.rs                 # Core routing (`parse_invocation`, `should_bypass`, `select_pipeline`, `sniff_pipe_pipeline`)
-  router/tools.rs           # Tool-specific flag parsers and allowlists (24 tools incl. npm/npx/pnpm/yarn/vite/esbuild/next)
+  router/tools.rs           # Tool-specific flag parsers and allowlists (25 tools incl. go, npm/npx/pnpm/yarn/vite/esbuild/next)
   spill.rs                  # 0700/0600 raw log persistence, 24h TTL cleanup, error-focused Tier-2 cap
   stats.rs                  # Append-only savings log (`stats.tsv`) and `tkr stats` summary
   init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`) and `tkr doctor`
@@ -45,6 +45,7 @@ src/
     git.rs                  # `git status` hint stripping and `git log` one-line stanza compaction
     pytest.rs               # `pytest` cleaner (collapses passes/warnings, preserves 100% of failures/errors)
     cargo.rs                # `cargo` dual-stream cleaner (aggregates passes, dedups warnings, preserves all errors/failures)
+    go.rs                   # `go` dual-stream cleaner (`test`/`build`/`vet`/`doc`, drops passing `t.Log`, keeps failures)
     jstest.rs               # `vitest`/`jest`/`bun test`/`node --test` dual-stream cleaner (strips passes & internal frames)
     jsdiag.rs               # `tsc`/`eslint`/`biome`/`prettier --check` dual-stream cleaner (keeps locations, codes, hints)
     jspkg.rs                # `npm`/`npx`/`pnpm`/`yarn`/`bun` runner, pkg ops, and `vite`/`esbuild`/`next` build cleaner

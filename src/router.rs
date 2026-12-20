@@ -12,8 +12,8 @@ use tools::{
     biome_should_bypass, bun_should_bypass, cargo_should_bypass, curl_has_bypass_flag,
     docker_format_value, docker_positional_subcommands, esbuild_should_bypass,
     eslint_should_bypass, git_positional_subcommands, glab_positional_subcommands,
-    is_docker_allowlisted, is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted,
-    is_kubectl_allowlisted, jest_should_bypass, kubectl_output_format,
+    go_should_bypass, is_docker_allowlisted, is_gh_allowlisted, is_git_allowlisted,
+    is_glab_allowlisted, is_kubectl_allowlisted, jest_should_bypass, kubectl_output_format,
     kubectl_positional_subcommands, next_should_bypass, node_should_bypass, npm_should_bypass,
     npx_should_bypass, pnpm_should_bypass, prettier_should_bypass, pytest_should_bypass,
     tsc_should_bypass, vite_should_bypass, vitest_should_bypass, wget_should_bypass,
@@ -30,6 +30,7 @@ pub enum TargetTool {
     Git,
     Pytest,
     Cargo,
+    Go,
     Vitest,
     Jest,
     Bun,
@@ -61,6 +62,7 @@ impl TargetTool {
             TargetTool::Git => "git",
             TargetTool::Pytest => "pytest",
             TargetTool::Cargo => "cargo",
+            TargetTool::Go => "go",
             TargetTool::Vitest => "vitest",
             TargetTool::Jest => "jest",
             TargetTool::Bun => "bun",
@@ -91,6 +93,7 @@ impl TargetTool {
             "git" => TargetTool::Git,
             "pytest" => TargetTool::Pytest,
             "cargo" => TargetTool::Cargo,
+            "go" => TargetTool::Go,
             "vitest" => TargetTool::Vitest,
             "jest" => TargetTool::Jest,
             "bun" => TargetTool::Bun,
@@ -139,6 +142,7 @@ pub enum Pipeline {
     Git,
     Pytest,
     Cargo,
+    Go,
     JsTest,
     JsDiag,
     JsPkg,
@@ -327,6 +331,7 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
         }
         TargetTool::Pytest => pytest_should_bypass(args),
         TargetTool::Cargo => cargo_should_bypass(args),
+        TargetTool::Go => go_should_bypass(args),
         TargetTool::Vitest => vitest_should_bypass(args),
         TargetTool::Jest => jest_should_bypass(args),
         TargetTool::Bun => bun_should_bypass(args),
@@ -491,6 +496,7 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
         }
         TargetTool::Pytest => Pipeline::Pytest,
         TargetTool::Cargo => Pipeline::Cargo,
+        TargetTool::Go => Pipeline::Go,
         TargetTool::Tsc | TargetTool::Eslint | TargetTool::Biome | TargetTool::Prettier => {
             Pipeline::JsDiag
         }

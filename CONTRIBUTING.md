@@ -43,6 +43,7 @@ cargo build --release --locked
 | `src/transformer/git.rs` | `git status` hint stripping and `git log` one-line stanza compaction |
 | `src/transformer/pytest.rs` | `pytest` cleaner (collapses passes, surfaces warnings, preserves all failures & stdout) |
 | `src/transformer/cargo.rs` | `cargo` dual-stream cleaner (per-suite summaries, `fmt --check` hunks, warning dedup) |
+| `src/transformer/go.rs` | `go` dual-stream cleaner (`test`/`build`/`vet`/`doc`, drops passing `t.Log`, keeps failures) |
 | `src/transformer/jstest.rs` | `vitest`/`jest`/`bun test`/`node --test` dual-stream cleaner (strips passes & internal frames) |
 | `src/transformer/jsdiag.rs` | `tsc`/`eslint`/`biome`/`prettier --check` dual-stream cleaner (groups repeated errors/rules) |
 | `src/transformer/jspkg.rs` | `npm`/`npx`/`pnpm`/`yarn`/`bun` scripts (delegating to `jstest`/`jsdiag`), pkg ops, and `vite`/`esbuild`/`next` builds |

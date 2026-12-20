@@ -494,6 +494,51 @@
           "capture_both": true
         }
       ]
+    },
+    {
+      "id": "go",
+      "title": "Go (`go test`, `go vet`, `go build`) Benchmark Report",
+      "report_path": "reports/go.md",
+      "requires_bin": "go",
+      "cwd": "/tmp/go-bench",
+      "preflight": ["test", "-d", "/tmp/go-bench/passpkg"],
+      "notes": [
+        "Runs against `/tmp/go-bench` (35 passing tests, failing tests with `t.Log`, no-test package, `go vet`, build error).",
+        "All targets use `capture_both: true` so both `stdout` (test output) and `stderr` (build/vet errors) are measured fairly.",
+        "`tkr` drops verbose `=== RUN` / `--- PASS:` / `t.Log` noise on passing tests while keeping 100% of failing test logs, build errors, and `go vet` diagnostics."
+      ],
+      "targets": [
+        {
+          "category": "go-test-pass",
+          "name": "go_test_v_pass",
+          "cmd": ["go", "test", "-v", "./passpkg/..."],
+          "capture_both": true
+        },
+        {
+          "category": "go-test-fail",
+          "name": "go_test_v_fail",
+          "cmd": ["go", "test", "-v", "./failpkg/..."],
+          "capture_both": true
+        },
+        {
+          "category": "go-test-all",
+          "name": "go_test_all",
+          "cmd": ["go", "test", "./..."],
+          "capture_both": true
+        },
+        {
+          "category": "go-vet",
+          "name": "go_vet",
+          "cmd": ["go", "vet", "./vetpkg/..."],
+          "capture_both": true
+        },
+        {
+          "category": "go-build-err",
+          "name": "go_build_error",
+          "cmd": ["go", "build", "./builderr/..."],
+          "capture_both": true
+        }
+      ]
     }
   ]
 }

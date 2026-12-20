@@ -130,6 +130,7 @@ pub fn rewrite_command(cmd: &str) -> Option<String> {
         "git" => TargetTool::Git,
         "pytest" => TargetTool::Pytest,
         "cargo" => TargetTool::Cargo,
+        "go" => TargetTool::Go,
         "vitest" => TargetTool::Vitest,
         "jest" => TargetTool::Jest,
         "bun" => TargetTool::Bun,
