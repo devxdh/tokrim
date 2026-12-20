@@ -234,6 +234,22 @@ TASKS: list[dict[str, Any]] = [
         ),
     },
     {
+        "id": "jsdiag_suite_ops",
+        "tool_group": "jsdiag",
+        "title": "JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`, 4 commands)",
+        "cwd": "/tmp/jsdiag-bench",
+        "preflight": ["test", "-d", "/tmp/jsdiag-bench/node_modules/.bin"],
+        "expected_facts": ["TS2345", "no-unused-vars", "useConst"],
+        "prompt": (
+            "Run these 4 JS/TS diagnostic commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `tsc --noEmit`\n"
+            "2. `eslint src/noisy.js`\n"
+            "3. `biome check src/noisy2.js`\n"
+            "4. `prettier --check src/`\n"
+            "Return a concise structured summary: error codes and counts for `tsc`, rule names and counts for `eslint` and `biome`, and which files need formatting in `prettier`."
+        ),
+    },
+    {
         "id": "raw_recall_middle",
         "tool_group": "recall",
         "title": "Forced .raw Recall & Fact-Check (local JSON payload)",
@@ -696,7 +712,7 @@ def run_task_in_mode(
     t0 = time.monotonic()
 
     with tempfile.TemporaryDirectory(prefix=f"tkr_eval_{mode}_") as tmp:
-        workdir = Path(tmp)
+        workdir = Path(task["cwd"]) if task.get("cwd") else Path(tmp)
         for _ in range(MAX_TURNS_PER_TASK):
             turns += 1
             turn_res = call_llm_turn(provider, api_key, base_url, model, system_rules, contents)

@@ -1,0 +1,50 @@
+{
+  "id": "jsdiag",
+  "title": "JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`) Benchmark Report",
+  "report_path": "reports/jsdiag.md",
+  "date": "2026-12-20",
+  "env": "Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`",
+  "notes": [
+    "Runs against `/tmp/jsdiag-bench` (`typescript@7.1.2`, `eslint@10.17.0`, `@biomejs/biome@2.6.11`, `prettier@3.10.3`).",
+    "All 4 tools use `capture_both: true` so both `stdout` and `stderr` diagnostics are measured fairly.",
+    "`tkr` groups repeated identical diagnostics per file/rule/error-code with line references while keeping every unique error, message, fix hint, and count."
+  ],
+  "targets": [
+    {
+      "category": "tsc",
+      "name": "tsc_no_emit",
+      "cmd_display": "tsc --noEmit",
+      "raw_bytes": 8396,
+      "rtk_bytes": 8472,
+      "rtk_exit": 2,
+      "tkr_bytes": 648
+    },
+    {
+      "category": "eslint",
+      "name": "eslint_src",
+      "cmd_display": "eslint src/noisy.js",
+      "raw_bytes": 10168,
+      "rtk_bytes": 10168,
+      "rtk_exit": 1,
+      "tkr_bytes": 711
+    },
+    {
+      "category": "biome",
+      "name": "biome_check",
+      "cmd_display": "biome check src/noisy2.js",
+      "raw_bytes": 15670,
+      "rtk_bytes": 15670,
+      "rtk_exit": 1,
+      "tkr_bytes": 1097
+    },
+    {
+      "category": "prettier",
+      "name": "prettier_check",
+      "cmd_display": "prettier --check src/",
+      "raw_bytes": 162,
+      "rtk_bytes": 162,
+      "rtk_exit": 1,
+      "tkr_bytes": 91
+    }
+  ]
+}

@@ -503,7 +503,7 @@ pub(super) fn biome_should_bypass(args: &[String]) -> bool {
             subcommand = Some(arg.as_str());
         }
     }
-    !matches!(subcommand, Some("check" | "lint" | "format"))
+    !matches!(subcommand, Some("check" | "lint" | "format" | "ci"))
 }
 
 /// Returns true when `prettier` should bypass compaction — only `--check`/`-c`/`--list-different`/`-l`

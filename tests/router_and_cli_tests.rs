@@ -1129,7 +1129,7 @@ fn jsdiag_allowlists_bypasses_and_hook_rewriting() {
         TargetTool::Biome,
         &s(&["check", "--write", "src/"])
     ));
-    assert!(should_bypass(TargetTool::Biome, &s(&["ci", "."])));
+    assert!(!should_bypass(TargetTool::Biome, &s(&["ci", "."])));
     assert!(should_bypass(TargetTool::Prettier, &s(&["--write", "."])));
     assert!(should_bypass(TargetTool::Prettier, &s(&["src/app.ts"])));
 

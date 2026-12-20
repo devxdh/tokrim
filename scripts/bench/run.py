@@ -54,7 +54,7 @@ def cmd_str(cmd: list[str]) -> str:
 
 def resolve_tkr(explicit: str | None) -> str:
     if explicit:
-        return explicit
+        return str(Path(explicit).resolve())
     rel = ROOT / "target" / "release" / "tkr"
     if rel.is_file() and os.access(rel, os.X_OK):
         return str(rel)
@@ -70,12 +70,19 @@ def get_version(bin_path: str) -> str:
     return out.splitlines()[0] if out else bin_path
 
 
-def run_capture(cmd: list[str], capture_both: bool = False) -> tuple[int, int]:
+def run_capture(
+    cmd: list[str],
+    capture_both: bool = False,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+) -> tuple[int, int]:
     """Runs cmd and returns (exit_code, captured_byte_len)."""
     res = subprocess.run(
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT if capture_both else subprocess.DEVNULL,
+        cwd=cwd,
+        env=env,
         check=False,
     )
     return res.returncode, len(res.stdout)
@@ -299,10 +306,15 @@ def main() -> int:
             for t in tool_cfg["targets"]:
                 cmd = t["cmd"]
                 cap_both = bool(t.get("capture_both", False))
-                _, raw_b = run_capture(cmd, capture_both=cap_both)
-                _, tkr_b = run_capture([tkr_bin, *cmd], capture_both=cap_both)
+                t_cwd = t.get("cwd") or tool_cfg.get("cwd")
+                t_env = None
+                if tool_cfg.get("path_prepend"):
+                    t_env = dict(os.environ)
+                    t_env["PATH"] = f"{tool_cfg['path_prepend']}{os.pathsep}{t_env.get('PATH', '')}"
+                _, raw_b = run_capture(cmd, capture_both=cap_both, cwd=t_cwd, env=t_env)
+                _, tkr_b = run_capture([tkr_bin, *cmd], capture_both=cap_both, cwd=t_cwd, env=t_env)
                 if rtk_bin:
-                    rtk_exit, rtk_b = run_capture([rtk_bin, *cmd], capture_both=cap_both)
+                    rtk_exit, rtk_b = run_capture([rtk_bin, *cmd], capture_both=cap_both, cwd=t_cwd, env=t_env)
                 else:
                     rtk_exit, rtk_b = 0, None
                 print(
