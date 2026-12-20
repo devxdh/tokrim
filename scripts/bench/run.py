@@ -70,9 +70,14 @@ def get_version(bin_path: str) -> str:
     return out.splitlines()[0] if out else bin_path
 
 
-def run_capture(cmd: list[str]) -> tuple[int, int]:
-    """Runs cmd and returns (exit_code, stdout_byte_len)."""
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+def run_capture(cmd: list[str], capture_both: bool = False) -> tuple[int, int]:
+    """Runs cmd and returns (exit_code, captured_byte_len)."""
+    res = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT if capture_both else subprocess.DEVNULL,
+        check=False,
+    )
     return res.returncode, len(res.stdout)
 
 
@@ -293,10 +298,11 @@ def main() -> int:
             measured = []
             for t in tool_cfg["targets"]:
                 cmd = t["cmd"]
-                _, raw_b = run_capture(cmd)
-                _, tkr_b = run_capture([tkr_bin, *cmd])
+                cap_both = bool(t.get("capture_both", False))
+                _, raw_b = run_capture(cmd, capture_both=cap_both)
+                _, tkr_b = run_capture([tkr_bin, *cmd], capture_both=cap_both)
                 if rtk_bin:
-                    rtk_exit, rtk_b = run_capture([rtk_bin, *cmd])
+                    rtk_exit, rtk_b = run_capture([rtk_bin, *cmd], capture_both=cap_both)
                 else:
                     rtk_exit, rtk_b = 0, None
                 print(

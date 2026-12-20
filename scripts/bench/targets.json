@@ -372,6 +372,44 @@
           "cmd": ["cargo", "fmt", "--all", "--", "--check"]
         }
       ]
+    },
+    {
+      "id": "jstest",
+      "title": "JS/TS Test Runners (`bun test` & `node --test`) Benchmark Report",
+      "report_path": "reports/jstest.md",
+      "requires_bin": "node",
+      "preflight": ["test", "-d", "/tmp/jstest-sample"],
+      "notes": [
+        "Runs against `/tmp/jstest-sample` (35 passing tests + failing suite with `console.log` and thrown error).",
+        "`bun test` writes test output to `stderr`, so these targets measure combined `stdout+stderr` bytes (`capture_both: true`).",
+        "`tkr` preserves 100% of failing test names, assertion diffs, user stack frames, and captured `console.log` while stripping passing rows and internal framework frames."
+      ],
+      "targets": [
+        {
+          "category": "node-pass",
+          "name": "node_test_pass",
+          "cmd": ["node", "--test", "/tmp/jstest-sample/pass.test.mjs"],
+          "capture_both": true
+        },
+        {
+          "category": "node-fail",
+          "name": "node_test_fail",
+          "cmd": ["node", "--test", "/tmp/jstest-sample/fail.test.mjs"],
+          "capture_both": true
+        },
+        {
+          "category": "bun-pass",
+          "name": "bun_test_pass",
+          "cmd": ["bun", "test", "/tmp/jstest-sample/bun_pass.test.js"],
+          "capture_both": true
+        },
+        {
+          "category": "bun-fail",
+          "name": "bun_test_fail",
+          "cmd": ["bun", "test", "/tmp/jstest-sample/bun_fail.test.js"],
+          "capture_both": true
+        }
+      ]
     }
   ]
 }

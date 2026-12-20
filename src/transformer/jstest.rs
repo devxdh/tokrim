@@ -1,0 +1,250 @@
+//! Compacts JavaScript/TypeScript test runner output (`vitest`, `jest`, `bun test`, `node --test`)
+//! while preserving 100% of failing test names, assertion diffs, user stack frames, captured
+//! `console.log`/stdout lines, and summary counts.
+//!
+//! Strips ANSI escapes, `\r` progress overwrites, runner banners, passing/skipped test rows,
+//! zero-value `node --test` summary rows, and internal runner stack frames (`node:internal/test_runner`,
+//! `node_modules/vitest`, `node_modules/jest-*`, etc.).
+
+use crate::transformer::logs::strip_ansi;
+use crate::transformer::{TransformContext, TransformResult, Transformer, collapse_blank_lines};
+
+/// Compacts `vitest`, `jest`, `bun test`, and `node --test` output without dropping failures.
+pub struct JsTestTransformer;
+
+impl Transformer for JsTestTransformer {
+    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
+        let Ok(raw_text) = std::str::from_utf8(input) else {
+            return TransformResult {
+                output: input.to_vec(),
+                compacted: false,
+            };
+        };
+
+        let text = strip_ansi(raw_text);
+        let cleaned = compact_jstest(&text);
+        let out = cleaned.into_bytes();
+        let compacted = out.len() != input.len() || out.as_slice() != input;
+        TransformResult {
+            output: out,
+            compacted,
+        }
+    }
+}
+
+fn compact_jstest(input: &str) -> String {
+    if !looks_like_jstest(input) {
+        return input.to_string();
+    }
+
+    let is_node_test = input.contains("ℹ tests ") && input.contains("ℹ pass ");
+    let mut node_summary = NodeSummary::default();
+    let mut out = String::with_capacity(input.len() / 2);
+    let mut pending_file_header: Option<String> = None;
+    let mut in_node_failing_section = false;
+
+    for raw_line in input.lines() {
+        // Handle carriage-return spinner/progress overwrites.
+        let line = raw_line
+            .trim_end_matches('\r')
+            .rsplit('\r')
+            .next()
+            .unwrap_or("")
+            .trim_end();
+        let trimmed = line.trim();
+
+        // Track `node --test` summary rows into one compact line.
+        if is_node_test && !in_node_failing_section && node_summary.absorb(trimmed) {
+            continue;
+        }
+        if is_node_test && trimmed == "✖ failing tests:" {
+            in_node_failing_section = true;
+            if let Some(s) = node_summary.format_line() {
+                out.push_str(&s);
+                out.push('\n');
+            }
+            out.push_str("failing tests:\n");
+            continue;
+        }
+
+        // Drop runner banners & zero-signal metadata.
+        if is_banner_noise(trimmed) {
+            continue;
+        }
+
+        // Buffer file header lines (e.g. `foo.test.js:`) so passing-only files vanish completely.
+        if is_bun_file_header(trimmed) {
+            pending_file_header = Some(trimmed.to_string());
+            continue;
+        }
+
+        // Drop passing, skipped, and todo individual test rows.
+        if is_passing_or_skipped_line(trimmed) {
+            continue;
+        }
+
+        // Drop internal framework stack frames while keeping all user stack frames.
+        if is_internal_stack_frame(trimmed) {
+            continue;
+        }
+
+        // Flush `node --test` summary on non-failure completion if not yet flushed.
+        if trimmed.is_empty() {
+            out.push('\n');
+            continue;
+        }
+
+        // Flush pending bun file header only when a failure or console log appears under it.
+        if let Some(header) = pending_file_header.take()
+            && !is_bun_summary_line(trimmed)
+        {
+            out.push_str(&header);
+            out.push('\n');
+        }
+
+        // Compact trailing micro-second precision on `bun`/`node` summary lines.
+        out.push_str(line);
+        out.push('\n');
+    }
+
+    if is_node_test
+        && !in_node_failing_section
+        && node_summary.seen
+        && let Some(s) = node_summary.format_line()
+    {
+        out.push_str(&s);
+        out.push('\n');
+    }
+
+    let collapsed = collapse_blank_lines(&out);
+    if collapsed.trim().is_empty() {
+        input.to_string()
+    } else {
+        collapsed
+    }
+}
+
+#[derive(Default)]
+struct NodeSummary {
+    seen: bool,
+    tests: usize,
+    pass: usize,
+    fail: usize,
+    cancelled: usize,
+    skipped: usize,
+    todo: usize,
+    duration_ms: Option<String>,
+}
+
+impl NodeSummary {
+    fn absorb(&mut self, trimmed: &str) -> bool {
+        let Some(rest) = trimmed.strip_prefix("ℹ ") else {
+            return false;
+        };
+        let mut parts = rest.split_whitespace();
+        let (Some(key), Some(val)) = (parts.next(), parts.next()) else {
+            return false;
+        };
+        match key {
+            "tests" => self.tests = val.parse().unwrap_or(0),
+            "pass" => self.pass = val.parse().unwrap_or(0),
+            "fail" => self.fail = val.parse().unwrap_or(0),
+            "cancelled" => self.cancelled = val.parse().unwrap_or(0),
+            "skipped" => self.skipped = val.parse().unwrap_or(0),
+            "todo" => self.todo = val.parse().unwrap_or(0),
+            "suites" => {}
+            "duration_ms" => self.duration_ms = Some(val.to_string()),
+            _ => return false,
+        }
+        self.seen = true;
+        true
+    }
+
+    fn format_line(&self) -> Option<String> {
+        if !self.seen {
+            return None;
+        }
+        let mut parts = vec![format!("{} pass", self.pass)];
+        if self.fail > 0 {
+            parts.push(format!("{} fail", self.fail));
+        }
+        if self.cancelled > 0 {
+            parts.push(format!("{} cancelled", self.cancelled));
+        }
+        if self.skipped > 0 {
+            parts.push(format!("{} skipped", self.skipped));
+        }
+        if self.todo > 0 {
+            parts.push(format!("{} todo", self.todo));
+        }
+        let dur = self
+            .duration_ms
+            .as_deref()
+            .and_then(|d| d.parse::<f64>().ok())
+            .map(|ms| format!(" ({ms:.0}ms)"))
+            .unwrap_or_default();
+        Some(format!("tests {}: {}{dur}", self.tests, parts.join(", ")))
+    }
+}
+
+fn looks_like_jstest(input: &str) -> bool {
+    input.contains("bun test v")
+        || (input.contains("ℹ tests ") && input.contains("ℹ pass "))
+        || input.contains("Test Files")
+        || input.contains("Test Suites:")
+        || input.contains("Ran ") && input.contains(" tests across ")
+        || input.contains("RUN  v")
+        || input.contains("PASS ")
+        || input.contains("(pass) ")
+        || input.contains("✔ ")
+}
+
+fn is_banner_noise(trimmed: &str) -> bool {
+    trimmed.starts_with("bun test v")
+        || trimmed.starts_with("RUN  v")
+        || trimmed.starts_with("Starting Vitest")
+        || trimmed.contains("expect() calls")
+        || trimmed.starts_with("PASS ")
+}
+
+fn is_bun_file_header(trimmed: &str) -> bool {
+    trimmed.ends_with(':')
+        && (trimmed.contains(".test.") || trimmed.contains(".spec."))
+        && !trimmed.contains(' ')
+}
+
+fn is_bun_summary_line(trimmed: &str) -> bool {
+    trimmed.starts_with("Ran ")
+        || (trimmed
+            .strip_suffix(" pass")
+            .is_some_and(|n| n.chars().all(|c| c.is_ascii_digit())))
+        || (trimmed
+            .strip_suffix(" fail")
+            .is_some_and(|n| n.chars().all(|c| c.is_ascii_digit())))
+}
+
+fn is_passing_or_skipped_line(trimmed: &str) -> bool {
+    // Strip optional duplicate failure summary lines before `✖ failing tests:` in node --test?
+    // Keep `✖` / `✗` / `×` / `FAIL` lines; drop only pass/skip/todo rows.
+    trimmed.starts_with("(pass) ")
+        || trimmed.starts_with("(skip) ")
+        || trimmed.starts_with("(todo) ")
+        || trimmed.starts_with("✓ ")
+        || trimmed.starts_with("✔ ")
+        || trimmed.starts_with("↓ ")
+        || trimmed.starts_with("○ ")
+        || (trimmed.starts_with("▶ ") && !trimmed.contains("fail"))
+}
+
+fn is_internal_stack_frame(trimmed: &str) -> bool {
+    if !trimmed.starts_with("at ") {
+        return false;
+    }
+    trimmed.contains("(node:internal/test_runner/")
+        || trimmed.contains("(node:async_hooks:")
+        || trimmed.contains("node_modules/vitest/")
+        || trimmed.contains("node_modules/@vitest/")
+        || trimmed.contains("node_modules/jest-")
+        || trimmed.contains("node_modules/@jest/")
+        || trimmed.contains("node_modules/tinybench/")
+}

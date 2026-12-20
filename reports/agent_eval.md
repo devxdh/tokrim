@@ -2,15 +2,15 @@
 
 **Generated:** 2026-12-20  
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
-**Versions:** `tkr 1.1.1`, `rtk 1.3.0`  
+**Versions:** `tkr 1.1.4`, `rtk 1.3.0`  
 **Harness Simulation:** `HARNESS_SPILL_CHARS=24,000` (mirrors Claude Code / Antigravity `stdout` truncation + temp spill file in all 3 modes)  
-**Tasks Executed:** 10 (0 skipped)  
+**Tasks Executed:** 11 (0 skipped)  
 
 ### Executive Summary
 
-- **Overall API Tokens:** `tkr` used **116,112** tokens vs `raw` **157,052** (**26.1%** saved) and `rtk` **348,554** (**66.7%** fewer than `rtk`).
-- **Reliability:** `tkr` had **2 failed** and **0 repeated** shell calls, compared to `rtk`'s **18 failed** and **9 repeated** calls.
-- **Accuracy:** Ground-truth fact checks passed — `raw` 20/24, `rtk` 14/24, `tkr` 17/24.
+- **Overall API Tokens:** `tkr` used **118,713** tokens vs `raw` **161,101** (**26.3%** saved) and `rtk` **351,894** (**66.3%** fewer than `rtk`).
+- **Reliability:** `tkr` had **4 failed** and **0 repeated** shell calls, compared to `rtk`'s **20 failed** and **9 repeated** calls.
+- **Accuracy:** Ground-truth fact checks passed — `raw` 23/27, `rtk` 17/27, `tkr` 20/27.
 
 ---
 
@@ -18,17 +18,17 @@
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Shell Calls | Repeated | Failed | Harness Spills | Grep / Read / Recall | Isolated `stdout` Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 157,052 (baseline) | 22 | 47 | 0 | 2 | 13 | 1 / 1 / 0 | 1,726,609 B (0.0%) | 20/24 |
-| `rtk` | 348,554 (**-121.9%**) | 47 | 63 | 9 | 18 | 12 | 1 / 1 / 1 | 1,543,446 B (10.6%) | 14/24 |
-| `tkr` | 116,112 (**26.1%**) | 22 | 47 | 0 | 2 | 0 | 1 / 1 / 0 | 251,914 B (85.4%) | 17/24 |
+| `raw` | 161,101 (baseline) | 24 | 51 | 0 | 4 | 13 | 1 / 1 / 0 | 1,729,518 B (0.0%) | 23/27 |
+| `rtk` | 351,894 (**-118.4%**) | 49 | 67 | 9 | 20 | 12 | 1 / 1 / 1 | 1,546,776 B (10.6%) | 17/27 |
+| `tkr` | 118,713 (**26.3%**) | 24 | 51 | 0 | 4 | 0 | 1 / 1 / 0 | 252,684 B (85.4%) | 20/27 |
 
 ---
 
 ## 2. Bottleneck & Behavior Diagnostics
 
-- **`raw`:** 2 failed CLI calls forced extra recovery turns; 13 outputs exceeded the 24,000-char harness cap and spilled to disk; model performed 1 `grep_file` and 1 `read_file` recovery calls.
-- **`rtk`:** 18 failed CLI calls forced extra recovery turns; 12 outputs exceeded the 24,000-char harness cap and spilled to disk; model performed 1 `grep_file` and 1 `read_file` recovery calls.
-- **`tkr`:** 2 failed CLI calls forced extra recovery turns; model performed 1 `grep_file` and 1 `read_file` recovery calls.
+- **`raw`:** 4 failed CLI calls forced extra recovery turns; 13 outputs exceeded the 24,000-char harness cap and spilled to disk; model performed 1 `grep_file` and 1 `read_file` recovery calls.
+- **`rtk`:** 20 failed CLI calls forced extra recovery turns; 12 outputs exceeded the 24,000-char harness cap and spilled to disk; model performed 1 `grep_file` and 1 `read_file` recovery calls.
+- **`tkr`:** 4 failed CLI calls forced extra recovery turns; model performed 1 `grep_file` and 1 `read_file` recovery calls.
 
 ---
 
@@ -362,6 +362,36 @@
 - `cargo clippy --manifest-path /home/dev/projects/dens/Cargo.toml --all-targets --locked -- -D warnings`: 0 B -> 0 B
 - `cargo fmt --manifest-path /home/dev/projects/dens/Cargo.toml --all -- --check`: 28,571 B -> 1,833 B _(exit 1)_
 - Missing expected facts: 20 passed, 24 passed, ok
+
+</details>
+
+### JS/TS Test Runners (`bun test` & `node --test`, 4 commands) (`jstest_suite_ops`)
+
+| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 4,049 (baseline) | 2 | 4 (0 / 2) | 0 | 0 / 0 / 0 | 2,909 B / 2,909 B (**0.0%**) | 3/3 |
+| `rtk` | 3,340 (17.5%) | 2 | 4 (0 / 2) | 0 | 0 / 0 / 0 | 3,330 B / 2,908 B (**-14.5%**) | 3/3 |
+| `tkr` | 2,601 (35.8%) | 2 | 4 (0 / 2) | 0 | 0 / 0 / 0 | 770 B / 2,913 B (**73.6%**) | 3/3 |
+
+<details><summary>Command-by-command trace</summary>
+
+**`raw` shell calls:**
+- `node --test /tmp/jstest-sample/pass.test.mjs`: 1,222 B -> 1,222 B
+- `node --test /tmp/jstest-sample/fail.test.mjs`: 1,611 B -> 1,611 B _(exit 1)_
+- `bun test /tmp/jstest-sample/bun_pass.test.js`: 28 B -> 28 B
+- `bun test /tmp/jstest-sample/bun_fail.test.js`: 48 B -> 48 B _(exit 1)_
+
+**`rtk` shell calls:**
+- `node --test /tmp/jstest-sample/pass.test.mjs`: 1,223 B -> 1,227 B
+- `node --test /tmp/jstest-sample/fail.test.mjs`: 1,609 B -> 1,611 B _(exit 1)_
+- `bun test /tmp/jstest-sample/bun_pass.test.js`: 28 B -> 70 B
+- `bun test /tmp/jstest-sample/bun_fail.test.js`: 48 B -> 422 B _(exit 1)_
+
+**`tkr` shell calls:**
+- `node --test /tmp/jstest-sample/pass.test.mjs`: 1,226 B -> 26 B
+- `node --test /tmp/jstest-sample/fail.test.mjs`: 1,611 B -> 696 B _(exit 1)_
+- `bun test /tmp/jstest-sample/bun_pass.test.js`: 28 B -> 28 B
+- `bun test /tmp/jstest-sample/bun_fail.test.js`: 48 B -> 20 B _(exit 1)_
 
 </details>
 

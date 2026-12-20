@@ -24,6 +24,7 @@ use tokrim::transformer::diff::DiffTransformer;
 use tokrim::transformer::git::GitTransformer;
 use tokrim::transformer::html::HtmlTransformer;
 use tokrim::transformer::json::JsonTransformer;
+use tokrim::transformer::jstest::JsTestTransformer;
 use tokrim::transformer::list::ListTransformer;
 use tokrim::transformer::logs::LogsTransformer;
 use tokrim::transformer::markdown::MarkdownTransformer;
@@ -159,7 +160,14 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         };
     }
 
-    if tool == TargetTool::Cargo {
+    let dual_pipeline = match tool {
+        TargetTool::Cargo => Some(Pipeline::Cargo),
+        TargetTool::Vitest | TargetTool::Jest | TargetTool::Bun | TargetTool::Node => {
+            Some(Pipeline::JsTest)
+        }
+        _ => None,
+    };
+    if let Some(pipeline) = dual_pipeline {
         let exec = match runner::execute_and_capture_both(&upstream, args) {
             Ok(out) => out,
             Err(e) => {
@@ -169,7 +177,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         };
 
         if !exec.stdout_streamed {
-            let out_bytes = apply_pipeline(Pipeline::Cargo, "cargo", args, exec.stdout);
+            let out_bytes = apply_pipeline(pipeline, tool.as_str(), args, exec.stdout);
             if let Err(e) = io::stdout().write_all(&out_bytes)
                 && e.kind() != io::ErrorKind::BrokenPipe
             {
@@ -178,7 +186,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
             }
         }
         if !exec.stderr_streamed {
-            let err_bytes = apply_pipeline(Pipeline::Cargo, "cargo", args, exec.stderr);
+            let err_bytes = apply_pipeline(pipeline, tool.as_str(), args, exec.stderr);
             if let Err(e) = io::stderr().write_all(&err_bytes)
                 && e.kind() != io::ErrorKind::BrokenPipe
             {
@@ -236,6 +244,7 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
         Pipeline::Git => GitTransformer.transform(&raw, &ctx),
         Pipeline::Pytest => PytestTransformer.transform(&raw, &ctx),
         Pipeline::Cargo => CargoTransformer.transform(&raw, &ctx),
+        Pipeline::JsTest => JsTestTransformer.transform(&raw, &ctx),
         Pipeline::List => ListTransformer.transform(&raw, &ctx),
         Pipeline::Json(profile) => JsonTransformer { profile }.transform(&raw, &ctx),
         Pipeline::Html => HtmlTransformer.transform(&raw, &ctx),
@@ -403,6 +412,8 @@ fn print_help() {
            git          Wrap Git CLI (diff/show/log/status/branch/stash)\n  \
            pytest       Wrap pytest (collapse passes/warnings, keep all failures/errors)\n  \
            cargo        Wrap cargo (test/build/check/clippy/doc/bench/fmt --check)\n  \
+           vitest/jest  Wrap JS/TS test runners (keep all failures & stdout)\n  \
+           bun/node     Wrap `bun test` and `node --test` (dual-stream)\n  \
            curl         Wrap curl HTTP requests (HTML/JSON)\n  \
            wget         Wrap wget stdout requests (-O- / -qO-)\n  \
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \

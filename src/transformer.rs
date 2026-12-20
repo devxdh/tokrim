@@ -14,6 +14,7 @@ pub mod diff;
 pub mod git;
 pub mod html;
 pub mod json;
+pub mod jstest;
 pub mod list;
 pub mod logs;
 pub mod markdown;
