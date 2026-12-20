@@ -38,7 +38,7 @@ DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
 
-SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun", "node", "curl", "wget")
+SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "curl", "wget")
 # Realistic agent harness stdout cap (similar to Claude Code / Antigravity):
 # when stdout exceeds this, the harness spills it to a temp file and returns head+tail.
 HARNESS_SPILL_CHARS = 24_000

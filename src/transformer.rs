@@ -13,6 +13,7 @@ pub mod describe;
 pub mod diff;
 pub mod git;
 pub mod html;
+pub mod jsdiag;
 pub mod json;
 pub mod jstest;
 pub mod list;

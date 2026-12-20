@@ -1104,3 +1104,51 @@ fn jstest_allowlists_bypasses_and_hook_rewriting() {
     assert_eq!(rewrite_command("bun install"), None);
     assert_eq!(rewrite_command("node script.js"), None);
 }
+
+#[test]
+fn jsdiag_allowlists_bypasses_and_hook_rewriting() {
+    use tokrim::hook::rewrite_command;
+
+    // Allowlisted read-only diagnostic commands
+    assert!(!should_bypass(TargetTool::Tsc, &s(&["--noEmit"])));
+    assert!(!should_bypass(TargetTool::Eslint, &s(&["src/"])));
+    assert!(!should_bypass(TargetTool::Biome, &s(&["check", "src/"])));
+    assert!(!should_bypass(TargetTool::Biome, &s(&["lint", "."])));
+    assert!(!should_bypass(TargetTool::Prettier, &s(&["--check", "."])));
+    assert!(!should_bypass(TargetTool::Prettier, &s(&["-c", "src/"])));
+
+    // Bypassed mutating, watch, and machine-readable flags
+    assert!(should_bypass(TargetTool::Tsc, &s(&["--watch"])));
+    assert!(should_bypass(TargetTool::Tsc, &s(&["--showConfig"])));
+    assert!(should_bypass(TargetTool::Eslint, &s(&["--fix", "src/"])));
+    assert!(should_bypass(
+        TargetTool::Eslint,
+        &s(&["--format", "json", "src/"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Biome,
+        &s(&["check", "--write", "src/"])
+    ));
+    assert!(should_bypass(TargetTool::Biome, &s(&["ci", "."])));
+    assert!(should_bypass(TargetTool::Prettier, &s(&["--write", "."])));
+    assert!(should_bypass(TargetTool::Prettier, &s(&["src/app.ts"])));
+
+    assert_eq!(
+        select_pipeline(TargetTool::Tsc, &s(&["--noEmit"]), b"error TS2322"),
+        Pipeline::JsDiag
+    );
+    assert_eq!(
+        rewrite_command("tsc --noEmit").as_deref(),
+        Some("tkr tsc --noEmit")
+    );
+    assert_eq!(
+        rewrite_command("biome check src/").as_deref(),
+        Some("tkr biome check src/")
+    );
+    assert_eq!(
+        rewrite_command("prettier --check .").as_deref(),
+        Some("tkr prettier --check .")
+    );
+    assert_eq!(rewrite_command("eslint --fix src/"), None);
+    assert_eq!(rewrite_command("prettier --write ."), None);
+}

@@ -776,3 +776,61 @@ test at file:///tmp/fail.test.mjs:5:1\n\
     assert!(node_out.contains("AssertionError [ERR_ASSERTION]: 4 !== 5"));
     assert!(node_out.contains("file:///tmp/fail.test.mjs:7:10"));
 }
+
+#[test]
+fn jsdiag_transformer_compacts_tsc_eslint_biome_and_prettier() {
+    use tokrim::transformer::jsdiag::JsDiagTransformer;
+
+    let tsc_raw = "src/a.ts(10,5): error TS2322: Type 'string' is not assignable to type 'number'.\n  Type 'string' is not assignable to type 'number'.\n  Type 'string' is not assignable to type 'number'.\nsrc/b.ts(22,3): error TS2345: Argument of type 'null' is not assignable to parameter.\n\nFound 2 errors in 2 files.\n";
+    let tsc_res = JsDiagTransformer.transform(
+        tsc_raw.as_bytes(),
+        &TransformContext {
+            tool: "tsc",
+            args: &s(&["--noEmit"]),
+        },
+    );
+    let tsc_out = String::from_utf8(tsc_res.output).unwrap();
+    assert!(tsc_res.compacted);
+    assert!(tsc_out.contains("src/a.ts(10,5): error TS2322"));
+    assert!(tsc_out.contains("(x2)"));
+    assert!(tsc_out.contains("src/b.ts(22,3): error TS2345"));
+    assert!(tsc_out.contains("tsc: 2 error(s) [TS2322, TS2345]"));
+
+    let prettier_raw = "\
+Checking formatting...\n\
+[warn] src/a.ts\n\
+[warn] src/b.ts\n\
+[warn] Code style issues found in 2 files. Run Prettier with --write to fix.\n";
+    let pr_res = JsDiagTransformer.transform(
+        prettier_raw.as_bytes(),
+        &TransformContext {
+            tool: "prettier",
+            args: &s(&["--check", "."]),
+        },
+    );
+    let pr_out = String::from_utf8(pr_res.output).unwrap();
+    assert!(pr_res.compacted);
+    assert!(pr_out.contains("prettier --check: 2 file(s) need formatting"));
+    assert!(pr_out.contains("src/a.ts"));
+    assert!(pr_out.contains("src/b.ts"));
+    assert!(!pr_out.contains("Checking formatting..."));
+
+    let eslint_raw = "\
+/repo/src/a.ts\n\
+  10:5  error  'x' is assigned a value but never used  no-unused-vars\n\
+\n\
+✖ 1 problem (1 error, 0 warnings)\n";
+    let es_res = JsDiagTransformer.transform(
+        eslint_raw.as_bytes(),
+        &TransformContext {
+            tool: "eslint",
+            args: &s(&["src/"]),
+        },
+    );
+    let es_out = String::from_utf8(es_res.output).unwrap();
+    assert!(es_res.compacted);
+    assert!(
+        es_out.contains("10:5 | error | 'x' is assigned a value but never used | no-unused-vars")
+    );
+    assert!(es_out.contains("✖ 1 problem"));
+}

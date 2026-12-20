@@ -124,7 +124,7 @@ pub(super) fn write_agy_plugin_manifest(plugin_dir: &Path) -> io::Result<()> {
     let plugin_json = json!({
         "name": "tokrim",
         "version": env!("CARGO_PKG_VERSION"),
-        "description": "Antigravity plugin for transparent gh, glab, kubectl, docker, git, pytest, cargo, vitest, jest, bun test, node --test, curl, and wget compaction using tkr"
+        "description": "Antigravity plugin for transparent gh, glab, kubectl, docker, git, pytest, cargo, vitest, jest, bun test, node --test, tsc, eslint, biome, prettier, curl, and wget compaction using tkr"
     });
     fs::write(
         &plugin_path,
