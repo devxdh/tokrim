@@ -294,27 +294,111 @@ pub(super) fn git_positional_subcommands(args: &[String]) -> (&str, &str) {
     two_positional_subcommands(args, git_flag_takes_value)
 }
 
-/// Returns true when the `git` subcommand is a read-only command on `tkr`'s allowlist.
-pub(super) fn is_git_allowlisted(args: &[String]) -> bool {
-    let (cmd, sub) = git_positional_subcommands(args);
-    if cmd == "branch" {
-        // Only allowlist read-only branch listing (reject -d/-D/-m/-M/-c/-C/--delete/--move/etc.).
-        return !args.iter().any(|a| {
-            matches!(
-                a.as_str(),
+/// Finds the index of the first positional `git` subcommand, skipping leading global flags.
+fn git_subcommand_index(args: &[String]) -> Option<usize> {
+    let mut skip_next = false;
+    for (idx, arg) in args.iter().enumerate() {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if arg.starts_with('-') {
+            if git_flag_takes_value(arg.as_str()) {
+                skip_next = true;
+            }
+            continue;
+        }
+        return Some(idx);
+    }
+    None
+}
+
+/// Returns true when `branch_args` (everything after `git ... branch`) is strictly read-only.
+fn is_readonly_git_branch(branch_args: &[String]) -> bool {
+    let mut is_list = false;
+    let mut has_positional = false;
+    let mut skip_next = false;
+    let mut after_double_dash = false;
+
+    for arg in branch_args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if !after_double_dash && arg == "--" {
+            after_double_dash = true;
+            continue;
+        }
+        if !after_double_dash && arg.starts_with('-') {
+            let s = arg.as_str();
+            if matches!(
+                s,
                 "-d" | "-D"
                     | "-m"
                     | "-M"
                     | "-c"
                     | "-C"
+                    | "-f"
+                    | "-u"
+                    | "--force"
                     | "--delete"
                     | "--move"
                     | "--copy"
                     | "--set-upstream-to"
                     | "--unset-upstream"
                     | "--edit-description"
-            ) || a.starts_with("--set-upstream-to=")
-        });
+                    | "--create-reflog"
+                    | "--track"
+                    | "--no-track"
+            ) || s.starts_with("--set-upstream-to=")
+            {
+                return false;
+            }
+            if !s.starts_with("--") {
+                if s[1..]
+                    .chars()
+                    .any(|c| matches!(c, 'd' | 'D' | 'm' | 'M' | 'c' | 'C' | 'f' | 'u'))
+                {
+                    return false;
+                }
+                if s[1..].contains('l') {
+                    is_list = true;
+                }
+                continue;
+            }
+            if s == "--list" {
+                is_list = true;
+                continue;
+            }
+            if matches!(
+                s,
+                "--contains"
+                    | "--no-contains"
+                    | "--merged"
+                    | "--no-merged"
+                    | "--points-at"
+                    | "--sort"
+                    | "--format"
+                    | "--column"
+                    | "--abbrev"
+                    | "--color"
+            ) {
+                skip_next = true;
+            }
+            continue;
+        }
+        has_positional = true;
+    }
+
+    !has_positional || is_list
+}
+
+/// Returns true when the `git` subcommand is a read-only command on `tkr`'s allowlist.
+pub(super) fn is_git_allowlisted(args: &[String]) -> bool {
+    let (cmd, sub) = git_positional_subcommands(args);
+    if cmd == "branch" {
+        return git_subcommand_index(args)
+            .is_some_and(|idx| is_readonly_git_branch(&args[idx + 1..]));
     }
     matches!(
         (cmd, sub),

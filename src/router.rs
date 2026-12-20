@@ -231,7 +231,16 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
             !is_docker_allowlisted(args)
         }
         TargetTool::Git => {
+            let is_status = git_positional_subcommands(args).0 == "status";
+            let mut after_double_dash = false;
             for arg in args {
+                if arg == "--" {
+                    after_double_dash = true;
+                    continue;
+                }
+                if after_double_dash {
+                    continue;
+                }
                 if matches!(
                     arg.as_str(),
                     "--help"
@@ -248,10 +257,16 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
                         | "--stat"
                         | "--raw"
                         | "-z"
-                ) || arg.starts_with("--format=")
+                ) || arg.starts_with("--porcelain=")
+                    || arg.starts_with("--stat=")
+                    || arg.starts_with("--format=")
                     || arg.starts_with("--pretty=")
                     || arg == "--format"
                     || arg == "--pretty"
+                    || (is_status
+                        && arg.starts_with('-')
+                        && !arg.starts_with("--")
+                        && arg[1..].contains('s'))
                 {
                     return true;
                 }

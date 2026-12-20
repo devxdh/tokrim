@@ -177,6 +177,8 @@ fn normalize_git_date(raw: &str) -> String {
         && bytes[4] == b'-'
         && bytes[7] == b'-'
         && bytes[0..4].iter().all(u8::is_ascii_digit)
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[8..10].iter().all(u8::is_ascii_digit)
     {
         return raw[..10].to_string();
     }

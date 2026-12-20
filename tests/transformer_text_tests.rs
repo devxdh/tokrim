@@ -478,6 +478,29 @@ Date:   Fri Dec 18 19:38:00 2026 +0530\n\
 }
 
 #[test]
+fn git_log_preserves_non_ascii_date_without_panicking() {
+    use tokrim::transformer::git::GitTransformer;
+
+    let raw = "\
+commit 1ecda9e1234567890abcdef1234567890abcdef12\n\
+Author: Dev <dev@example.com>\n\
+Date:   2026-12-aø\n\
+\n\
+    fix: utf8 date handling\n";
+    let ctx = TransformContext {
+        tool: "git",
+        args: &s(&["log", "-n", "1"]),
+    };
+    let res = GitTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert_eq!(
+        out.trim(),
+        "1ecda9e123 | 2026-12-aø | Dev | fix: utf8 date handling"
+    );
+}
+
+#[test]
 fn pytest_passing_run_collapses_to_summary_line() {
     use tokrim::transformer::pytest::PytestTransformer;
 

@@ -784,11 +784,46 @@ fn git_allowlist_bypasses_mutations_and_routes_readonly_commands() {
         TargetTool::Git,
         &s(&["status", "--porcelain"])
     ));
+    assert!(should_bypass(
+        TargetTool::Git,
+        &s(&["status", "--porcelain=v1"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Git,
+        &s(&["status", "--porcelain=v2"])
+    ));
     assert!(should_bypass(TargetTool::Git, &s(&["status", "-s"])));
+    assert!(should_bypass(TargetTool::Git, &s(&["status", "-sb"])));
+    assert!(should_bypass(TargetTool::Git, &s(&["status", "-su"])));
     assert!(should_bypass(TargetTool::Git, &s(&["log", "--oneline"])));
     assert!(should_bypass(TargetTool::Git, &s(&["log", "--format=%H"])));
     assert!(should_bypass(TargetTool::Git, &s(&["diff", "--name-only"])));
+    assert!(should_bypass(TargetTool::Git, &s(&["diff", "--stat=120"])));
+    assert!(!should_bypass(
+        TargetTool::Git,
+        &s(&["-C", "/tmp/repo", "branch"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Git,
+        &s(&["-C", "/tmp/repo", "branch", "-D", "old"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Git,
+        &s(&["branch", "--list", "feat/*"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Git,
+        &s(&["branch", "--merged", "main"])
+    ));
     assert!(should_bypass(TargetTool::Git, &s(&["branch", "-D", "old"])));
+    assert!(should_bypass(
+        TargetTool::Git,
+        &s(&["branch", "-f", "main", "HEAD"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Git,
+        &s(&["branch", "new-feature"])
+    ));
     assert!(should_bypass(TargetTool::Git, &s(&["add", "."])));
     assert!(should_bypass(TargetTool::Git, &s(&["commit", "-m", "msg"])));
     assert!(should_bypass(TargetTool::Git, &s(&["push"])));
