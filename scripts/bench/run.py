@@ -313,6 +313,7 @@ def render_root_report(
         template.replace("{{DATE}}", date_str)
         .replace("{{ENV}}", env_line)
         .replace("{{AGENT_EVAL_SECTION}}", render_root_agent_eval(eval_tasks or []))
+        .replace("{{TOTAL_TARGETS}}", str(overall["count"]))
         .replace("{{SUMMARY_ROWS}}", "\n".join(summary_rows))
         .replace("{{OVERALL_TOTAL}}", "\n".join(overall_lines))
         .replace("{{REPORT_LINKS}}", "\n".join(report_links))

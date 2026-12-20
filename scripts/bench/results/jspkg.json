@@ -1,0 +1,59 @@
+{
+  "id": "jspkg",
+  "title": "JS/TS Runners, Package Ops & Bundlers Benchmark Report",
+  "report_path": "reports/jspkg.md",
+  "date": "2026-12-20",
+  "env": "Linux (x86_64), `tkr 1.3.0`, `rtk 1.3.0`",
+  "notes": [
+    "Runs against `/tmp/js-eco-bench` (`npm`, `npx`, `vite@8.4.4`, `esbuild@0.28.2`, `node --test`).",
+    "All targets use `capture_both: true` so both `stdout` and `stderr` are measured fairly.",
+    "`npm test` and `npx tsc` delegate automatically to `JsTestTransformer` and `JsDiagTransformer`; `vite build` and `esbuild` collapse repeated hashed chunks while keeping warnings, errors, and totals."
+  ],
+  "targets": [
+    {
+      "category": "npm-test",
+      "name": "npm_test",
+      "cmd_display": "npm test",
+      "raw_bytes": 664,
+      "rtk_bytes": 638,
+      "rtk_exit": 0,
+      "tkr_bytes": 86
+    },
+    {
+      "category": "npm-install",
+      "name": "npm_install_dry",
+      "cmd_display": "npm install --dry-run",
+      "raw_bytes": 550,
+      "rtk_bytes": 548,
+      "rtk_exit": 0,
+      "tkr_bytes": 483
+    },
+    {
+      "category": "vite-build",
+      "name": "vite_build",
+      "cmd_display": "vite build",
+      "raw_bytes": 881,
+      "rtk_bytes": 881,
+      "rtk_exit": 0,
+      "tkr_bytes": 456
+    },
+    {
+      "category": "esbuild",
+      "name": "esbuild_bundle",
+      "cmd_display": "esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist-esbuild",
+      "raw_bytes": 438,
+      "rtk_bytes": 438,
+      "rtk_exit": 0,
+      "tkr_bytes": 92
+    },
+    {
+      "category": "esbuild-err",
+      "name": "esbuild_error",
+      "cmd_display": "esbuild src/broken.ts --bundle --outdir=dist-err",
+      "raw_bytes": 194,
+      "rtk_bytes": 194,
+      "rtk_exit": 1,
+      "tkr_bytes": 194
+    }
+  ]
+}

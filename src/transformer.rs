@@ -15,6 +15,7 @@ pub mod git;
 pub mod html;
 pub mod jsdiag;
 pub mod json;
+pub mod jspkg;
 pub mod jstest;
 pub mod list;
 pub mod logs;

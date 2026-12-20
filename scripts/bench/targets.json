@@ -449,6 +449,51 @@
           "capture_both": true
         }
       ]
+    },
+    {
+      "id": "jspkg",
+      "title": "JS/TS Runners, Package Ops & Bundlers Benchmark Report",
+      "report_path": "reports/jspkg.md",
+      "cwd": "/tmp/js-eco-bench",
+      "path_prepend": "/tmp/js-eco-bench/node_modules/.bin",
+      "preflight": ["test", "-d", "/tmp/js-eco-bench/node_modules/.bin"],
+      "notes": [
+        "Runs against `/tmp/js-eco-bench` (`npm`, `npx`, `vite@8.4.4`, `esbuild@0.28.2`, `node --test`).",
+        "All targets use `capture_both: true` so both `stdout` and `stderr` are measured fairly.",
+        "`npm test` and `npx tsc` delegate automatically to `JsTestTransformer` and `JsDiagTransformer`; `vite build` and `esbuild` collapse repeated hashed chunks while keeping warnings, errors, and totals."
+      ],
+      "targets": [
+        {
+          "category": "npm-test",
+          "name": "npm_test",
+          "cmd": ["npm", "test"],
+          "capture_both": true
+        },
+        {
+          "category": "npm-install",
+          "name": "npm_install_dry",
+          "cmd": ["npm", "install", "--dry-run"],
+          "capture_both": true
+        },
+        {
+          "category": "vite-build",
+          "name": "vite_build",
+          "cmd": ["vite", "build"],
+          "capture_both": true
+        },
+        {
+          "category": "esbuild",
+          "name": "esbuild_bundle",
+          "cmd": ["esbuild", "src/main.ts", "--bundle", "--splitting", "--format=esm", "--outdir=dist-esbuild"],
+          "capture_both": true
+        },
+        {
+          "category": "esbuild-err",
+          "name": "esbuild_error",
+          "cmd": ["esbuild", "src/broken.ts", "--bundle", "--outdir=dist-err"],
+          "capture_both": true
+        }
+      ]
     }
   ]
 }

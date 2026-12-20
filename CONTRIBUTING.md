@@ -45,6 +45,7 @@ cargo build --release --locked
 | `src/transformer/cargo.rs` | `cargo` dual-stream cleaner (per-suite summaries, `fmt --check` hunks, warning dedup) |
 | `src/transformer/jstest.rs` | `vitest`/`jest`/`bun test`/`node --test` dual-stream cleaner (strips passes & internal frames) |
 | `src/transformer/jsdiag.rs` | `tsc`/`eslint`/`biome`/`prettier --check` dual-stream cleaner (groups repeated errors/rules) |
+| `src/transformer/jspkg.rs` | `npm`/`npx`/`pnpm`/`yarn`/`bun` scripts (delegating to `jstest`/`jsdiag`), pkg ops, and `vite`/`esbuild`/`next` builds |
 | `src/transformer/list.rs` | `gh`/`glab`/`kubectl`/`docker` list, `search`, `gh pr checks`, and `gh run view` compactor |
 | `src/spill.rs` | Private `.raw` spill persistence (`0700`/`0600`), 24h TTL cleanup, drop-summary metadata |
 | `src/stats.rs` & `src/update.rs` | Append-only `stats.tsv` tracker (`tkr stats`) and cached non-blocking update check |
