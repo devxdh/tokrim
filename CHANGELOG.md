@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.4](https://github.com/devxdh/tokrim/compare/v1.1.3...v1.1.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **cli:** resolve shim argv[0] before built in subcommand dispatch ([#35](https://github.com/devxdh/tokrim/issues/35)) ([6c50b2a](https://github.com/devxdh/tokrim/commit/6c50b2aa2660346e5e05efa9c9f6f1c9075e4b84))
+* handle --porcelain=&lt;ver&gt;/-sb/--stat=&lt;n&gt;, branch allowlist, and UTF-8 dates ([#34](https://github.com/devxdh/tokrim/issues/34)) ([b7ea18f](https://github.com/devxdh/tokrim/commit/b7ea18f13ef15e3fd391df64f37babbbe45cb6cd))
+
 ## [1.1.3](https://github.com/devxdh/tokrim/compare/v1.1.2...v1.1.3) (2026-12-20)
 
 
