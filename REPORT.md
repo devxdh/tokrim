@@ -1,7 +1,7 @@
 # `tokrim` (`tkr`) Benchmark Report
 
 **Generated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.1.4`, `rtk 1.3.0`  
+**Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
 **Generator:** [`scripts/bench/run.py`](./scripts/bench/run.py) (from [`scripts/bench/targets.json`](./scripts/bench/targets.json) and [`scripts/bench/template.md`](./scripts/bench/template.md))  
 **Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
 
@@ -20,10 +20,11 @@
 | `pytest` | 4 | 18,037 B (~4,510 tok) | 860 B (95.2%) | 1,421 B (**92.1%**) | [`reports/pytest.md`](./reports/pytest.md) |
 | `cargo` | 4 | 38,007 B (~9,502 tok) | 28,700 B (24.5%) | 2,065 B (**94.6%**) | [`reports/cargo.md`](./reports/cargo.md) |
 | `jstest` | 4 | 5,200 B (~1,300 tok) | 3,354 B (35.5%) | 1,730 B (**66.7%**) | [`reports/jstest.md`](./reports/jstest.md) |
+| `jsdiag` | 4 | 34,396 B (~8,599 tok) | 34,472 B (-0.2%) | 2,547 B (**92.6%**) | [`reports/jsdiag.md`](./reports/jsdiag.md) |
 
-**Combined (57 targets):** Raw 2,939,972 B (~734,993 tok) → `tkr` 287,588 B (~71,897 tok) (**90.2%**) | `rtk` 2,827,631 B (~706,908 tok) (3.8%)
+**Combined (61 targets):** Raw 2,974,368 B (~743,592 tok) → `tkr` 290,135 B (~72,534 tok) (**90.2%**) | `rtk` 2,862,103 B (~715,526 tok) (3.8%)
 
-**Where both `rtk` and `tkr` succeeded (55 targets):** Raw 2,931,083 B (~732,771 tok) → `tkr` 280,735 B (~70,184 tok) (**90.4%**) | `rtk` 2,827,631 B (~706,908 tok) (3.5%)
+**Where both `rtk` and `tkr` succeeded (59 targets):** Raw 2,965,479 B (~741,370 tok) → `tkr` 283,282 B (~70,821 tok) (**90.4%**) | `rtk` 2,862,103 B (~715,526 tok) (3.5%)
 
 ---
 
@@ -38,3 +39,4 @@
 - [Pytest (`pytest`) Benchmark Report](./reports/pytest.md) — 4 targets, **92.1%** saved
 - [Cargo (`cargo`) Benchmark Report](./reports/cargo.md) — 4 targets, **94.6%** saved
 - [JS/TS Test Runners (`bun test` & `node --test`) Benchmark Report](./reports/jstest.md) — 4 targets, **66.7%** saved
+- [JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`) Benchmark Report](./reports/jsdiag.md) — 4 targets, **92.6%** saved

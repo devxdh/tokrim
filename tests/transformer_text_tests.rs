@@ -776,3 +776,65 @@ test at file:///tmp/fail.test.mjs:5:1\n\
     assert!(node_out.contains("AssertionError [ERR_ASSERTION]: 4 !== 5"));
     assert!(node_out.contains("file:///tmp/fail.test.mjs:7:10"));
 }
+
+#[test]
+fn jsdiag_transformer_compacts_tsc_eslint_biome_and_prettier() {
+    use tokrim::transformer::jsdiag::JsDiagTransformer;
+
+    let tsc_raw = "src/a.ts(10,5): error TS2322: Type 'string' is not assignable to type 'number'.\n  Types of property 'id' are incompatible.\n    Type 'string' is not assignable to type 'number'.\nsrc/a.ts(14,5): error TS2322: Type 'string' is not assignable to type 'number'.\n  Types of property 'id' are incompatible.\n    Type 'string' is not assignable to type 'number'.\nsrc/b.ts(22,3): error TS2345: Argument of type 'null' is not assignable to parameter.\n\nFound 3 errors in 2 files.\n";
+    let tsc_res = JsDiagTransformer.transform(
+        tsc_raw.as_bytes(),
+        &TransformContext {
+            tool: "tsc",
+            args: &s(&["--noEmit"]),
+        },
+    );
+    let tsc_out = String::from_utf8(tsc_res.output).unwrap();
+    assert!(tsc_res.compacted);
+    assert!(tsc_out.contains("src/a.ts error TS2322 (x2, lines 10, 14):"));
+    assert!(tsc_out.contains("Types of property 'id' are incompatible."));
+    assert!(tsc_out.contains("src/b.ts:22 error TS2345"));
+    assert!(tsc_out.contains("tsc: 3 error(s) [TS2322 x2, TS2345]"));
+
+    let prettier_raw = "Checking formatting...\nsrc/a.ts[warn] src/a.ts\nsrc/b.ts[warn] src/b.ts\n[warn] Code style issues found in 2 files. Run Prettier with --write to fix.\n";
+    let pr_res = JsDiagTransformer.transform(
+        prettier_raw.as_bytes(),
+        &TransformContext {
+            tool: "prettier",
+            args: &s(&["--check", "."]),
+        },
+    );
+    let pr_out = String::from_utf8(pr_res.output).unwrap();
+    assert!(pr_res.compacted);
+    assert!(pr_out.contains("prettier --check: 2 file(s) need formatting"));
+    assert!(pr_out.contains("src/a.ts"));
+    assert!(pr_out.contains("src/b.ts"));
+    assert!(!pr_out.contains("Checking formatting..."));
+
+    let eslint_raw = "/repo/src/a.ts\n  10:5  error  'x' is unused  no-unused-vars\n  12:5  error  'y' is unused  no-unused-vars\n\n✖ 2 problems (2 errors, 0 warnings)\n";
+    let es_res = JsDiagTransformer.transform(
+        eslint_raw.as_bytes(),
+        &TransformContext {
+            tool: "eslint",
+            args: &s(&["src/"]),
+        },
+    );
+    let es_out = String::from_utf8(es_res.output).unwrap();
+    assert!(es_res.compacted);
+    assert!(es_out.contains("no-unused-vars (x2, lines 10, 12):"));
+    assert!(es_out.contains("✖ 2 problems"));
+
+    let biome_raw = "src/a.js:1:1 lint/style/useConst  FIXABLE  ━━━\n  ! This let declares a variable that is only assigned once.\n  > 1 │ let a = 1\n  i Safe fix: Use const instead.\nsrc/a.js:3:1 lint/style/useConst  FIXABLE  ━━━\n  ! This let declares a variable that is only assigned once.\nChecked 1 file in 2ms.\n";
+    let bm_res = JsDiagTransformer.transform(
+        biome_raw.as_bytes(),
+        &TransformContext {
+            tool: "biome",
+            args: &s(&["check", "src/"]),
+        },
+    );
+    let bm_out = String::from_utf8(bm_res.output).unwrap();
+    assert!(bm_res.compacted);
+    assert!(bm_out.contains("src/a.js lint/style/useConst (x2, lines 1, 3) [fixable]"));
+    assert!(bm_out.contains("Safe fix: Use const instead."));
+    assert!(!bm_out.contains("│"));
+}

@@ -38,7 +38,7 @@ DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
 
-SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun", "node", "curl", "wget")
+SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "curl", "wget")
 # Realistic agent harness stdout cap (similar to Claude Code / Antigravity):
 # when stdout exceeds this, the harness spills it to a temp file and returns head+tail.
 HARNESS_SPILL_CHARS = 24_000
@@ -231,6 +231,22 @@ TASKS: list[dict[str, Any]] = [
             "3. `bun test /tmp/jstest-sample/bun_pass.test.js`\n"
             "4. `bun test /tmp/jstest-sample/bun_fail.test.js`\n"
             "Return a concise structured summary: pass counts for the passing suites, and for each failing suite list the failing test names, error messages, and any captured stdout line."
+        ),
+    },
+    {
+        "id": "jsdiag_suite_ops",
+        "tool_group": "jsdiag",
+        "title": "JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`, 4 commands)",
+        "cwd": "/tmp/jsdiag-bench",
+        "preflight": ["test", "-d", "/tmp/jsdiag-bench/node_modules/.bin"],
+        "expected_facts": ["TS2345", "no-unused-vars", "useConst"],
+        "prompt": (
+            "Run these 4 JS/TS diagnostic commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `tsc --noEmit`\n"
+            "2. `eslint src/noisy.js`\n"
+            "3. `biome check src/noisy2.js`\n"
+            "4. `prettier --check src/`\n"
+            "Return a concise structured summary: error codes and counts for `tsc`, rule names and counts for `eslint` and `biome`, and which files need formatting in `prettier`."
         ),
     },
     {
@@ -696,7 +712,7 @@ def run_task_in_mode(
     t0 = time.monotonic()
 
     with tempfile.TemporaryDirectory(prefix=f"tkr_eval_{mode}_") as tmp:
-        workdir = Path(tmp)
+        workdir = Path(task["cwd"]) if task.get("cwd") else Path(tmp)
         for _ in range(MAX_TURNS_PER_TASK):
             turns += 1
             turn_res = call_llm_turn(provider, api_key, base_url, model, system_rules, contents)

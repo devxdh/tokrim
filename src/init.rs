@@ -16,7 +16,7 @@ pub mod rtk;
 pub use hooks::{apply_hook, resolve_tkr_hook_command};
 
 const RULE_BLOCK: &str = "\
-- **TKR for GitHub, GitLab, Kubernetes, Docker, Git, Pytest, Cargo, JS/TS Tests & HTTP:** Prefix `gh` (`pr`, `issue`, `run`, `workflow`, `release`, `repo`, `search`, `cache`, `label`, `status`, `gist list`, `api`), `glab` (`mr`, `issue`, `ci`, `release`, `repo`, `label`, `api`), `kubectl` (`get`, `describe`, `logs`, `events`, `top`, `explain`, `rollout`, `api-resources`), `docker` (`ps`, `images`, `logs`, `inspect`, `compose logs/ps`, `info`, `stats --no-stream`), `git` (`diff`, `show`, `log`, `status`, `branch`, `stash list/show`), `pytest`, `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`), `vitest`, `jest`, `bun test`, `node --test`, `curl`, and `wget` with `tkr` instead of `rtk` or bare commands (`tkr gh ...`, `tkr vitest ...`, `tkr jest ...`, `tkr bun test ...`, `tkr node --test ...`, `tkr cargo ...`, `tkr pytest ...`, `tkr curl ...`, `tkr wget ...`). Skip `tkr` when you already filter with `--jq`, `--template`, `-o jsonpath`, or pipes (`| jq`, `| grep`), and never chain `rtk` and `tkr` together.\n\
+- **TKR for GitHub, GitLab, Kubernetes, Docker, Git, Pytest, Cargo, JS/TS Tools & HTTP:** Prefix `gh` (`pr`, `issue`, `run`, `workflow`, `release`, `repo`, `search`, `cache`, `label`, `status`, `gist list`, `api`), `glab` (`mr`, `issue`, `ci`, `release`, `repo`, `label`, `api`), `kubectl` (`get`, `describe`, `logs`, `events`, `top`, `explain`, `rollout`, `api-resources`), `docker` (`ps`, `images`, `logs`, `inspect`, `compose logs/ps`, `info`, `stats --no-stream`), `git` (`diff`, `show`, `log`, `status`, `branch`, `stash list/show`), `pytest`, `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`), `vitest`, `jest`, `bun test`, `node --test`, `tsc`, `eslint`, `biome` (`check`/`lint`/`format`), `prettier --check`, `curl`, and `wget` with `tkr` instead of `rtk` or bare commands (`tkr gh ...`, `tkr tsc ...`, `tkr eslint ...`, `tkr biome check ...`, `tkr prettier --check ...`, `tkr vitest ...`, `tkr jest ...`, `tkr bun test ...`, `tkr node --test ...`, `tkr cargo ...`, `tkr pytest ...`, `tkr curl ...`, `tkr wget ...`). Skip `tkr` when you already filter with `--jq`, `--template`, `-o jsonpath`, or pipes (`| jq`, `| grep`), and never chain `rtk` and `tkr` together.\n\
 - **Read Web & API Output via `stdout`:** When fetching a web page or JSON API to read it, run `tkr curl -sL <url>` or `tkr wget -qO- <url>` directly to `stdout` — do **not** redirect `> file.html` (which bypasses `tkr` compaction and forces extra `grep` turns).\n\
 - **TKR Pipe for Scripts:** When a Python/Node script or command prints large raw JSON, HTML, diffs, or logs, pipe it through `| tkr pipe`.\n\
 - **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, **always `grep` or read that `.raw` file first**. Only run a new or follow-up command if the information is confirmed absent from the `.raw` file.\n";
@@ -884,7 +884,7 @@ pub fn run_doctor() -> i32 {
     println!("Upstream binaries in PATH:");
     for tool in [
         "gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun",
-        "node", "curl", "wget",
+        "node", "tsc", "eslint", "biome", "prettier", "curl", "wget",
     ] {
         match runner::find_upstream_binary(tool) {
             Some(p) => println!("  [ok]    {:<7} -> {}", tool, p.display()),

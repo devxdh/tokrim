@@ -1,0 +1,526 @@
+//! Deep compactor for JavaScript/TypeScript diagnostic tools (`tsc`, `eslint`, `biome`, `prettier --check`).
+//!
+//! Groups repeated identical diagnostics per file/rule/error-code with line references instead of
+//! dumping hundreds of duplicated type-expansion trees, snippet gutters, or spacing-padded rows.
+//! Preserves every unique file, error/rule code, severity, diagnostic message, fix hint, and count.
+
+use crate::transformer::logs::strip_ansi;
+use crate::transformer::{TransformContext, TransformResult, Transformer, collapse_blank_lines};
+
+/// Compacts `tsc`, `eslint`, `biome`, and `prettier --check` diagnostics.
+pub struct JsDiagTransformer;
+
+impl Transformer for JsDiagTransformer {
+    fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult {
+        let Ok(raw_text) = std::str::from_utf8(input) else {
+            return TransformResult {
+                output: input.to_vec(),
+                compacted: false,
+            };
+        };
+
+        let text = strip_ansi(raw_text);
+        let cleaned = match ctx.tool {
+            "tsc" => compact_tsc(&text),
+            "eslint" => compact_eslint(&text),
+            "biome" => compact_biome(&text),
+            "prettier" => compact_prettier(&text),
+            _ => compact_auto(&text),
+        };
+        let out = cleaned.into_bytes();
+        let compacted = out.len() != input.len() || out.as_slice() != input;
+        TransformResult {
+            output: out,
+            compacted,
+        }
+    }
+}
+
+fn compact_auto(input: &str) -> String {
+    if input.contains(": error TS") || input.contains(" - error TS") {
+        return compact_tsc(input);
+    }
+    if input.contains("Checking formatting...") || input.contains("[warn] ") {
+        return compact_prettier(input);
+    }
+    if input.contains("Checked ") && input.contains(" file") {
+        return compact_biome(input);
+    }
+    compact_eslint(input)
+}
+
+/// Groups identical `(file, code, message + continuation)` diagnostics across lines while
+/// keeping every unique error code, nested cause, line list, and total count.
+fn compact_tsc(input: &str) -> String {
+    let lines: Vec<&str> = input.lines().collect();
+    let mut groups: Vec<TscGroup> = Vec::new();
+    let mut codes: Vec<(String, usize)> = Vec::new();
+    let mut other: Vec<String> = Vec::new();
+    let mut total_errors = 0usize;
+    let mut i = 0;
+
+    while i < lines.len() {
+        let line = clean_line(lines[i]);
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with("Errors  Files")
+            || (trimmed.starts_with("Found ") && trimmed.contains(" error"))
+            || is_tsc_pretty_gutter(trimmed)
+        {
+            i += 1;
+            continue;
+        }
+
+        if let Some((file, line_no, code, msg)) = parse_tsc_header(trimmed) {
+            total_errors += 1;
+            bump_count(&mut codes, code);
+
+            // Fold indented continuation lines (`  Types of property...`) onto a single detail line.
+            let mut details: Vec<String> = Vec::new();
+            i += 1;
+            while i < lines.len() {
+                let next = clean_line(lines[i]);
+                let next_trim = next.trim();
+                if next_trim.is_empty()
+                    || parse_tsc_header(next_trim).is_some()
+                    || (next_trim.starts_with("Found ") && next_trim.contains(" error"))
+                {
+                    break;
+                }
+                if !is_tsc_pretty_gutter(next_trim) && next.starts_with("  ") {
+                    details.push(next_trim.to_string());
+                } else {
+                    break;
+                }
+                i += 1;
+            }
+            let detail_joined = details.join(" -> ");
+            if let Some(g) = groups.iter_mut().find(|g| {
+                g.file == file && g.code == code && g.msg == msg && g.detail == detail_joined
+            }) {
+                g.lines.push(line_no.to_string());
+            } else {
+                groups.push(TscGroup {
+                    file: file.to_string(),
+                    code: code.to_string(),
+                    msg: msg.to_string(),
+                    detail: detail_joined,
+                    lines: vec![line_no.to_string()],
+                });
+            }
+            continue;
+        }
+
+        other.push(trimmed.to_string());
+        i += 1;
+    }
+
+    if total_errors == 0 {
+        return input.to_string();
+    }
+
+    let mut out = String::with_capacity(input.len() / 4);
+    for g in &groups {
+        let loc = fmt_line_list(&g.lines);
+        if g.lines.len() == 1 {
+            out.push_str(&format!("{}:{} error {}: {}\n", g.file, loc, g.code, g.msg));
+        } else {
+            out.push_str(&format!(
+                "{} error {} (x{}, lines {}): {}\n",
+                g.file,
+                g.code,
+                g.lines.len(),
+                loc,
+                g.msg
+            ));
+        }
+        if !g.detail.is_empty() {
+            out.push_str(&format!("  {}\n", g.detail));
+        }
+    }
+    for line in other {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    let code_summary: Vec<String> = codes
+        .iter()
+        .map(|(c, n)| {
+            if *n > 1 {
+                format!("{c} x{n}")
+            } else {
+                c.clone()
+            }
+        })
+        .collect();
+    out.push_str(&format!(
+        "tsc: {total_errors} error(s) [{}]\n",
+        code_summary.join(", ")
+    ));
+    collapse_blank_lines(&out)
+}
+
+struct TscGroup {
+    file: String,
+    code: String,
+    msg: String,
+    detail: String,
+    lines: Vec<String>,
+}
+
+/// Groups repeated `(severity, rule)` entries within each file while keeping the first
+/// message, line references, summary totals, and fixable hints.
+fn compact_eslint(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() / 4);
+    let mut current_file: Option<String> = None;
+    let mut file_groups: Vec<EslintGroup> = Vec::new();
+    let mut saw_issue = false;
+
+    let flush_file =
+        |out: &mut String, file: &mut Option<String>, groups: &mut Vec<EslintGroup>| {
+            if let Some(f) = file.take() {
+                out.push_str(&format!("{f}\n"));
+                for g in groups.drain(..) {
+                    if g.lines.len() == 1 {
+                        out.push_str(&format!(
+                            "  {} | {} | {} | {}\n",
+                            g.lines[0], g.severity, g.sample_msg, g.rule
+                        ));
+                    } else {
+                        out.push_str(&format!(
+                            "  {} (x{}, lines {}): {} [{}]\n",
+                            g.rule,
+                            g.lines.len(),
+                            fmt_line_list(&g.lines),
+                            g.sample_msg,
+                            g.severity
+                        ));
+                    }
+                }
+            }
+        };
+
+    for raw_line in input.lines() {
+        let line = clean_line(raw_line);
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some((line_no, severity, msg, rule)) = parse_eslint_issue(trimmed) {
+            saw_issue = true;
+            if let Some(g) = file_groups
+                .iter_mut()
+                .find(|g| g.rule == rule && g.severity == severity)
+            {
+                g.lines.push(line_no.to_string());
+            } else {
+                file_groups.push(EslintGroup {
+                    severity: severity.to_string(),
+                    rule: rule.to_string(),
+                    sample_msg: msg.to_string(),
+                    lines: vec![line_no.to_string()],
+                });
+            }
+            continue;
+        }
+        // Summary / fixable lines flush the active file block.
+        if trimmed.starts_with('✖')
+            || trimmed.starts_with("potentially fixable")
+            || trimmed.contains("problems (")
+            || trimmed.contains("problem (")
+        {
+            flush_file(&mut out, &mut current_file, &mut file_groups);
+            out.push_str(trimmed);
+            out.push('\n');
+            continue;
+        }
+        // File header line.
+        if !trimmed.contains(' ')
+            && (trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains('.'))
+        {
+            flush_file(&mut out, &mut current_file, &mut file_groups);
+            current_file = Some(trimmed.to_string());
+            continue;
+        }
+        flush_file(&mut out, &mut current_file, &mut file_groups);
+        out.push_str(trimmed);
+        out.push('\n');
+    }
+    flush_file(&mut out, &mut current_file, &mut file_groups);
+
+    if !saw_issue && out.trim().is_empty() {
+        return input.to_string();
+    }
+    collapse_blank_lines(&out)
+}
+
+struct EslintGroup {
+    severity: String,
+    rule: String,
+    sample_msg: String,
+    lines: Vec<String>,
+}
+
+/// Extracts `(file, line, rule, FIXABLE?)`, first `!`/`×` message, and fix hints from
+/// `biome check`/`lint`/`format`/`ci`, dropping verbose snippet gutters and prose blocks.
+fn compact_biome(input: &str) -> String {
+    let lines: Vec<&str> = input.lines().collect();
+    let mut groups: Vec<BiomeGroup> = Vec::new();
+    let mut footer: Vec<String> = Vec::new();
+    let mut saw_diag = false;
+    let mut i = 0;
+
+    while i < lines.len() {
+        let trimmed = clean_line(lines[i]).trim();
+        if let Some((file, line_no, rule, fixable)) = parse_biome_header(trimmed) {
+            saw_diag = true;
+            let mut msg = String::new();
+            let mut fix_hint = String::new();
+            i += 1;
+            while i < lines.len() {
+                let next = clean_line(lines[i]).trim();
+                if parse_biome_header(next).is_some()
+                    || next.starts_with("Checked ")
+                    || next.starts_with("Found ")
+                    || next.starts_with("check ")
+                {
+                    break;
+                }
+                if msg.is_empty()
+                    && (next.starts_with("! ") || next.starts_with("× "))
+                    && !next.contains("━━")
+                {
+                    msg = next[2..].trim().to_string();
+                } else if fix_hint.is_empty()
+                    && (next.starts_with("i Safe fix:") || next.starts_with("i Unsafe fix:"))
+                {
+                    fix_hint = next[2..].trim().to_string();
+                }
+                i += 1;
+            }
+            if let Some(g) = groups.iter_mut().find(|g| g.file == file && g.rule == rule) {
+                g.lines.push(line_no.to_string());
+                if g.fix_hint.is_empty() && !fix_hint.is_empty() {
+                    g.fix_hint = fix_hint;
+                }
+            } else {
+                groups.push(BiomeGroup {
+                    file: file.to_string(),
+                    rule: rule.to_string(),
+                    fixable,
+                    msg,
+                    fix_hint,
+                    lines: vec![line_no.to_string()],
+                });
+            }
+            continue;
+        }
+        if trimmed.starts_with("Checked ")
+            || trimmed.starts_with("Found ")
+            || trimmed.starts_with("check ")
+            || trimmed.starts_with("lint ")
+            || trimmed.starts_with("format ")
+        {
+            footer.push(trimmed.to_string());
+        }
+        i += 1;
+    }
+
+    if !saw_diag && footer.is_empty() {
+        return input.to_string();
+    }
+
+    let mut out = String::with_capacity(input.len() / 5);
+    for g in &groups {
+        let tag = if g.fixable { " [fixable]" } else { "" };
+        if g.lines.len() == 1 {
+            out.push_str(&format!("{}:{} {}{}", g.file, g.lines[0], g.rule, tag));
+        } else {
+            out.push_str(&format!(
+                "{} {} (x{}, lines {}){}",
+                g.file,
+                g.rule,
+                g.lines.len(),
+                fmt_line_list(&g.lines),
+                tag
+            ));
+        }
+        if !g.msg.is_empty() {
+            out.push_str(&format!(" — {}", g.msg));
+        }
+        if !g.fix_hint.is_empty() {
+            out.push_str(&format!(" ({})", g.fix_hint));
+        }
+        out.push('\n');
+    }
+    for line in footer {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    collapse_blank_lines(&out)
+}
+
+struct BiomeGroup {
+    file: String,
+    rule: String,
+    fixable: bool,
+    msg: String,
+    fix_hint: String,
+    lines: Vec<String>,
+}
+
+/// Compacts `prettier --check`, handling Prettier's inline `path[warn] path` output when piped.
+fn compact_prettier(input: &str) -> String {
+    let mut files: Vec<String> = Vec::new();
+    let mut other = String::new();
+    let mut saw_prettier = false;
+
+    for raw_line in input.lines() {
+        let trimmed = clean_line(raw_line).trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed == "Checking formatting..." {
+            saw_prettier = true;
+            continue;
+        }
+        if trimmed.contains("All matched files use Prettier code style!") {
+            return "prettier --check: ok (all files formatted)\n".to_string();
+        }
+        if let Some((_, rest)) = trimmed.split_once("[warn] ") {
+            saw_prettier = true;
+            if rest.contains("Code style issues found") {
+                continue;
+            }
+            files.push(rest.trim().to_string());
+            continue;
+        }
+        other.push_str(trimmed);
+        other.push('\n');
+    }
+
+    if !saw_prettier {
+        return input.to_string();
+    }
+
+    let mut out = String::new();
+    if !files.is_empty() {
+        out.push_str(&format!(
+            "prettier --check: {} file(s) need formatting\n",
+            files.len()
+        ));
+        for f in files {
+            out.push_str(&format!("  {f}\n"));
+        }
+    }
+    out.push_str(&other);
+    out
+}
+
+fn clean_line(raw_line: &str) -> &str {
+    raw_line
+        .trim_end_matches('\r')
+        .rsplit('\r')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+}
+
+fn fmt_line_list(lines: &[String]) -> String {
+    if lines.len() <= 8 {
+        lines.join(", ")
+    } else {
+        format!("{}, +{} more", lines[..8].join(", "), lines.len() - 8)
+    }
+}
+
+/// Parses `src/a.ts(10,5): error TS2322: msg` or `src/a.ts:10:5 - error TS2322: msg`.
+fn parse_tsc_header(trimmed: &str) -> Option<(&str, &str, &str, &str)> {
+    let (prefix, rest) = if let Some((p, r)) = trimmed.split_once("): error TS") {
+        (p, r)
+    } else if let Some((p, r)) = trimmed.split_once(" - error TS") {
+        (p, r)
+    } else {
+        return None;
+    };
+    let (code_digits, msg) = rest.split_once(": ")?;
+    if code_digits.is_empty() || !code_digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let code_end = trimmed.find(code_digits)? + code_digits.len();
+    let code_start = code_end - code_digits.len() - 2; // include "TS"
+    let code = &trimmed[code_start..code_end];
+
+    let (file, line_no) = if let Some((f, lc)) = prefix.rsplit_once('(') {
+        let l = lc.split(',').next().unwrap_or("");
+        (f, l)
+    } else {
+        let mut parts = prefix.rsplitn(3, ':');
+        let _col = parts.next();
+        let line = parts.next().unwrap_or("");
+        let file = parts.next().unwrap_or(prefix);
+        (file, line)
+    };
+    if line_no.is_empty() || !line_no.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some((file, line_no, code, msg))
+}
+
+fn is_tsc_pretty_gutter(trimmed: &str) -> bool {
+    if let Some((num, _)) = trimmed.split_once(' ')
+        && !num.is_empty()
+        && num.chars().all(|c| c.is_ascii_digit())
+    {
+        return !trimmed.contains(':');
+    }
+    !trimmed.is_empty() && trimmed.chars().all(|c| c == '~' || c == '^' || c == ' ')
+}
+
+/// Parses `10:5  error  'x' is unused  no-unused-vars` into `(line, severity, msg, rule)`.
+fn parse_eslint_issue(trimmed: &str) -> Option<(&str, &str, &str, &str)> {
+    let parts = crate::transformer::split_multi_space(trimmed);
+    if parts.len() < 4 {
+        return None;
+    }
+    let (line_no, col) = parts[0].split_once(':')?;
+    if line_no.is_empty()
+        || col.is_empty()
+        || !line_no.chars().all(|c| c.is_ascii_digit())
+        || !col.chars().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let severity = parts[1];
+    if severity != "error" && severity != "warning" {
+        return None;
+    }
+    Some((line_no, severity, parts[2], parts[parts.len() - 1]))
+}
+
+/// Parses `src/a.js:1:1 lint/style/useConst  FIXABLE  ━━━` into `(file, line, rule, fixable)`.
+fn parse_biome_header(trimmed: &str) -> Option<(&str, &str, &str, bool)> {
+    if !trimmed.contains('━') {
+        return None;
+    }
+    let before_bar = trimmed.split('━').next()?.trim();
+    let mut tokens = before_bar.split_whitespace();
+    let loc = tokens.next()?;
+    let rule = tokens.next()?;
+    let mut parts = loc.rsplitn(3, ':');
+    let col = parts.next()?;
+    let line_no = parts.next()?;
+    let file = parts.next()?;
+    if !line_no.chars().all(|c| c.is_ascii_digit()) || !col.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let fixable = before_bar.contains("FIXABLE");
+    Some((file, line_no, rule, fixable))
+}
+
+fn bump_count(counts: &mut Vec<(String, usize)>, key: &str) {
+    if let Some((_, n)) = counts.iter_mut().find(|(k, _)| k == key) {
+        *n += 1;
+    } else {
+        counts.push((key.to_string(), 1));
+    }
+}

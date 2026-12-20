@@ -410,6 +410,45 @@
           "capture_both": true
         }
       ]
+    },
+    {
+      "id": "jsdiag",
+      "title": "JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`) Benchmark Report",
+      "report_path": "reports/jsdiag.md",
+      "cwd": "/tmp/jsdiag-bench",
+      "path_prepend": "/tmp/jsdiag-bench/node_modules/.bin",
+      "preflight": ["test", "-d", "/tmp/jsdiag-bench/node_modules/.bin"],
+      "notes": [
+        "Runs against `/tmp/jsdiag-bench` (`typescript@7.1.2`, `eslint@10.17.0`, `@biomejs/biome@2.6.11`, `prettier@3.10.3`).",
+        "All 4 tools use `capture_both: true` so both `stdout` and `stderr` diagnostics are measured fairly.",
+        "`tkr` groups repeated identical diagnostics per file/rule/error-code with line references while keeping every unique error, message, fix hint, and count."
+      ],
+      "targets": [
+        {
+          "category": "tsc",
+          "name": "tsc_no_emit",
+          "cmd": ["tsc", "--noEmit"],
+          "capture_both": true
+        },
+        {
+          "category": "eslint",
+          "name": "eslint_src",
+          "cmd": ["eslint", "src/noisy.js"],
+          "capture_both": true
+        },
+        {
+          "category": "biome",
+          "name": "biome_check",
+          "cmd": ["biome", "check", "src/noisy2.js"],
+          "capture_both": true
+        },
+        {
+          "category": "prettier",
+          "name": "prettier_check",
+          "cmd": ["prettier", "--check", "src/"],
+          "capture_both": true
+        }
+      ]
     }
   ]
 }

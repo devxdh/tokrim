@@ -23,6 +23,7 @@ use tokrim::transformer::describe::DescribeTransformer;
 use tokrim::transformer::diff::DiffTransformer;
 use tokrim::transformer::git::GitTransformer;
 use tokrim::transformer::html::HtmlTransformer;
+use tokrim::transformer::jsdiag::JsDiagTransformer;
 use tokrim::transformer::json::JsonTransformer;
 use tokrim::transformer::jstest::JsTestTransformer;
 use tokrim::transformer::list::ListTransformer;
@@ -165,6 +166,9 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         TargetTool::Vitest | TargetTool::Jest | TargetTool::Bun | TargetTool::Node => {
             Some(Pipeline::JsTest)
         }
+        TargetTool::Tsc | TargetTool::Eslint | TargetTool::Biome | TargetTool::Prettier => {
+            Some(Pipeline::JsDiag)
+        }
         _ => None,
     };
     if let Some(pipeline) = dual_pipeline {
@@ -245,6 +249,7 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
         Pipeline::Pytest => PytestTransformer.transform(&raw, &ctx),
         Pipeline::Cargo => CargoTransformer.transform(&raw, &ctx),
         Pipeline::JsTest => JsTestTransformer.transform(&raw, &ctx),
+        Pipeline::JsDiag => JsDiagTransformer.transform(&raw, &ctx),
         Pipeline::List => ListTransformer.transform(&raw, &ctx),
         Pipeline::Json(profile) => JsonTransformer { profile }.transform(&raw, &ctx),
         Pipeline::Html => HtmlTransformer.transform(&raw, &ctx),
@@ -414,6 +419,7 @@ fn print_help() {
            cargo        Wrap cargo (test/build/check/clippy/doc/bench/fmt --check)\n  \
            vitest/jest  Wrap JS/TS test runners (keep all failures & stdout)\n  \
            bun/node     Wrap `bun test` and `node --test` (dual-stream)\n  \
+           tsc/eslint   Wrap `tsc`, `eslint`, `biome`, and `prettier --check`\n  \
            curl         Wrap curl HTTP requests (HTML/JSON)\n  \
            wget         Wrap wget stdout requests (-O- / -qO-)\n  \
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \

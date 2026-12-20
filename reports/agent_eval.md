@@ -2,15 +2,15 @@
 
 **Generated:** 2026-12-20  
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
-**Versions:** `tkr 1.1.4`, `rtk 1.3.0`  
+**Versions:** `tkr 1.2.0`, `rtk 1.3.0`  
 **Harness Simulation:** `HARNESS_SPILL_CHARS=24,000` (mirrors Claude Code / Antigravity `stdout` truncation + temp spill file in all 3 modes)  
-**Tasks Executed:** 11 (0 skipped)  
+**Tasks Executed:** 12 (0 skipped)  
 
 ### Executive Summary
 
-- **Overall API Tokens:** `tkr` used **118,713** tokens vs `raw` **161,101** (**26.3%** saved) and `rtk` **351,894** (**66.3%** fewer than `rtk`).
-- **Reliability:** `tkr` had **4 failed** and **0 repeated** shell calls, compared to `rtk`'s **20 failed** and **9 repeated** calls.
-- **Accuracy:** Ground-truth fact checks passed — `raw` 23/27, `rtk` 17/27, `tkr` 20/27.
+- **Overall API Tokens:** `tkr` used **121,499** tokens vs `raw` **169,727** (**28.4%** saved) and `rtk` **360,647** (**66.3%** fewer than `rtk`).
+- **Reliability:** `tkr` had **8 failed** and **0 repeated** shell calls, compared to `rtk`'s **24 failed** and **9 repeated** calls.
+- **Accuracy:** Ground-truth fact checks passed — `raw` 26/30, `rtk` 20/30, `tkr` 23/30.
 
 ---
 
@@ -18,17 +18,17 @@
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Shell Calls | Repeated | Failed | Harness Spills | Grep / Read / Recall | Isolated `stdout` Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 161,101 (baseline) | 24 | 51 | 0 | 4 | 13 | 1 / 1 / 0 | 1,729,518 B (0.0%) | 23/27 |
-| `rtk` | 351,894 (**-118.4%**) | 49 | 67 | 9 | 20 | 12 | 1 / 1 / 1 | 1,546,776 B (10.6%) | 17/27 |
-| `tkr` | 118,713 (**26.3%**) | 24 | 51 | 0 | 4 | 0 | 1 / 1 / 0 | 252,684 B (85.4%) | 20/27 |
+| `raw` | 169,727 (baseline) | 26 | 55 | 0 | 8 | 13 | 1 / 1 / 0 | 1,748,105 B (0.0%) | 26/30 |
+| `rtk` | 360,647 (**-112.5%**) | 51 | 71 | 9 | 24 | 12 | 1 / 1 / 1 | 1,565,439 B (10.4%) | 20/30 |
+| `tkr` | 121,499 (**28.4%**) | 26 | 55 | 0 | 8 | 0 | 1 / 1 / 0 | 254,043 B (85.5%) | 23/30 |
 
 ---
 
 ## 2. Bottleneck & Behavior Diagnostics
 
-- **`raw`:** 4 failed CLI calls forced extra recovery turns; 13 outputs exceeded the 24,000-char harness cap and spilled to disk; model performed 1 `grep_file` and 1 `read_file` recovery calls.
-- **`rtk`:** 20 failed CLI calls forced extra recovery turns; 12 outputs exceeded the 24,000-char harness cap and spilled to disk; model performed 1 `grep_file` and 1 `read_file` recovery calls.
-- **`tkr`:** 4 failed CLI calls forced extra recovery turns; model performed 1 `grep_file` and 1 `read_file` recovery calls.
+- **`raw`:** 8 failed CLI calls forced extra recovery turns; 13 outputs exceeded the 24,000-char harness cap and spilled to disk; model performed 1 `grep_file` and 1 `read_file` recovery calls.
+- **`rtk`:** 24 failed CLI calls forced extra recovery turns; 12 outputs exceeded the 24,000-char harness cap and spilled to disk; model performed 1 `grep_file` and 1 `read_file` recovery calls.
+- **`tkr`:** 8 failed CLI calls forced extra recovery turns; model performed 1 `grep_file` and 1 `read_file` recovery calls.
 
 ---
 
@@ -392,6 +392,36 @@
 - `node --test /tmp/jstest-sample/fail.test.mjs`: 1,611 B -> 696 B _(exit 1)_
 - `bun test /tmp/jstest-sample/bun_pass.test.js`: 28 B -> 28 B
 - `bun test /tmp/jstest-sample/bun_fail.test.js`: 48 B -> 20 B _(exit 1)_
+
+</details>
+
+### JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`, 4 commands) (`jsdiag_suite_ops`)
+
+| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 8,626 (baseline) | 2 | 4 (0 / 4) | 0 | 0 / 0 / 0 | 18,587 B / 18,587 B (**0.0%**) | 3/3 |
+| `rtk` | 8,753 (-1.5%) | 2 | 4 (0 / 4) | 0 | 0 / 0 / 0 | 18,663 B / 18,587 B (**-0.4%**) | 3/3 |
+| `tkr` | 2,786 (67.7%) | 2 | 4 (0 / 4) | 0 | 0 / 0 / 0 | 1,359 B / 18,587 B (**92.7%**) | 3/3 |
+
+<details><summary>Command-by-command trace</summary>
+
+**`raw` shell calls:**
+- `tsc --noEmit`: 8,396 B -> 8,396 B _(exit 2)_
+- `eslint src/noisy.js`: 10,168 B -> 10,168 B _(exit 1)_
+- `biome check src/noisy2.js`: 0 B -> 0 B _(exit 1)_
+- `prettier --check src/`: 23 B -> 23 B _(exit 1)_
+
+**`rtk` shell calls:**
+- `tsc --noEmit`: 8,396 B -> 8,472 B _(exit 2)_
+- `eslint src/noisy.js`: 10,168 B -> 10,168 B _(exit 1)_
+- `biome check src/noisy2.js`: 0 B -> 0 B _(exit 1)_
+- `prettier --check src/`: 23 B -> 23 B _(exit 1)_
+
+**`tkr` shell calls:**
+- `tsc --noEmit`: 8,396 B -> 648 B _(exit 2)_
+- `eslint src/noisy.js`: 10,168 B -> 711 B _(exit 1)_
+- `biome check src/noisy2.js`: 0 B -> 0 B _(exit 1)_
+- `prettier --check src/`: 23 B -> 0 B _(exit 1)_
 
 </details>
 

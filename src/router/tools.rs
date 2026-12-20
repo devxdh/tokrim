@@ -430,6 +430,100 @@ pub(super) fn pytest_should_bypass(args: &[String]) -> bool {
     })
 }
 
+/// Returns true when `tsc` should bypass compaction (watch, showConfig, listFiles, init, help, version).
+pub(super) fn tsc_should_bypass(args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--help"
+                | "-h"
+                | "--version"
+                | "-v"
+                | "--watch"
+                | "-w"
+                | "--showConfig"
+                | "--listFiles"
+                | "--listFilesOnly"
+                | "--init"
+                | "--all"
+        )
+    })
+}
+
+/// Returns true when `eslint` should bypass compaction (fix, json/machine format, print-config, debug, help, version).
+pub(super) fn eslint_should_bypass(args: &[String]) -> bool {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if matches!(
+            arg.as_str(),
+            "--help"
+                | "-h"
+                | "--version"
+                | "-v"
+                | "--fix"
+                | "--fix-dry-run"
+                | "--print-config"
+                | "--debug"
+                | "--stdin"
+        ) || arg.starts_with("--format=json")
+            || arg.starts_with("-f=json")
+        {
+            return true;
+        }
+        if matches!(arg.as_str(), "--format" | "-f")
+            && iter.next().is_some_and(|v| v.contains("json"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns true when `biome` should bypass compaction — only read-only `check`/`lint`/`format`
+/// without `--write`/`--apply`/`--fix`/`--json`/`--reporter=json` are allowlisted.
+pub(super) fn biome_should_bypass(args: &[String]) -> bool {
+    let mut subcommand: Option<&str> = None;
+    for arg in args {
+        if matches!(
+            arg.as_str(),
+            "--help"
+                | "-h"
+                | "--version"
+                | "-V"
+                | "--write"
+                | "--apply"
+                | "--apply-unsafe"
+                | "--fix"
+                | "--json"
+        ) || arg.starts_with("--reporter=json")
+        {
+            return true;
+        }
+        if subcommand.is_none() && !arg.starts_with('-') {
+            subcommand = Some(arg.as_str());
+        }
+    }
+    !matches!(subcommand, Some("check" | "lint" | "format" | "ci"))
+}
+
+/// Returns true when `prettier` should bypass compaction — only `--check`/`-c`/`--list-different`/`-l`
+/// without `--write`/`-w` are allowlisted.
+pub(super) fn prettier_should_bypass(args: &[String]) -> bool {
+    let mut is_check = false;
+    for arg in args {
+        if matches!(
+            arg.as_str(),
+            "--help" | "-h" | "--version" | "-v" | "--write" | "-w"
+        ) {
+            return true;
+        }
+        if matches!(arg.as_str(), "--check" | "-c" | "--list-different" | "-l") {
+            is_check = true;
+        }
+    }
+    !is_check
+}
+
 /// Returns true when `vitest` should bypass compaction (help, version, watch/ui, json output).
 pub(super) fn vitest_should_bypass(args: &[String]) -> bool {
     args.iter().any(|arg| {
