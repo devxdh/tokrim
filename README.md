@@ -17,9 +17,9 @@
 <p align="center">
   <a href="#install">Install</a> &bull;
   <a href="#quick-start">Quick Start</a> &bull;
-  <a href="#benchmarks">Benchmarks</a> &bull;
-  <a href="#supported-tools">Supported Tools</a> &bull;
-  <a href="#configuration">Configuration</a> &bull;
+  <a href="#real-results">Real Results</a> &bull;
+  <a href="#what-it-supports">Supported Tools</a> &bull;
+  <a href="#settings">Settings</a> &bull;
   <a href="./REPORT.md">Full Report</a>
 </p>
 
@@ -27,84 +27,97 @@
 
 AI coding agents burn through your token limit quickly when commands print long logs, passing test lists, repeated errors, or huge web pages.
 
-**Tokrim** (`tkr`) runs on your computer before your agent reads that output. It removes the repetitive parts and keeps what matters — real errors, file paths, line numbers, code, and exit codes — so your sessions last longer and cost less. Works with **17 common tools** (`gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `vitest`, `jest`, `bun test`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `curl`, `wget`) plus any piped script output (`| tkr pipe`).
+**Tokrim** (`tkr`) runs on your computer before your agent reads that output. It removes the repetitive parts and keeps what matters — real errors, file paths, line numbers, code, and exit codes — so your sessions last longer and cost less. It works with **17 common tools** (`gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `vitest`, `jest`, `bun test`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `curl`, `wget`) plus any piped script output (`| tkr pipe`).
 
-Nothing is ever deleted for good: whenever output is shortened, the full original text is saved in a local file so your agent can look up any missing line if it needs to.
+Nothing is ever lost for good. Whenever `tkr` shortens a result, it saves the full original text to a local file on your computer and prints the path. If your agent ever needs a missing line, it reads that file instead of running the command again.
 
 ## What You Get
 
-- **Longer sessions on the same limit:** cuts repetitive output across builds, tests, git history, GitHub/GitLab, Docker, Kubernetes, and web fetches.
-- **Easy one-command setup:** works with Antigravity, Claude Code, Codex, OpenCode, Cursor, Windsurf, and project `AGENTS.md` files.
-- **Nothing important gets lost:** errors, failing tests, code blocks, and valid JSON stay intact, with the full output backed up locally.
-- **Safe and private:** runs 100% locally with fixed rules — no extra AI calls, no accounts, no tracking, no background server.
-- **Works alongside `rtk`:** run `tkr init --exclude-rtk` if you already have `rtk` installed so the two do not overlap.
+- **Longer sessions on the same limit:** trims repetitive output from builds, tests, git history, GitHub/GitLab, Docker, Kubernetes, and web fetches.
+- **One-command setup:** works with Antigravity, Claude Code, Codex, OpenCode, Cursor, Windsurf, and project `AGENTS.md` files.
+- **Errors and code stay intact:** failing tests, error messages, file locations, code blocks, and valid JSON are preserved.
+- **Safe and private:** runs 100% locally with simple fixed rules — no extra AI calls, no accounts, no tracking, no background server.
+- **Works alongside `rtk`:** run `tkr init --exclude-rtk` if you already use `rtk` so the two tools do not overlap.
 - **Free and cross-platform:** single MIT-licensed binary for Linux, macOS, and Windows.
 
 ---
 
-## Benchmarks
+## Real Results
 
-Both real end-to-end API tokens and isolated CLI byte cuts are published in [REPORT.md](./REPORT.md). Isolated byte cuts are larger than total session savings because system prompts, tool schemas, and assistant responses stay constant.
+We publish **two** sets of numbers in [REPORT.md](./REPORT.md) so you can see both what gets trimmed from command output and what that saves on a real AI bill:
 
-### End-to-End Agentic API Tokens (12 tasks, Gemini API)
+- **Command output cut (90.2%)** measures how much text `tkr` removes before your agent reads it.
+- **Total API tokens saved (28.4%)** measures the real end-to-end bill across a full chat — including your prompts, the agent's replies, and tool definitions, which `tkr` does not control.
 
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Accuracy |
+### Full AI Agent Run (12 real tasks, Gemini API)
+
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated Calls | Failed Calls | Cut-off Outputs | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 169,727 (baseline) | 26 | 0 | 8 | 13 | 26/30 |
+| `raw` (no tool) | 169,727 (baseline) | 26 | 0 | 8 | 13 | 26/30 |
 | `rtk 1.3.0` | 360,647 (-112.5%) | 51 | 9 | 24 | 12 | 20/30 |
 | **`tkr`** | **121,499 (28.4% saved)** | **26** | **0** | **8** | **0** | **23/30** |
 
-`tkr` used **66.3% fewer total API tokens than `rtk`** across the same 12 tasks, with 0 repeated calls and 0 harness spills. Full command-by-command trace: [`reports/agent_eval.md`](./reports/agent_eval.md).
+In the same 12 tasks, `tkr` used **66.3% fewer total API tokens than `rtk`**, never caused a repeated command, and prevented every output from hitting the agent's size limit. You can inspect every single command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
 
-### Deterministic Isolated Output Cuts (61 targets, 10 suites)
+### Savings by Tool (61 real commands)
 
-| Tool | Targets | Raw | `rtk 1.3.0` | **`tkr`** | Report |
+Every link below opens a short report with exact command-by-command numbers and that tool's Gemini API summary:
+
+| Tool | Commands Tested | Raw Size | `rtk 1.3.0` Cut | **`tkr` Cut** | Report |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| `gh` | 10 | 292 KB | 3.3% | **83.1%** | [gh.md](./reports/gh.md) |
-| `curl` & `wget` | 7 | 2,159 KB | 0.0% | **94.9%** | [curl_wget.md](./reports/curl_wget.md) |
-| `kubectl` | 8 | 162 KB | 0.6% | **73.7%** | [kubectl.md](./reports/kubectl.md) |
-| `glab` | 7 | 67 KB | 5.1% | **43.3%** | [glab.md](./reports/glab.md) |
-| `docker` | 7 | 15 KB | 3.3% | **53.4%** | [docker.md](./reports/docker.md) |
-| `git` | 6 | 183 KB | 38.0% | **81.0%** | [git.md](./reports/git.md) |
-| `pytest` | 4 | 18 KB | 95.2% | **92.1%** | [pytest.md](./reports/pytest.md) |
-| `cargo` | 4 | 38 KB | 24.5% | **94.6%** | [cargo.md](./reports/cargo.md) |
-| `jstest` | 4 | 5 KB | 35.5% | **66.7%** | [jstest.md](./reports/jstest.md) |
-| `jsdiag` | 4 | 34 KB | -0.2% | **92.6%** | [jsdiag.md](./reports/jsdiag.md) |
+| **GitHub (`gh`)** | 10 | 292 KB | 3.3% | **83.1%** | [reports/gh.md](./reports/gh.md) |
+| **Web (`curl` & `wget`)** | 7 | 2,159 KB | 0.0% | **94.9%** | [reports/curl_wget.md](./reports/curl_wget.md) |
+| **Kubernetes (`kubectl`)** | 8 | 162 KB | 0.6% | **73.7%** | [reports/kubectl.md](./reports/kubectl.md) |
+| **GitLab (`glab`)** | 7 | 67 KB | 5.1% | **43.3%** | [reports/glab.md](./reports/glab.md) |
+| **Docker (`docker`)** | 7 | 15 KB | 3.3% | **53.4%** | [reports/docker.md](./reports/docker.md) |
+| **Git (`git`)** | 6 | 183 KB | 38.0% | **81.0%** | [reports/git.md](./reports/git.md) |
+| **Python (`pytest`)** | 4 | 18 KB | 95.2% | **92.1%** | [reports/pytest.md](./reports/pytest.md) |
+| **Rust (`cargo`)** | 4 | 38 KB | 24.5% | **94.6%** | [reports/cargo.md](./reports/cargo.md) |
+| **JS/TS Tests (`bun`, `node`)** | 4 | 5 KB | 35.5% | **66.7%** | [reports/jstest.md](./reports/jstest.md) |
+| **JS/TS Checks (`tsc`, `eslint`, `biome`, `prettier`)** | 4 | 34 KB | -0.2% | **92.6%** | [reports/jsdiag.md](./reports/jsdiag.md) |
 | **Combined** | **61** | **2,974 KB** | **3.8%** | **90.2%** | [REPORT.md](./REPORT.md) |
 
-### Example (`tsc --noEmit`: 8,396 B → 648 B, 92% reduction)
+*Note: On `pytest`, `rtk` prints a slightly smaller output on failing tests because it leaves out `print()` lines captured from the failing test. `tkr` keeps those lines so your agent can debug without re-running.*
+
+### What a Shortened Output Looks Like
+
+Here is a real `tsc --noEmit` run with 40 repeated TypeScript errors (**8,396 bytes → 648 bytes, 92% smaller**):
 
 ```text
-# Raw (40 repeated error blocks)
+# Without tkr: repeats the full multi-line error 40 times
 src/errors.ts(5,10): error TS2345: Argument of type '{ ... }' is not assignable...
   Types of property 'id' are incompatible.
     Type 'string' is not assignable to type 'number'.
-... (repeats 40 times)
+... (39 more times)
 
-# Compacted (unique errors, nested cause, line numbers, and summary kept)
+# With tkr: keeps every unique error, the root cause, the line numbers, and a backup file
 src/errors.ts error TS2345 (x20, lines 5, 8, 11, 14, 17, 20, 23, 26, +12 more): ...
   Types of property 'id' are incompatible. -> Type 'string' is not assignable to type 'number'.
 tsc: 40 error(s) [TS2345 x40]
 [tkr: compacted 8.2KB -> 648B (92% saved, -76 lines) | raw: /run/user/1000/tokrim/tsc-...raw]
 ```
 
+Plain English text — like a normal GitHub issue description — is left untouched so real details stay intact.
+
 ---
 
 ## Install
+
+Pick whichever option you already use:
 
 ```bash
 # Homebrew (macOS & Linux)
 brew install devxdh/tap/tkr
 
-# Cargo (crates.io)
+# Cargo (Rust users)
 cargo install tokrim
 
-# Shell installer — SHA-256 verified (Linux & macOS -> ~/.local/bin)
+# Direct installer with SHA-256 checksum verification (Linux & macOS)
 curl -fsSL https://raw.githubusercontent.com/devxdh/tokrim/main/install.sh | bash
 ```
 
 ```powershell
-# Windows (PowerShell -> %LOCALAPPDATA%\tokrim\bin)
+# Windows (PowerShell)
 irm https://raw.githubusercontent.com/devxdh/tokrim/main/install.ps1 | iex
 ```
 
@@ -124,76 +137,114 @@ cp target/release/tkr ~/.local/bin/tkr
 
 ## Quick Start
 
+After installing, connect `tkr` to your coding agent:
+
 ```bash
-tkr init                           # auto-detect installed AI agents
-tkr init --agy --hook --code-mode  # Antigravity plugin rules + hook + Code Mode
-tkr doctor                         # check binaries, rtk coexistence, and configs
-tkr stats                          # show cumulative bytes and tokens saved
-tkr update                         # upgrade binary and refresh existing rules
+tkr init                           # finds the AI agents installed on your computer
+tkr init --agy --hook --code-mode  # Antigravity plugin + auto-rewrite hook + extra saving tips
+tkr doctor                         # checks that everything is wired up properly
+tkr stats                          # shows how many bytes and tokens you have saved
+tkr update                         # updates tkr and refreshes your saved rules
 ```
 
-| Agent | Flag | Installed Path |
-| :--- | :--- | :--- |
-| **Antigravity (`agy`)** | `--agy` | `~/.gemini/config/plugins/tokrim/rules/AGENTS.md` *(native plugin)* |
-| **Claude Code** | `--claude` | `~/.claude/CLAUDE.md` *(version-tagged block)* |
-| **OpenAI Codex CLI** | `--codex` | `~/.codex/AGENTS.md` *(version-tagged block)* |
-| **OpenCode** | `--opencode` | `~/.config/opencode/AGENTS.md` *(version-tagged block)* |
-| **Cursor** | `--cursor` | `~/.cursor/rules/tokrim.mdc` *(alwaysApply frontmatter)* |
-| **Windsurf** | `--windsurf` | `~/.codeium/windsurf/memories/global_rules.md` *(version-tagged block)* |
+### Supported AI Coding Agents
 
-For project-level tools (**Groq CLI**, **Aider**, **Cline**), run `tkr init --project` to append rules to `./AGENTS.md`.
+| Agent | Setup Flag | Where Rules Are Saved |
+| :--- | :--- | :--- |
+| **Antigravity (`agy`)** | `--agy` | `~/.gemini/config/plugins/tokrim/rules/AGENTS.md` (native plugin) |
+| **Claude Code** | `--claude` | `~/.claude/CLAUDE.md` |
+| **OpenAI Codex CLI** | `--codex` | `~/.codex/AGENTS.md` |
+| **OpenCode** | `--opencode` | `~/.config/opencode/AGENTS.md` |
+| **Cursor** | `--cursor` | `~/.cursor/rules/tokrim.mdc` |
+| **Windsurf** | `--windsurf` | `~/.codeium/windsurf/memories/global_rules.md` |
+
+Using a project-based tool like **Groq CLI**, **Aider**, or **Cline**? Run `tkr init --project` inside your repo to add the rules to `./AGENTS.md`.
 
 <details>
-<summary>All <code>tkr init</code> flags</summary>
+<summary>More <code>tkr init</code> options</summary>
 
 ```bash
-tkr init --all              # configure all supported global agents
-tkr init --dry-run          # preview changes without writing files
-tkr init --project          # append rules to ./AGENTS.md
-tkr init --hook             # install PreToolUse rewriting (Antigravity / Claude Code)
-tkr init --code-mode        # add Code Mode token-efficiency rules
-tkr init --exclude-rtk      # exclude tkr-owned tools in rtk's [hooks].exclude_commands
-tkr init --upgrade-existing # refresh only already-configured tokrim rules
-tkr init --remove           # remove tokrim-owned rules
+tkr init --all              # add rules for every supported agent
+tkr init --dry-run          # preview changes without touching any files
+tkr init --project          # add rules to ./AGENTS.md in the current folder
+tkr init --hook             # auto-rewrite commands for Antigravity or Claude Code
+tkr init --code-mode        # add extra rules that encourage smaller, batched reads
+tkr init --exclude-rtk      # tell rtk to skip tools that tkr already handles
+tkr init --upgrade-existing # update only the agents you previously configured
+tkr init --remove           # cleanly remove tkr's rules
 ```
 
 </details>
 
 ---
 
-## Supported Tools
+## What It Supports
 
-| Tool / Command | Pipeline | Behavior |
+You can also run `tkr` directly in front of any supported command:
+
+| Area | Commands | What `tkr` Cleans Up |
 | :--- | :--- | :--- |
-| `gh pr/issue/release/repo view`, `glab mr/issue/release/repo view` | **Markdown** | Keeps fenced code blocks; removes HTML comments, `<svg>`, `<picture>`, base64 images, and badge tables; unfolds `<details>`. |
-| `gh run view --log`, `glab ci trace`, `kubectl logs`/`describe`, `docker logs`/`info` | **Logs / Describe** | Strips ANSI, offset-safe RFC3339 timestamps, and `##[group]`; groups `<job>\t<step>\t`; folds duplicates into `(xN)`. |
-| `gh api`/`--json`, `glab api`, `kubectl -o json`, `docker inspect`/`--format json`, HTTP JSON | **JSON** | Removes `null`/empty fields and metadata (`*_url`, `permissions`, zero `reactions`, `managedFields`, `GraphDriver`). Valid JSON guaranteed on `stdout`. |
-| `curl`, `wget -O-` (HTML) | **HTML** | Isolates `<main>`/`<article>`; drops `<script>`, `<style>`, `<nav>`, `<footer>`, `<aside>`, `<svg>`; converts tables, lists, links, and code blocks to Markdown. |
-| `gh pr diff`, `glab mr diff`, `git diff`/`show`/`log -p` | **Diff** | Summarizes lockfile and generated/minified hunks; keeps source diffs intact. |
-| `git status`, `git log` | **Git** | Strips `(use "git ...")` hints; condenses `git log` to `<sha10> \| <YYYY-MM-DD> \| <author> \| <subject>`. |
-| `pytest` | **Pytest** | Drops banners and passing rows; keeps warning summaries on pass and all failures, diffs, and captured `stdout`/`stderr`. |
-| `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`) | **Cargo** | Dual-stream. Drops crate progress, keeps per-suite pass counts, summarizes `fmt --check` per file, folds warnings into `(xN)`, keeps all errors. |
-| `vitest`, `jest`, `bun test`, `node --test` | **JS/TS Tests** | Dual-stream. Strips ANSI, banners, passes, and internal runner frames; keeps all failures, diffs, user frames, and `console.log`. |
-| `tsc`, `eslint`, `biome` (`check`/`lint`/`format`/`ci`), `prettier --check` | **JS/TS Diagnostics** | Dual-stream. Groups repeated errors/rules per file with line lists, keeps nested `tsc` causes, fix hints, and counts. |
-| `gh`/`glab` lists, `gh pr checks`, `gh run view`, `gh search`, `kubectl get`/`events`/`top`, `docker ps`/`images` | **List** | Compact ` \| ` tables, shortened dates, passing checks/jobs collapsed while preserving failures and URLs. |
-| `<cmd> \| tkr pipe` | **Auto-sniff** | Detects JSON, HTML, diffs, logs, or Markdown from `stdin` (or `--json`, `--html`, `--md`, `--log`, `--diff`, `--list`). |
+| **GitHub & GitLab** | `gh` and `glab` (PRs/MRs, issues, CI logs, checks, lists, releases, API) | Removes bot comments, HTML badges, empty API fields, and passing CI steps while keeping failing checks, links, and code blocks. |
+| **Web & APIs** | `curl`, `wget -O-` | Turns long web pages into clean text/Markdown (skipping navbars, scripts, and footers) and trims empty fields from JSON responses. |
+| **Rust** | `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`) | Hides long crate compile lists, keeps test counts per suite, lists only files needing `cargo fmt`, and keeps all errors and warnings. |
+| **Python** | `pytest` | Hides passing test rows and banners; keeps warning summaries, failing test details, and captured `print()` output. |
+| **JavaScript & TypeScript** | `vitest`, `jest`, `bun test`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check` | Hides passing tests and internal runner frames; groups repeated linter and TypeScript errors with line numbers and fix hints. |
+| **Git** | `git` (`status`, `log`, `diff`, `show`, `branch`, `stash list/show`) | Removes beginner hint lines, turns `git log` entries into one line per commit, and replaces giant lockfile diffs with a short note. |
+| **Docker & Kubernetes** | `docker`, `kubectl` (read-only status, logs, describe, events, JSON) | Trims empty table padding and large repeated metadata while keeping resource names, statuses, and errors. |
+| **Any Script** | `<command> \| tkr pipe` | Auto-detects JSON, HTML, diffs, logs, or Markdown piped from your own scripts. |
+
+**What `tkr` leaves alone:** commands that change files or publish things (like `git commit`, `gh api -X POST`, `eslint --fix`, `prettier --write`), commands where you asked for exact formatting (`--jq`, `--template`, `-o`), outputs saved to a file (`> out.txt`), and binary downloads.
 
 ---
 
-## Configuration
+## How Recovery Works
 
-| Variable | Default | Purpose |
+When `tkr` shortens a large output, it prints a single recovery line pointing to the full original text:
+
+```text
+[tkr: compacted 228.0KB -> 20.1KB (91% saved, -1,420 lines) | raw: /run/user/1000/tokrim/gh-...raw]
+```
+
+- The backup file is stored privately on your computer (`0600` permissions) and deleted automatically after 24 hours.
+- For text logs, the line also tells your agent how many lines were removed and whether any error-like lines exist in the backup file.
+- For JSON API responses, `tkr` keeps `stdout` as valid JSON and prints the backup path on `stderr` so nothing breaks if a tool parses the JSON.
+
+---
+
+## Settings
+
+Most people never need to change these. All settings are optional environment variables:
+
+| Variable | Default | What It Does |
 | :--- | :--- | :--- |
-| `TOKRIM_BYPASS` | unset | Set to `1` to skip compaction and pass raw output through. |
-| `TOKRIM_MAX_BYTES` | `20480` | Soft output cap before Tier-2 spilling and capping triggers. |
-| `TOKRIM_SPILL_DIR` | `$XDG_RUNTIME_DIR/tokrim` | Directory for `.raw` recovery files (fallback: `/tmp/tokrim-<uid>`). |
-| `TOKRIM_STRIP_BOT_FOOTERS` | unset | Set to `1` to strip repetitive bot promo lines (CodeRabbit, Dosu, SonarQube). |
-| `TOKRIM_NO_UPDATE_CHECK` | unset | Set to `1` (or `NO_UPDATE_NOTIFIER=1` / `CI=true`) to disable `stderr` update notices. |
+| `TOKRIM_BYPASS` | off | Set to `1` to temporarily turn off compaction and see raw output. |
+| `TOKRIM_MAX_BYTES` | `20480` | Soft size limit (20 KB) before large outputs are shortened and backed up. |
+| `TOKRIM_SPILL_DIR` | system temp dir | Custom folder for `.raw` backup files. |
+| `TOKRIM_STRIP_BOT_FOOTERS` | off | Set to `1` to remove repeated promo lines from bots like CodeRabbit and Dosu. |
+| `TOKRIM_NO_UPDATE_CHECK` | off | Set to `1` (or `NO_UPDATE_NOTIFIER=1` / `CI=true`) to hide update notices. |
+
+---
+
+## Common Questions
+
+**Will `tkr` ever make my agent miss an error?**  
+No. Error messages, failing tests, stack traces, and `print()` lines from failing tests stay in the output. Even if a log is huge, `tkr` keeps the error section in view and saves the full log to a `.raw` file.
+
+**Does `tkr` slow down my commands?**  
+No. It is a small compiled Rust program running locally on your machine with no network requests or background processes.
+
+**Does it work with JavaScript sites that only load with JS?**  
+`curl` only downloads the initial HTML page. If a page has no content before JavaScript runs, `tkr` falls back to its title and meta description.
+
+**Can I use `tkr` together with `rtk`?**  
+Yes. Run `tkr init --exclude-rtk` so `rtk` skips the 17 tools that `tkr` handles instead of wrapping them twice.
 
 ---
 
 ## Contributing & License
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and [.agents/skills/add-tool/SKILL.md](./.agents/skills/add-tool/SKILL.md).
+Want to report a bug, improve a rule, or add a new tool? Read [CONTRIBUTING.md](./CONTRIBUTING.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and the step-by-step guide in [.agents/skills/add-tool/SKILL.md](./.agents/skills/add-tool/SKILL.md).
+
+You can also reproduce our benchmarks anytime using [`scripts/bench/run.py`](./scripts/bench/run.py) and [`scripts/bench/agent_eval.py`](./scripts/bench/agent_eval.py).
 
 Licensed under [MIT](./LICENSE).
