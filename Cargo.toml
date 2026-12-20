@@ -1,6 +1,6 @@
 [package]
 name = "tokrim"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2024"
 description = "CLI proxy that cuts up to 92% of token waste from Git, web, and API tools while keeping valid JSON and errors."
 license = "MIT"

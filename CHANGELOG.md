@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.0](https://github.com/devxdh/tokrim/compare/v1.4.0...v1.5.0) (2026-12-20)
+
+
+### Features
+
+* add go tooling support and split oversized modules ([#63](https://github.com/devxdh/tokrim/issues/63)) ([5bba705](https://github.com/devxdh/tokrim/commit/5bba705ae706aba5e46f679069dee4b56bcd5ce4))
+* add python lint and env tooling support ([#66](https://github.com/devxdh/tokrim/issues/66)) ([c0ccb60](https://github.com/devxdh/tokrim/commit/c0ccb60cc69da8b147f4c648b184260ff5c4fd10))
+
 ## [1.4.0](https://github.com/devxdh/tokrim/compare/v1.3.0...v1.4.0) (2026-12-20)
 
 
