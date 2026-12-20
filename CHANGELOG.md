@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/devxdh/tokrim/compare/v1.3.0...v1.4.0) (2026-12-20)
+
+
+### Features
+
+* **jspkg:** add npm/npx/pnpm/yarn/bun runners, pkg ops, and vite/esbuild/next builds ([#60](https://github.com/devxdh/tokrim/issues/60)) ([a02b0bd](https://github.com/devxdh/tokrim/commit/a02b0bdec4cd704d5aa1e125199cab709f1caebe))
+
 ## [1.3.0](https://github.com/devxdh/tokrim/compare/v1.2.0...v1.3.0) (2026-12-20)
 
 
