@@ -483,3 +483,141 @@ FAIL\texample.com/app/other [setup failed]\n";
     assert!(out.contains("vetpkg/a.go (x3, lines 6, 10, 14): fmt.Sprintf format %d"));
     assert!(out.contains("vetpkg/b.go:3:5: unreachable code"));
 }
+
+#[test]
+fn pytool_compacts_ruff_check_and_format_check() {
+    use tokrim::transformer::pytool::PyToolTransformer;
+
+    let raw = "\
+I001 [*] Import block is un-sorted or un-formatted\n\
+ --> app.py:1:1\n\
+  |\n\
+1 | import sys\n\
+2 | import os\n\
+  |\n\
+help: Organize imports\n\
+  |\n\
+  - import sys\n\
+1 | import os\n\
+  |\n\
+\n\
+F401 [*] `os` imported but unused\n\
+ --> app.py:1:8\n\
+  |\n\
+1 | import os\n\
+  |        ^^\n\
+\n\
+F401 [*] `sys` imported but unused\n\
+ --> app.py:2:8\n\
+  |\n\
+2 | import sys\n\
+  |        ^^^\n\
+\n\
+Found 3 errors.\n\
+[*] 3 fixable with the `--fix` option.\n";
+
+    let res = PyToolTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "ruff",
+            args: &s(&["check", "."]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(out.contains("app.py:"));
+    assert!(out.contains("I001 [*] (line 1): Import block is un-sorted or un-formatted"));
+    assert!(out.contains("F401 [*] (x2, lines 1, 2): `os`, `sys` imported but unused"));
+    assert!(!out.contains("help: Organize imports"));
+    assert!(out.contains("Found 3 errors. [*] 3 fixable (--fix)."));
+
+    let fmt_raw = "\
+unformatted: File would be reformatted\n\
+  --> app.py:7:1\n\
+   |\n\
+6  |\n\
+7  +\n\
+   |\n\
+\n\
+unformatted: File would be reformatted\n\
+  --> utils.py:5:1\n\
+   |\n\
+4  |\n\
+5  +\n\
+   |\n\
+2 files would be reformatted\n";
+    let fmt_res = PyToolTransformer.transform(
+        fmt_raw.as_bytes(),
+        &TransformContext {
+            tool: "ruff",
+            args: &s(&["format", "--check", "."]),
+        },
+    );
+    let fmt_out = String::from_utf8(fmt_res.output).unwrap();
+    assert!(fmt_res.compacted);
+    assert_eq!(fmt_out.trim(), "unformatted: app.py, utils.py (2 files)");
+}
+
+#[test]
+fn pytool_compacts_mypy_pip_list_and_uv_install_noise() {
+    use tokrim::transformer::pytool::PyToolTransformer;
+
+    let mypy_raw = "\
+app.py:14: error: Incompatible return value type (got \"str\", expected \"int\")  [return-value]\n\
+app.py:15: error: Incompatible return value type (got \"str\", expected \"int\")  [return-value]\n\
+app.py:21: error: Unsupported operand types for + (\"int\" and \"str\")  [operator]\n\
+Found 3 errors in 1 file (checked 2 source files)\n";
+    let mypy_res = PyToolTransformer.transform(
+        mypy_raw.as_bytes(),
+        &TransformContext {
+            tool: "mypy",
+            args: &s(&["."]),
+        },
+    );
+    let mypy_out = String::from_utf8(mypy_res.output).unwrap();
+    assert!(mypy_res.compacted);
+    assert!(mypy_out.contains("app.py (x2, lines 14, 15): error: Incompatible return value type"));
+    assert!(mypy_out.contains("app.py:21: error: Unsupported operand types"));
+    assert!(mypy_out.contains("Found 3 errors in 1 file"));
+
+    let pip_raw = "\
+Package                  Version\n\
+------------------------ -----------\n\
+anyio                    4.16.0\n\
+click                    8.4.2\n\
+httpx                    0.28.1\n";
+    let pip_res = PyToolTransformer.transform(
+        pip_raw.as_bytes(),
+        &TransformContext {
+            tool: "pip",
+            args: &s(&["list"]),
+        },
+    );
+    let pip_out = String::from_utf8(pip_res.output).unwrap();
+    assert!(pip_res.compacted);
+    assert!(pip_out.contains("3 packages:\nanyio==4.16.0\nclick==8.4.2\nhttpx==0.28.1"));
+
+    let uv_raw = "\
+Using Python 3.15.2 environment at: /tmp/.venv\n\
+Resolved 6 packages in 7ms\n\
+Downloading mypy (14.5MiB)\n\
+ Downloaded mypy\n\
+warning: Failed to hardlink files; falling back to full copy. This may lead to degraded performance.\n\
+         If the cache and target directories are on different filesystems, hardlinking may not be supported.\n\
+         If this is intentional, set `export UV_LINK_MODE=copy` or use `--link-mode=copy` to suppress this warning.\n\
+Installed 6 packages in 484ms\n\
+ + mypy==2.5.0\n";
+    let uv_res = PyToolTransformer.transform(
+        uv_raw.as_bytes(),
+        &TransformContext {
+            tool: "uv",
+            args: &s(&["pip", "install", "mypy"]),
+        },
+    );
+    let uv_out = String::from_utf8(uv_res.output).unwrap();
+    assert!(uv_res.compacted);
+    assert!(!uv_out.contains("Downloading mypy"));
+    assert!(!uv_out.contains("Failed to hardlink"));
+    assert!(uv_out.contains("Installed 6 packages in 484ms"));
+    assert!(uv_out.contains("+ mypy==2.5.0"));
+}

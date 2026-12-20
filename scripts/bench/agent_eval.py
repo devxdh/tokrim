@@ -38,7 +38,7 @@ DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
 
-SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "go", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "npm", "npx", "pnpm", "yarn", "vite", "esbuild", "next", "curl", "wget")
+SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "ruff", "mypy", "pip", "pip3", "uv", "cargo", "go", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "npm", "npx", "pnpm", "yarn", "vite", "esbuild", "next", "curl", "wget")
 # Realistic agent harness stdout cap (similar to Claude Code / Antigravity):
 # when stdout exceeds this, the harness spills it to a temp file and returns head+tail.
 HARNESS_SPILL_CHARS = 24_000
@@ -282,6 +282,23 @@ TASKS: list[dict[str, Any]] = [
             "4. `go vet ./vetpkg/...`\n"
             "5. `go build ./builderr/...`\n"
             "Return a concise structured summary: pass count for `passpkg`, failing test names and log/error lines for `failpkg`, vet warning for `vetpkg`, and build error for `builderr`."
+        ),
+    },
+    {
+        "id": "pytool_suite_ops",
+        "tool_group": "pytool",
+        "title": "Python Lint & Env (`ruff`, `pip`, `uv`, 4 commands)",
+        "requires": ["ruff", "pip", "uv"],
+        "cwd": "/tmp/py-bench",
+        "preflight": ["test", "-f", "/tmp/py-bench/app.py"],
+        "expected_facts": ["F401", "F841", "I001", "httpx"],
+        "prompt": (
+            "Run these 4 Python tooling commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `ruff check .`\n"
+            "2. `ruff format --check .`\n"
+            "3. `pip list`\n"
+            "4. `uv pip install --python /tmp/py-bench/.venv/bin/python --dry-run ruff`\n"
+            "Return a concise structured summary: rule codes and counts per file for `ruff check`, unformatted files from `ruff format`, whether `httpx` is installed from `pip list`, and what `uv` would install."
         ),
     },
     {

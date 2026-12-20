@@ -14,9 +14,10 @@ use tools::{
     eslint_should_bypass, git_positional_subcommands, glab_positional_subcommands,
     go_should_bypass, is_docker_allowlisted, is_gh_allowlisted, is_git_allowlisted,
     is_glab_allowlisted, is_kubectl_allowlisted, jest_should_bypass, kubectl_output_format,
-    kubectl_positional_subcommands, next_should_bypass, node_should_bypass, npm_should_bypass,
-    npx_should_bypass, pnpm_should_bypass, prettier_should_bypass, pytest_should_bypass,
-    tsc_should_bypass, vite_should_bypass, vitest_should_bypass, wget_should_bypass,
+    kubectl_positional_subcommands, mypy_should_bypass, next_should_bypass, node_should_bypass,
+    npm_should_bypass, npx_should_bypass, pip_should_bypass, pnpm_should_bypass,
+    prettier_should_bypass, pytest_should_bypass, ruff_should_bypass, tsc_should_bypass,
+    uv_should_bypass, vite_should_bypass, vitest_should_bypass, wget_should_bypass,
     yarn_should_bypass,
 };
 
@@ -29,6 +30,10 @@ pub enum TargetTool {
     Docker,
     Git,
     Pytest,
+    Ruff,
+    Mypy,
+    Pip,
+    Uv,
     Cargo,
     Go,
     Vitest,
@@ -61,6 +66,10 @@ impl TargetTool {
             TargetTool::Docker => "docker",
             TargetTool::Git => "git",
             TargetTool::Pytest => "pytest",
+            TargetTool::Ruff => "ruff",
+            TargetTool::Mypy => "mypy",
+            TargetTool::Pip => "pip",
+            TargetTool::Uv => "uv",
             TargetTool::Cargo => "cargo",
             TargetTool::Go => "go",
             TargetTool::Vitest => "vitest",
@@ -92,6 +101,10 @@ impl TargetTool {
             "docker" => TargetTool::Docker,
             "git" => TargetTool::Git,
             "pytest" => TargetTool::Pytest,
+            "ruff" => TargetTool::Ruff,
+            "mypy" => TargetTool::Mypy,
+            "pip" | "pip3" => TargetTool::Pip,
+            "uv" => TargetTool::Uv,
             "cargo" => TargetTool::Cargo,
             "go" => TargetTool::Go,
             "vitest" => TargetTool::Vitest,
@@ -141,6 +154,7 @@ pub enum Pipeline {
     Diff,
     Git,
     Pytest,
+    PyTool,
     Cargo,
     Go,
     JsTest,
@@ -330,6 +344,10 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
             !is_git_allowlisted(args)
         }
         TargetTool::Pytest => pytest_should_bypass(args),
+        TargetTool::Ruff => ruff_should_bypass(args),
+        TargetTool::Mypy => mypy_should_bypass(args),
+        TargetTool::Pip => pip_should_bypass(args),
+        TargetTool::Uv => uv_should_bypass(args),
         TargetTool::Cargo => cargo_should_bypass(args),
         TargetTool::Go => go_should_bypass(args),
         TargetTool::Vitest => vitest_should_bypass(args),
@@ -495,6 +513,7 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
             }
         }
         TargetTool::Pytest => Pipeline::Pytest,
+        TargetTool::Ruff | TargetTool::Mypy | TargetTool::Pip | TargetTool::Uv => Pipeline::PyTool,
         TargetTool::Cargo => Pipeline::Cargo,
         TargetTool::Go => Pipeline::Go,
         TargetTool::Tsc | TargetTool::Eslint | TargetTool::Biome | TargetTool::Prettier => {

@@ -448,6 +448,184 @@ pub(super) fn go_should_bypass(args: &[String]) -> bool {
     !matches!(subcommand, Some("test" | "build" | "vet" | "doc"))
 }
 
+/// Returns true when `ruff` should bypass compaction — only `check` (default text format,
+/// non-mutating) and `format --check` are allowlisted.
+pub(super) fn ruff_should_bypass(args: &[String]) -> bool {
+    let mut subcommand: Option<&str> = None;
+    let mut has_check = false;
+    let mut skip_next = false;
+
+    for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if matches!(
+            arg.as_str(),
+            "--help"
+                | "-h"
+                | "--version"
+                | "-V"
+                | "--watch"
+                | "-w"
+                | "--fix"
+                | "--fix-only"
+                | "--add-noqa"
+                | "--show-files"
+                | "--show-settings"
+                | "-q"
+                | "--quiet"
+                | "--silent"
+                | "--statistics"
+        ) {
+            return true;
+        }
+        if matches!(arg.as_str(), "--output-file" | "-o") {
+            return true;
+        }
+        if arg == "--output-format" {
+            return true;
+        }
+        if arg.starts_with("--output-format=") {
+            return true;
+        }
+        if arg == "--check" {
+            has_check = true;
+            continue;
+        }
+        if matches!(
+            arg.as_str(),
+            "--config"
+                | "--select"
+                | "--ignore"
+                | "--extend-select"
+                | "--extend-ignore"
+                | "--target-version"
+        ) {
+            skip_next = true;
+            continue;
+        }
+        if subcommand.is_none() && !arg.starts_with('-') {
+            subcommand = Some(arg.as_str());
+        }
+    }
+
+    match subcommand {
+        Some("check") => false,
+        Some("format") => !has_check,
+        _ => true,
+    }
+}
+
+/// Returns true when `mypy` should bypass compaction (machine-readable or report flags).
+pub(super) fn mypy_should_bypass(args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--help"
+                | "-h"
+                | "--version"
+                | "-V"
+                | "--output"
+                | "--junit-xml"
+                | "--html-report"
+                | "--txt-report"
+                | "--cobertura-xml-report"
+                | "--any-exprs-report"
+                | "--linecoverage-report"
+                | "--linecount-report"
+                | "--lineprecision-report"
+                | "--linechecking-report"
+        ) || arg.starts_with("--output=")
+            || arg.starts_with("--junit-xml=")
+            || arg.starts_with("--html-report=")
+    })
+}
+
+/// Returns true when `pip`/`pip3` should bypass compaction — only `list` (table format)
+/// and `install` (noise stripping, keeping all errors/conflicts) are allowlisted.
+pub(super) fn pip_should_bypass(args: &[String]) -> bool {
+    let mut subcommand: Option<&str> = None;
+    let mut skip_next = false;
+
+    for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if matches!(
+            arg.as_str(),
+            "--help" | "-h" | "--version" | "-V" | "-q" | "--quiet" | "--report"
+        ) {
+            return true;
+        }
+        if let Some(fmt) = arg.strip_prefix("--format=") {
+            if !matches!(fmt, "columns") {
+                return true;
+            }
+            continue;
+        }
+        if arg == "--format" {
+            return true;
+        }
+        if matches!(
+            arg.as_str(),
+            "--python" | "-r" | "--requirement" | "-c" | "--constraint" | "-i" | "--index-url"
+        ) {
+            skip_next = true;
+            continue;
+        }
+        if subcommand.is_none() && !arg.starts_with('-') {
+            subcommand = Some(arg.as_str());
+        }
+    }
+
+    !matches!(subcommand, Some("list" | "install"))
+}
+
+/// Returns true when `uv` should bypass compaction — only `sync`, `pip list`,
+/// `pip install`, and `pip check` are allowlisted.
+pub(super) fn uv_should_bypass(args: &[String]) -> bool {
+    let mut sub1: Option<&str> = None;
+    let mut sub2: Option<&str> = None;
+    let mut skip_next = false;
+
+    for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if matches!(
+            arg.as_str(),
+            "--help" | "-h" | "--version" | "-V" | "-q" | "--quiet"
+        ) {
+            return true;
+        }
+        if arg == "--format" || arg.starts_with("--format=") {
+            return true;
+        }
+        if matches!(
+            arg.as_str(),
+            "--python" | "-p" | "--directory" | "--project" | "-C"
+        ) {
+            skip_next = true;
+            continue;
+        }
+        if !arg.starts_with('-') {
+            if sub1.is_none() {
+                sub1 = Some(arg.as_str());
+            } else if sub2.is_none() {
+                sub2 = Some(arg.as_str());
+            }
+        }
+    }
+
+    !matches!(
+        (sub1, sub2),
+        (Some("sync"), _) | (Some("pip"), Some("list" | "install" | "check"))
+    )
+}
+
 /// Returns true when `cargo` invocation is on the read-only/safe allowlist
 /// (`test`/`t`, `build`/`b`, `check`/`c`, `clippy`, `doc`, `bench`, `fmt --check`)
 /// and has no bypass flags (`--help`, `--version`, `--message-format=json*`, `--quiet`, `--nocapture`, `--list`).

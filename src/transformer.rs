@@ -22,6 +22,7 @@ pub mod list;
 pub mod logs;
 pub mod markdown;
 pub mod pytest;
+pub mod pytool;
 
 /// Contextual metadata passed to every transformer.
 #[derive(Debug, Clone, Copy)]

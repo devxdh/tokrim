@@ -32,6 +32,7 @@ use tokrim::transformer::list::ListTransformer;
 use tokrim::transformer::logs::LogsTransformer;
 use tokrim::transformer::markdown::MarkdownTransformer;
 use tokrim::transformer::pytest::PytestTransformer;
+use tokrim::transformer::pytool::PyToolTransformer;
 use tokrim::transformer::{TransformContext, Transformer};
 use tokrim::update;
 
@@ -166,6 +167,9 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
     let dual_pipeline = match tool {
         TargetTool::Cargo => Some(Pipeline::Cargo),
         TargetTool::Go => Some(Pipeline::Go),
+        TargetTool::Ruff | TargetTool::Mypy | TargetTool::Pip | TargetTool::Uv => {
+            Some(Pipeline::PyTool)
+        }
         TargetTool::Vitest | TargetTool::Jest | TargetTool::Node => Some(Pipeline::JsTest),
         TargetTool::Tsc | TargetTool::Eslint | TargetTool::Biome | TargetTool::Prettier => {
             Some(Pipeline::JsDiag)
@@ -266,6 +270,7 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
         Pipeline::Diff => DiffTransformer.transform(&raw, &ctx),
         Pipeline::Git => GitTransformer.transform(&raw, &ctx),
         Pipeline::Pytest => PytestTransformer.transform(&raw, &ctx),
+        Pipeline::PyTool => PyToolTransformer.transform(&raw, &ctx),
         Pipeline::Cargo => CargoTransformer.transform(&raw, &ctx),
         Pipeline::Go => GoTransformer.transform(&raw, &ctx),
         Pipeline::JsTest => JsTestTransformer.transform(&raw, &ctx),

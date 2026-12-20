@@ -44,6 +44,7 @@ src/
     diff.rs                 # `gh pr diff` / `glab mr diff` / `git diff` lockfile & generated-bundle hunk omission
     git.rs                  # `git status` hint stripping and `git log` one-line stanza compaction
     pytest.rs               # `pytest` cleaner (collapses passes/warnings, preserves 100% of failures/errors)
+    pytool.rs               # `ruff`, `mypy`, `pip`/`pip3`, and `uv` dual-stream cleaner (groups codes, strips download noise)
     cargo.rs                # `cargo` dual-stream cleaner (aggregates passes, dedups warnings, preserves all errors/failures)
     go.rs                   # `go` dual-stream cleaner (`test`/`build`/`vet`/`doc`, drops passing `t.Log`, keeps failures)
     jstest.rs               # `vitest`/`jest`/`bun test`/`node --test` dual-stream cleaner (strips passes & internal frames)

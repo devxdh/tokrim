@@ -4,14 +4,14 @@
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
 **Versions:** `tkr 1.3.0`, `rtk 1.3.0`  
 **Size Limit Simulation:** outputs over `24,000` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  
-**Tasks Run:** 14 (0 skipped)  
+**Tasks Run:** 15 (0 skipped)  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)
 
 ### Quick Summary
 
-- **Total API tokens:** `tkr` used **125,901** tokens vs `raw` **176,230** (**28.6%** saved) and `rtk` **366,002** (**65.6%** fewer than `rtk`).
-- **Reliability:** `tkr` had **13 failed** and **0 repeated** commands, compared to `rtk`'s **29 failed** and **9 repeated** commands.
-- **Accuracy:** expected facts matched — `raw` 32/36, `rtk` 26/36, `tkr` 29/36.
+- **Total API tokens:** `tkr` used **128,925** tokens vs `raw` **180,509** (**28.6%** saved) and `rtk` **369,602** (**65.1%** fewer than `rtk`).
+- **Reliability:** `tkr` had **15 failed** and **0 repeated** commands, compared to `rtk`'s **31 failed** and **9 repeated** commands.
+- **Accuracy:** expected facts matched — `raw` 36/40, `rtk` 30/40, `tkr` 33/40.
 
 ---
 
@@ -19,17 +19,17 @@
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Lookup Calls (grep / read / recall) | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 176,230 (baseline) | 30 | 65 | 0 | 13 | 13 | 1 / 1 / 0 | 1,753,486 B (0.0%) | 32/36 |
-| `rtk` | 366,002 (**-107.7%**) | 55 | 81 | 9 | 29 | 12 | 1 / 1 / 1 | 1,568,352 B (10.6%) | 26/36 |
-| `tkr` | 125,901 (**28.6%**) | 30 | 65 | 0 | 13 | 0 | 1 / 1 / 0 | 254,891 B (85.5%) | 29/36 |
+| `raw` | 180,509 (baseline) | 32 | 69 | 0 | 15 | 13 | 1 / 1 / 0 | 1,761,165 B (0.0%) | 36/40 |
+| `rtk` | 369,602 (**-104.8%**) | 57 | 85 | 9 | 31 | 12 | 1 / 1 / 1 | 1,571,992 B (10.7%) | 30/40 |
+| `tkr` | 128,925 (**28.6%**) | 32 | 69 | 0 | 15 | 0 | 1 / 1 / 0 | 257,196 B (85.4%) | 33/40 |
 
 ---
 
 ## 2. What Happened in Each Mode
 
-- **`raw`:** 13 commands exited non-zero; 13 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
-- **`rtk`:** 29 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
-- **`tkr`:** 13 commands exited non-zero; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`raw`:** 15 commands exited non-zero; 13 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`rtk`:** 31 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`tkr`:** 15 commands exited non-zero; the agent ran 1 `grep_file` and 1 `read_file` lookups.
 
 ---
 
@@ -489,6 +489,36 @@
 - `go test ./...`: 408 B -> 257 B _(exit 1)_
 - `go vet ./vetpkg/...`: 0 B -> 0 B _(exit 1)_
 - `go build ./builderr/...`: 0 B -> 0 B _(exit 1)_
+
+</details>
+
+### Python Lint & Env (`ruff`, `pip`, `uv`, 4 commands) (`pytool_suite_ops`)
+
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 4,279 (baseline) | 2 | 4 (0 / 2) | 0 | 0 / 0 / 0 | 7,679 B / 7,679 B (**0.0%**) | 4/4 |
+| `rtk` | 3,600 (15.9%) | 2 | 4 (0 / 2) | 0 | 0 / 0 / 0 | 3,640 B / 7,679 B (**52.6%**) | 4/4 |
+| `tkr` | 3,024 (29.3%) | 2 | 4 (0 / 2) | 0 | 0 / 0 / 0 | 2,305 B / 7,679 B (**70.0%**) | 4/4 |
+
+<details><summary>Command-by-command trace</summary>
+
+**`raw` shell calls:**
+- `ruff check .`: 3,989 B -> 3,989 B _(exit 1)_
+- `ruff format --check .`: 370 B -> 370 B _(exit 1)_
+- `pip list`: 3,320 B -> 3,320 B
+- `uv pip install --python /tmp/py-bench/.venv/bin/python --dry-run ruff`: 0 B -> 0 B
+
+**`rtk` shell calls:**
+- `ruff check .`: 3,989 B -> 1,087 B _(exit 1)_
+- `ruff format --check .`: 370 B -> 370 B _(exit 1)_
+- `pip list`: 3,320 B -> 2,183 B
+- `uv pip install --python /tmp/py-bench/.venv/bin/python --dry-run ruff`: 0 B -> 0 B
+
+**`tkr` shell calls:**
+- `ruff check .`: 3,989 B -> 503 B _(exit 1)_
+- `ruff format --check .`: 370 B -> 40 B _(exit 1)_
+- `pip list`: 3,320 B -> 1,762 B
+- `uv pip install --python /tmp/py-bench/.venv/bin/python --dry-run ruff`: 0 B -> 0 B
 
 </details>
 

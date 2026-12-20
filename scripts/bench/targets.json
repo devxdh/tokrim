@@ -539,6 +539,51 @@
           "capture_both": true
         }
       ]
+    },
+    {
+      "id": "pytool",
+      "title": "Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`) Benchmark Report",
+      "report_path": "reports/pytool.md",
+      "requires_bin": "ruff",
+      "cwd": "/tmp/py-bench",
+      "preflight": ["test", "-f", "/tmp/py-bench/app.py"],
+      "notes": [
+        "Runs against `/tmp/py-bench` (15 ruff issues across 2 files, formatting diffs, mypy type errors, pip list, and uv pip install dry-run).",
+        "All targets use `capture_both: true` so both `stdout` and `stderr` are measured fairly.",
+        "`tkr` groups repeated `ruff`/`mypy` codes per file, strips source gutters and `help:` diffs, compacts `pip list` to `pkg==ver`, and strips `uv`/`pip` download noise while keeping 100% of errors and conflicts."
+      ],
+      "targets": [
+        {
+          "category": "ruff-check",
+          "name": "ruff_check",
+          "cmd": ["ruff", "check", "."],
+          "capture_both": true
+        },
+        {
+          "category": "ruff-format",
+          "name": "ruff_format_check",
+          "cmd": ["ruff", "format", "--check", "."],
+          "capture_both": true
+        },
+        {
+          "category": "mypy",
+          "name": "mypy_check",
+          "cmd": ["/tmp/py-bench/.venv/bin/mypy", "app.py", "utils.py"],
+          "capture_both": true
+        },
+        {
+          "category": "pip-list",
+          "name": "pip_list",
+          "cmd": ["pip", "list"],
+          "capture_both": true
+        },
+        {
+          "category": "uv-dry-run",
+          "name": "uv_pip_install_dry",
+          "cmd": ["uv", "pip", "install", "--python", "/tmp/py-bench/.venv/bin/python", "--dry-run", "ruff"],
+          "capture_both": true
+        }
+      ]
     }
   ]
 }
