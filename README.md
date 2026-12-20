@@ -1,88 +1,109 @@
-# tokrim (`tkr`)
+<h1 align="center">tokrim (<code>tkr</code>)</h1>
 
-**Stop burning AI coding tokens on noisy CLI output — keep errors, diffs, valid JSON, and exit codes intact.**
+<p align="center">
+  <strong>Cut AI coding token waste from CLI, web, and API output — without breaking valid JSON, diffs, or error traces.</strong>
+</p>
 
-[![CI](https://github.com/devxdh/tokrim/actions/workflows/ci.yml/badge.svg)](https://github.com/devxdh/tokrim/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/devxdh/tokrim)](https://github.com/devxdh/tokrim/releases)
-[![Crates.io](https://img.shields.io/crates/v/tokrim)](https://crates.io/crates/tokrim)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-blue)](#install)
+<p align="center">
+  <a href="https://github.com/devxdh/tokrim/actions/workflows/ci.yml"><img src="https://github.com/devxdh/tokrim/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/devxdh/tokrim/releases"><img src="https://img.shields.io/github/v/release/devxdh/tokrim" alt="Release"></a>
+  <a href="https://crates.io/crates/tokrim"><img src="https://img.shields.io/crates/v/tokrim" alt="Crates.io"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-blue" alt="Platforms"></a>
+</p>
 
-[Why `tkr`?](#why-tkr) • [Real-World Results](#real-world-results) • [Install](#install) • [Quick Start](#quick-start) • [What It Cleans](#what-it-cleans) • [How It Works](#how-it-works) • [Configuration](#configuration)
+<p align="center">
+  <a href="#install">Install</a> &bull;
+  <a href="#quick-start">Quick Start</a> &bull;
+  <a href="#benchmarks">Benchmarks</a> &bull;
+  <a href="#what-it-cleans">What It Cleans</a> &bull;
+  <a href="#configuration">Config</a> &bull;
+  <a href="./REPORT.md">Full Report</a>
+</p>
 
 ---
 
-## Why `tkr`?
+**① Install and forget: 90.2% less CLI noise, 28.4% fewer real API tokens.**  
+Sits locally in front of **17 tools** (`gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `vitest`, `jest`, `bun test`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `curl`, `wget`) plus `<cmd> | tkr pipe`. No daemon, no LLM calls, no telemetry, MIT-licensed.
 
-When your AI coding agent runs `tsc --noEmit`, `eslint`, `biome check`, `cargo test`, `vitest`, `pytest`, `git diff`, `gh run view --log`, or `curl`, most of what floods context is noise: duplicated type-expansion trees, passing test rows, bot footers, navbars, ANSI colors, and null JSON fields.
+**② Never silently lose data: `.raw`-first recovery & valid JSON guaranteed.**  
+Code blocks, assertion diffs, captured `stdout`, exit codes, and valid JSON stay intact. Anything trimmed is saved to a private `0600` `.raw` file so your agent can `grep` a missing line instead of re-running commands.
+
+---
+
+## Highlights
+
+- **66.3% fewer real API tokens than `rtk`** in paired Gemini eval (`121,499` vs `360,647`, with **0 repeated calls** and **0 harness spills**).
+- **Drop-in for AI agents:** native Antigravity plugin (`rules/AGENTS.md` + `PreToolUse` hook), Claude Code hook, plus Codex, OpenCode, Cursor, Windsurf, and project `./AGENTS.md`.
+- **Dual-stream capture:** compacts both `stdout` and `stderr` in parallel for `cargo`, `vitest`/`jest`/`bun test`/`node --test`, and `tsc`/`eslint`/`biome`/`prettier --check`.
+- **Coexists with `rtk`:** `tkr init --exclude-rtk` stops `rtk` from double-wrapping `tkr`-owned tools.
+- **Fast & tiny:** single standalone Rust binary on Linux, macOS, and Windows.
+
+---
+
+## Benchmarks
+
+We publish **both** real end-to-end API tokens and isolated CLI byte cuts ([REPORT.md](./REPORT.md)). Remember: isolated byte cuts are always larger than total session savings because system prompts, tool schemas, and assistant turns stay constant.
+
+### Real End-to-End Agentic API Tokens (12 tasks, Gemini API)
+
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 169,727 (baseline) | 26 | 0 | 8 | 13 | 26/30 |
+| `rtk 1.3.0` | 360,647 (-112.5%) | 51 | 9 | 24 | 12 | 20/30 |
+| **`tkr`** | **121,499 (28.4% saved)** | **26** | **0** | **8** | **0** | **23/30** |
+
+### Deterministic Isolated Output Cuts (61 targets, 10 suites)
+
+| Tool | Targets | Raw | `rtk 1.3.0` | **`tkr`** | Report |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| `gh` | 10 | 292 KB | 3.3% | **83.1%** | [gh.md](./reports/gh.md) |
+| `curl` & `wget` | 7 | 2,159 KB | 0.0% | **94.9%** | [curl_wget.md](./reports/curl_wget.md) |
+| `kubectl` | 8 | 162 KB | 0.6% | **73.7%** | [kubectl.md](./reports/kubectl.md) |
+| `glab` | 7 | 67 KB | 5.1% | **43.3%** | [glab.md](./reports/glab.md) |
+| `docker` | 7 | 15 KB | 3.3% | **53.4%** | [docker.md](./reports/docker.md) |
+| `git` | 6 | 183 KB | 38.0% | **81.0%** | [git.md](./reports/git.md) |
+| `pytest` | 4 | 18 KB | 95.2% | **92.1%** | [pytest.md](./reports/pytest.md) |
+| `cargo` | 4 | 38 KB | 24.5% | **94.6%** | [cargo.md](./reports/cargo.md) |
+| `jstest` | 4 | 5 KB | 35.5% | **66.7%** | [jstest.md](./reports/jstest.md) |
+| `jsdiag` | 4 | 34 KB | -0.2% | **92.6%** | [jsdiag.md](./reports/jsdiag.md) |
+| **Combined** | **61** | **2,974 KB** | **3.8%** | **90.2%** | [REPORT.md](./REPORT.md) |
+
+Full command-by-command audit log: [`reports/agent_eval.md`](./reports/agent_eval.md).
+
+### What It Looks Like (`tsc --noEmit`: 8,396 B → 648 B, 92% cut)
 
 ```text
-# Before: tkr tsc --noEmit (8,396 B -> 648 B, 92% cut)
+# Before: 40 repeated error blocks across 1 file
 src/errors.ts(5,10): error TS2345: Argument of type '{ ... }' is not assignable...
   Types of property 'id' are incompatible.
     Type 'string' is not assignable to type 'number'.
-... (repeats 40x across the file)
+... (repeats 40x)
 
-# After: every unique error, nested cause, and line reference kept
+# After: every unique error, nested cause, and line number kept
 src/errors.ts error TS2345 (x20, lines 5, 8, 11, 14, 17, 20, 23, 26, +12 more): ...
   Types of property 'id' are incompatible. -> Type 'string' is not assignable to type 'number'.
 tsc: 40 error(s) [TS2345 x40]
 [tkr: compacted 8.2KB -> 648B (92% saved, -76 lines) | raw: /run/user/1000/tokrim/tsc-...raw]
 ```
 
-`tkr` is a single, small, zero-LLM Rust binary supporting **17 CLI tools**: `gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `vitest`, `jest`, `bun test`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `curl`, and `wget` — plus `<cmd> | tkr pipe` for any script output.
-
----
-
-## Real-World Results
-
-We publish **both** numbers so you can trust what you actually save ([REPORT.md](./REPORT.md)):
-
-### 1. Real End-to-End Agentic API Tokens (12 tasks, Gemini API)
-
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 169,727 (baseline) | 26 | 0 | 8 | 13 | 26/30 |
-| `rtk` | 360,647 (**-112.5%**) | 51 | 9 | 24 | 12 | 20/30 |
-| **`tkr`** | **121,499 (28.4% saved)** | **26** | **0** | **8** | **0** | **23/30** |
-
-**66.3% fewer total API tokens than `rtk`**, with **0 repeated calls** and **0 harness spills**. Full command-by-command audit log: [`reports/agent_eval.md`](./reports/agent_eval.md).
-
-### 2. Deterministic Isolated Output Cuts (61 targets, 10 tool suites)
-
-- **Combined:** Raw `2,974,368 B` (~743,592 tok) → **`tkr` `290,135 B` (90.2% cut)** | `rtk` `2,862,103 B` (3.8%)
-- Per-tool breakdowns (each with its own `agent_eval` mini-table):
-  [gh](./reports/gh.md) (83.1%) · [curl/wget](./reports/curl_wget.md) (94.9%) · [kubectl](./reports/kubectl.md) (73.7%) · [glab](./reports/glab.md) (43.3%) · [docker](./reports/docker.md) (53.4%) · [git](./reports/git.md) (81.0%) · [pytest](./reports/pytest.md) (92.1%) · [cargo](./reports/cargo.md) (94.6%) · [jstest](./reports/jstest.md) (66.7%) · [jsdiag](./reports/jsdiag.md) (92.6%)
-
-*(Plain human prose — like a normal issue description — is left untouched so real details stay intact.)*
-
 ---
 
 ## Install
 
-### Homebrew (macOS & Linux)
-
 ```bash
+# Homebrew (macOS & Linux)
 brew install devxdh/tap/tkr
-```
 
-### Cargo (crates.io)
-
-```bash
+# Cargo (crates.io)
 cargo install tokrim
-```
 
-### Install Scripts (SHA-256 Verified)
-
-**Linux & macOS** (installs `tkr` to `~/.local/bin`):
-
-```bash
+# Shell installer — SHA-256 verified (Linux & macOS -> ~/.local/bin)
 curl -fsSL https://raw.githubusercontent.com/devxdh/tokrim/main/install.sh | bash
 ```
 
-**Windows (PowerShell)** (installs `tkr.exe` to `%LOCALAPPDATA%\tokrim\bin`):
-
 ```powershell
+# Windows (PowerShell -> %LOCALAPPDATA%\tokrim\bin)
 irm https://raw.githubusercontent.com/devxdh/tokrim/main/install.ps1 | iex
 ```
 
@@ -102,13 +123,12 @@ cp target/release/tkr ~/.local/bin/tkr
 
 ## Quick Start
 
-### 1. Wire it into your AI agent
-
 ```bash
-tkr init                           # auto-detect installed agents in $HOME
-tkr init --agy --hook --code-mode  # Antigravity plugin rules + PreToolUse hook + Code Mode
-tkr doctor                         # verify upstream binaries, rtk coexistence, and configs
-tkr update                         # upgrade via Homebrew/Cargo/installer and refresh rules
+tkr init                           # auto-detect installed AI agents
+tkr init --agy --hook --code-mode  # Antigravity plugin rules + hook + Code Mode
+tkr doctor                         # check binaries, rtk coexistence, and configs
+tkr stats                          # show cumulative bytes & tokens saved
+tkr update                         # upgrade binary and refresh existing rules
 ```
 
 | Agent | Flag | Installed Path |
@@ -138,51 +158,26 @@ tkr init --remove           # remove tokrim-owned rules cleanly
 
 </details>
 
-### 2. Run commands (or let the hook rewrite them)
-
-```bash
-tkr gh pr view 2356 -R asyncapi/generator -c
-tkr gh run view 48542850387 -R asyncapi/generator --log
-tkr cargo test --locked
-tkr bun test
-tkr tsc --noEmit
-tkr biome check src/
-tkr curl -sL https://docs.rs/memchr/latest/memchr/
-python3 fetch_docs.py | tkr pipe
-```
-
-Check cumulative savings anytime with `tkr stats`.
-
 ---
 
 ## What It Cleans
 
-| Tool / Command | Pipeline | What `tkr` Does |
+| Tool / Command | Pipeline | Behavior |
 | :--- | :--- | :--- |
-| `gh pr/issue/release/repo view`, `glab mr/issue/release/repo view` | **Markdown** | Protects fenced code blocks; strips HTML comments, `<svg>`, `<picture>`, base64 images, badge tables; unfolds `<details><summary>`. |
-| `gh run view --log`, `glab ci trace`, `kubectl logs`/`describe`, `docker logs`/`info` | **Logs / Describe** | Strips ANSI, RFC3339 timestamps (offset-safe), and `##[group]` markers; groups `<job>\t<step>\t` lines; collapses duplicates into `(xN)`. |
-| `gh api`/`--json`, `glab api`, `kubectl -o json`, `docker inspect`/`--format json`, HTTP JSON | **JSON** | Drops `null`/empty fields and noisy metadata (`*_url`, `permissions`, zero `reactions`, `managedFields`, `GraphDriver`). Always emits valid JSON on `stdout`. |
+| `gh pr/issue/release/repo view`, `glab mr/issue/release/repo view` | **Markdown** | Keeps fenced code blocks; strips HTML comments, `<svg>`, `<picture>`, base64 images, badge tables; unfolds `<details>`. |
+| `gh run view --log`, `glab ci trace`, `kubectl logs`/`describe`, `docker logs`/`info` | **Logs / Describe** | Strips ANSI, offset-safe RFC3339 timestamps, and `##[group]`; groups `<job>\t<step>\t`; folds duplicates into `(xN)`. |
+| `gh api`/`--json`, `glab api`, `kubectl -o json`, `docker inspect`/`--format json`, HTTP JSON | **JSON** | Drops `null`/empty fields and metadata (`*_url`, `permissions`, zero `reactions`, `managedFields`, `GraphDriver`). Valid JSON guaranteed on `stdout`. |
 | `curl`, `wget -O-` (HTML) | **HTML** | Isolates `<main>`/`<article>`; drops `<script>`, `<style>`, `<nav>`, `<footer>`, `<aside>`, `<svg>`; converts tables, lists, links, and code blocks to Markdown. |
-| `gh pr diff`, `glab mr diff`, `git diff`/`show`/`log -p` | **Diff** | Replaces lockfile and generated/minified hunks with one-line summaries; keeps source diffs intact. |
-| `git status`, `git log` | **Git** | Strips `(use "git ...")` hints; condenses `git log` stanzas into `<sha10> \| <YYYY-MM-DD> \| <author> \| <subject>`. |
-| `pytest` | **Pytest** | Strips banners and passing rows; keeps warning summaries on passing runs and 100% of `FAILURES`, `ERRORS`, diffs, and captured `stdout`/`stderr`. |
-| `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`) | **Cargo** | Dual-stream (`stdout` + `stderr`). Drops crate progress noise, keeps per-suite pass counts, summarizes `fmt --check` per file, deduplicates warnings into `(xN)`, preserves 100% of errors and failures. |
-| `vitest`, `jest`, `bun test`, `node --test` | **JS/TS Tests** | Dual-stream. Strips ANSI, banners, passing rows, and internal runner frames (`node:internal/test_runner`, `node_modules/vitest`, `node_modules/jest-*`); keeps all failures, diffs, user frames, and `console.log`. |
-| `tsc`, `eslint`, `biome` (`check`/`lint`/`format`/`ci`), `prettier --check` | **JS/TS Diagnostics** | Dual-stream. Groups repeated errors/rules per file with line references, keeps nested `tsc` causes, fix hints, and counts; drops snippet gutters and spacing noise. |
-| `gh`/`glab` lists, `gh pr checks`, `gh run view`, `gh search`, `kubectl get`/`events`/`top`, `docker ps`/`images` | **List** | Compact ` \| ` tables, shortened dates, passing checks/jobs collapsed to counts while keeping failing rows and URLs. |
-| `<cmd> \| tkr pipe` | **Auto-sniff** | Detects JSON, HTML, diffs, logs, or Markdown from `stdin` (or pass `--json`, `--html`, `--md`, `--log`, `--diff`, `--list`). |
+| `gh pr diff`, `glab mr diff`, `git diff`/`show`/`log -p` | **Diff** | Summarizes lockfile and generated/minified hunks; keeps source diffs intact. |
+| `git status`, `git log` | **Git** | Strips `(use "git ...")` hints; condenses `git log` to `<sha10> \| <YYYY-MM-DD> \| <author> \| <subject>`. |
+| `pytest` | **Pytest** | Drops banners and passing rows; keeps warning summaries on pass and 100% of failures, diffs, and captured `stdout`/`stderr`. |
+| `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`) | **Cargo** | Dual-stream. Drops crate progress, keeps per-suite pass counts, summarizes `fmt --check` per file, folds warnings into `(xN)`, keeps all errors. |
+| `vitest`, `jest`, `bun test`, `node --test` | **JS/TS Tests** | Dual-stream. Strips ANSI, banners, passes, and internal runner frames; keeps all failures, diffs, user frames, and `console.log`. |
+| `tsc`, `eslint`, `biome` (`check`/`lint`/`format`/`ci`), `prettier --check` | **JS/TS Diagnostics** | Dual-stream. Groups repeated errors/rules per file with line lists, keeps nested `tsc` causes, fix hints, and counts. |
+| `gh`/`glab` lists, `gh pr checks`, `gh run view`, `gh search`, `kubectl get`/`events`/`top`, `docker ps`/`images` | **List** | Compact ` \| ` tables, shortened dates, passing checks/jobs collapsed while preserving failures and URLs. |
+| `<cmd> \| tkr pipe` | **Auto-sniff** | Detects JSON, HTML, diffs, logs, or Markdown from `stdin` (or `--json`, `--html`, `--md`, `--log`, `--diff`, `--list`). |
 
----
-
-## How It Works
-
-1. **Allowlist routing:** Only known-noisy read-only commands are compacted. Mutating commands (`gh api -X POST`, `git branch new-name`, `eslint --fix`, `prettier --write`), `--jq`, `-o`, `> file` redirects, and binaries pass straight through.
-2. **`.raw` spill recovery:** When output is trimmed or capped, the full untouched raw bytes are saved to a private `0600` file (24h TTL) with a pointer including dropped-line and unshown error counts:
-   ```text
-   [tkr: compacted 228.0KB -> 20.1KB (91% saved, -1,420 lines) | raw: /run/user/1000/tokrim/gh-...raw]
-   ```
-   For JSON pipelines, `stdout` stays valid JSON and the pointer prints strictly to `stderr`.
-3. **Exit codes & streams:** `stdin`, exit codes, and signals are preserved identically. Dual-stream tools (`cargo`, JS/TS tests & diagnostics) compact `stdout` and `stderr` in parallel threads without deadlocking.
+**Safe by default:** mutating commands (`gh api -X POST`, `git branch new-name`, `eslint --fix`, `prettier --write`), `--jq`, `--template`, `-o`, `> file` redirects, and binary streams always pass through untouched.
 
 ---
 
@@ -200,6 +195,6 @@ Check cumulative savings anytime with `tkr stats`.
 
 ## Contributing & License
 
-Contributions are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and the guarded contributor skill [.agents/skills/add-tool/SKILL.md](./.agents/skills/add-tool/SKILL.md).
+Contributions are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and the contributor skill [.agents/skills/add-tool/SKILL.md](./.agents/skills/add-tool/SKILL.md).
 
 Licensed under [MIT](./LICENSE).
