@@ -165,6 +165,9 @@ fn compact_value(val: &mut Value, profile: JsonProfile) {
                     compact_embedded_repo(branch_map);
                 }
                 compact_value(&mut child, profile);
+                if profile == JsonProfile::GitHub && is_github_default_noise(&key, &child) {
+                    continue;
+                }
                 if profile == JsonProfile::GitLab && is_gitlab_default_noise(&key, &child) {
                     continue;
                 }
@@ -286,11 +289,18 @@ fn is_zero_time_stats(val: &Value) -> bool {
 }
 
 /// Returns true for GitHub API metadata keys (`node_id`, `avatar_url`, `_links`, `user_view_type`,
-/// and secondary `*_url` fields).
+/// `permissions`, `performed_via_github_app`, and secondary `*_url` fields).
 fn is_github_noise_key(key: &str) -> bool {
     if matches!(
         key,
-        "node_id" | "gravatar_id" | "avatar_url" | "_links" | "user_view_type"
+        "node_id"
+            | "gravatar_id"
+            | "avatar_url"
+            | "_links"
+            | "user_view_type"
+            | "permissions"
+            | "performed_via_github_app"
+            | "site_admin"
     ) {
         return true;
     }
@@ -303,6 +313,31 @@ fn is_github_noise_key(key: &str) -> bool {
         )
     {
         return true;
+    }
+    false
+}
+
+/// Drops empty/all-zero GitHub reaction summaries (`reactions.total_count == 0`,
+/// `reactionGroups` with `users.totalCount == 0`, and default `type: "User"`).
+fn is_github_default_noise(key: &str, val: &Value) -> bool {
+    if key == "type" && val.as_str() == Some("User") {
+        return true;
+    }
+    if key == "reactions"
+        && let Value::Object(map) = val
+    {
+        return map.get("total_count").and_then(Value::as_u64) == Some(0);
+    }
+    if key == "reactionGroups"
+        && let Value::Array(arr) = val
+    {
+        return arr.iter().all(|item| {
+            item.get("users")
+                .and_then(|u| u.get("totalCount"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                == 0
+        });
     }
     false
 }

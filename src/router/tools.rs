@@ -90,17 +90,43 @@ pub(crate) fn gh_positional_subcommands(args: &[String]) -> (&str, &str) {
     two_positional_subcommands(args, gh_flag_takes_value)
 }
 
+/// Returns true when `gh api` specifies a non-GET HTTP method (`-X POST`, `--method=DELETE`, etc.).
+fn gh_api_is_mutating(args: &[String]) -> bool {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let method = if arg == "-X" || arg == "--method" {
+            iter.next().map(String::as_str)
+        } else if let Some(m) = arg.strip_prefix("--method=") {
+            Some(m)
+        } else {
+            arg.strip_prefix("-X").filter(|&m| !m.is_empty())
+        };
+        if let Some(m) = method
+            && !m.eq_ignore_ascii_case("GET")
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Returns true when the `gh` subcommand is on `tkr`'s compaction allowlist.
 pub(super) fn is_gh_allowlisted(args: &[String]) -> bool {
     let (cmd, sub) = gh_positional_subcommands(args);
+    if cmd == "api" && gh_api_is_mutating(args) {
+        return false;
+    }
     matches!(
         (cmd, sub),
         ("api", _)
-            | ("pr", "view" | "comment" | "diff" | "list" | "checks")
+            | (
+                "pr",
+                "view" | "comment" | "diff" | "list" | "checks" | "status"
+            )
             | ("issue", "view" | "comment" | "list")
             | ("run", "view" | "list")
             | ("workflow", "list" | "view")
-            | ("search", "issues" | "prs" | "code" | "repos")
+            | ("search", "issues" | "prs" | "code" | "repos" | "commits")
             | ("release", "view" | "list")
             | ("repo", "view" | "list")
             | ("cache" | "label" | "gist", "list")

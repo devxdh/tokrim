@@ -2,13 +2,13 @@
 
 **Generated:** 2026-12-20  
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
-**Versions:** `tkr 1.1.0`, `rtk 1.3.0`  
+**Versions:** `tkr 1.1.1`, `rtk 1.3.0`  
 **Harness Simulation:** `HARNESS_SPILL_CHARS=24,000` (mirrors Claude Code / Antigravity `stdout` truncation + temp spill file in all 3 modes)  
 **Tasks Executed:** 10 (0 skipped)  
 
 ### Executive Summary
 
-- **Overall API Tokens:** `tkr` used **116,233** tokens vs `raw` **157,052** (**26.0%** saved) and `rtk` **348,554** (**66.7%** fewer than `rtk`).
+- **Overall API Tokens:** `tkr` used **116,112** tokens vs `raw` **157,052** (**26.1%** saved) and `rtk` **348,554** (**66.7%** fewer than `rtk`).
 - **Reliability:** `tkr` had **2 failed** and **0 repeated** shell calls, compared to `rtk`'s **18 failed** and **9 repeated** calls.
 - **Accuracy:** Ground-truth fact checks passed — `raw` 20/24, `rtk` 14/24, `tkr` 17/24.
 
@@ -20,7 +20,7 @@
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 157,052 (baseline) | 22 | 47 | 0 | 2 | 13 | 1 / 1 / 0 | 1,726,609 B (0.0%) | 20/24 |
 | `rtk` | 348,554 (**-121.9%**) | 47 | 63 | 9 | 18 | 12 | 1 / 1 / 1 | 1,543,446 B (10.6%) | 14/24 |
-| `tkr` | 116,233 (**26.0%**) | 22 | 47 | 0 | 2 | 0 | 1 / 1 / 0 | 252,256 B (85.4%) | 17/24 |
+| `tkr` | 116,112 (**26.1%**) | 22 | 47 | 0 | 2 | 0 | 1 / 1 / 0 | 251,914 B (85.4%) | 17/24 |
 
 ---
 
@@ -40,7 +40,7 @@
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 18,288 (baseline) | 2 | 6 (0 / 0) | 2 | 0 / 0 / 0 | 61,857 B / 61,857 B (**0.0%**) | 2/2 |
 | `rtk` | 36,520 (-99.7%) | 7 | 6 (0 / 0) | 1 | 0 / 0 / 0 | 33,523 B / 61,857 B (**45.8%**) | 2/2 |
-| `tkr` | 13,521 (26.1%) | 2 | 6 (0 / 0) | 0 | 0 / 0 / 0 | 33,691 B / 61,857 B (**45.5%**) | 2/2 |
+| `tkr` | 13,450 (26.5%) | 2 | 6 (0 / 0) | 0 | 0 / 0 / 0 | 33,469 B / 61,857 B (**45.9%**) | 2/2 |
 
 <details><summary>Command-by-command trace</summary>
 
@@ -65,7 +65,7 @@
 - `gh pr checks 2356 -R asyncapi/generator`: 2,333 B -> 29 B
 - `gh pr diff 2356 -R asyncapi/generator`: 958 B -> 958 B
 - `gh pr list -R asyncapi/generator --limit 10`: 1,336 B -> 1,316 B
-- `gh api repos/asyncapi/generator/pulls/2356`: 25,100 B -> 6,164 B
+- `gh api repos/asyncapi/generator/pulls/2356`: 25,100 B -> 5,942 B
 - `gh repo view asyncapi/generator`: 25,522 B -> 20,652 B
 
 </details>
@@ -76,7 +76,7 @@
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 16,569 (baseline) | 2 | 7 (0 / 0) | 1 | 0 / 0 / 0 | 249,255 B / 249,255 B (**0.0%**) | 2/3 |
 | `rtk` | 16,257 (1.9%) | 2 | 7 (0 / 0) | 1 | 0 / 0 / 0 | 248,134 B / 249,255 B (**0.4%**) | 2/3 |
-| `tkr` | 15,955 (3.7%) | 2 | 7 (0 / 0) | 0 | 0 / 0 / 0 | 32,539 B / 249,255 B (**86.9%**) | 2/3 |
+| `tkr` | 15,905 (4.0%) | 2 | 7 (0 / 0) | 0 | 0 / 0 / 0 | 32,419 B / 249,255 B (**87.0%**) | 2/3 |
 
 <details><summary>Command-by-command trace</summary>
 
@@ -106,7 +106,7 @@
 - `gh workflow list -R asyncapi/generator`: 1,823 B -> 1,823 B
 - `gh run list -R asyncapi/generator --limit 5`: 861 B -> 861 B
 - `gh run view 48542850387 -R asyncapi/generator --log`: 233,466 B -> 20,655 B
-- `gh api repos/BurntSushi/ripgrep`: 5,485 B -> 1,634 B
+- `gh api repos/BurntSushi/ripgrep`: 5,485 B -> 1,514 B
 - `gh release view 14.1.0 -R BurntSushi/ripgrep`: 2,976 B -> 2,952 B
 - Missing expected facts: MIT
 
