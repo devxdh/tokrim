@@ -10,7 +10,9 @@ This document is the source of truth for contributors, code reviewers, and AI co
 - [REPORT.md](REPORT.md) — live 15-target benchmark methodology and observed token cuts
 - [architecture.md](architecture.md) — design overview and pipeline boundaries
 - [ci.yml](.github/workflows/ci.yml) — multi-OS format, clippy, and test checks
-- [release.yml](.github/workflows/release.yml) — multi-target release binary builds (`v*` tags)
+- [release.yml](.github/workflows/release.yml) — multi-target release binary builds, GitHub Release, Homebrew tap, and `cargo publish --locked`
+- [release-please.yml](.github/workflows/release-please.yml) — automated Release PRs, version bumps, `CHANGELOG.md`, and `v*` tag creation
+- [lint-pr-title.yml](.github/workflows/lint-pr-title.yml) — enforces Conventional Commit PR titles with lowercase subjects
 
 ---
 
@@ -127,4 +129,4 @@ Every new CLI tool or subcommand added to `tkr` **must** follow these rules:
 
 - **Code comments:** Add concise Rustdoc (`///`) on public functions and types. Reserve inline comments for non-obvious *why* (e.g., `// Why:` explaining `memchr` UTF-8 safety, `std::mem::take` over key cloning, or `alwaysApply: true` for Cursor).
 - **Installers (`install.sh`, `install.ps1`):** Must remain binary-only by default (never silently edit user agent configs unless `tkr init` or `TOKRIM_INIT=1` is explicitly requested), and must verify `SHA256SUMS.txt` before extracting. Run `bash -n install.sh` after any shell script edit.
-- **Releases:** Bump `version` in `Cargo.toml` (and `Cargo.lock`), push `main`, and push a `v*` tag to trigger `.github/workflows/release.yml`.
+- **Releases:** Automated via `release-please` (see `.github/workflows/release-please.yml` and `release-please-config.json`). Merge PRs with Conventional Commit titles (`feat:`, `fix:`, `perf:` trigger bumps; `docs:`, `test:`, `chore:`, `ci:`, `refactor:` do not). Merging the resulting Release PR tags `vX.Y.Z` and invokes `.github/workflows/release.yml` via `workflow_call` (builds 5 targets, publishes GitHub Release + `SHA256SUMS.txt`, updates Homebrew tap, and runs `cargo publish --locked`). Manual `v*` tag pushes still work as a fallback.

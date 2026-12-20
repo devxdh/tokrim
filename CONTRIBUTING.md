@@ -60,8 +60,8 @@ cargo build --release --locked
 ## 4. Pull Request Workflow
 
 1. **Branch from `main`** (e.g., `fix/html-entity-decode`, `feat/gh-search-json`, `docs/readme-update`).
-2. **Use Conventional Commits** for commit messages and PR titles (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`).
-3. **Add a regression test** in `tests/tokrim_tests.rs` for any bug fix or new compaction rule.
+2. **Use Conventional Commits** for commit messages and PR titles with a lowercase subject (enforced by `.github/workflows/lint-pr-title.yml`). `feat:`, `fix:`, `perf:`, and `revert:` trigger automated release bumps via `release-please`; `docs:`, `test:`, `chore:`, `ci:`, `refactor:`, and `style:` do not.
+3. **Add a regression test** in the matching `tests/*.rs` suite for any bug fix or new compaction rule.
 4. **Update `Cargo.lock`** in the same commit if `Cargo.toml` changes (CI runs with `--locked`).
 5. **Run all CI checks before pushing**:
    ```bash
@@ -70,4 +70,14 @@ cargo build --release --locked
    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
    cargo test --locked
    ```
-   *(If your machine has a custom `~/.config/rustfmt/rustfmt.toml`, verify formatting with `HOME=/tmp RUSTUP_HOME=$HOME/.rustup CARGO_HOME=$HOME/.cargo cargo fmt --all -- --check`.)*
+   *(If your machine has a custom `~/.config/rustfmt/rustfmt.toml`, verify formatting with `cargo fmt --all -- --config fn_params_layout=Tall --check`.)*
+
+---
+
+## 5. Automated Releases
+
+Releases are managed by `release-please` (`.github/workflows/release-please.yml` + `release-please-config.json`):
+
+1. PRs merged into `main` with `feat:`, `fix:`, `perf:`, or `revert:` titles update a single **Release PR** that bumps `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`.
+2. Merging the Release PR creates the `vX.Y.Z` tag and triggers `.github/workflows/release.yml` automatically (5-target binary builds, GitHub Release + `SHA256SUMS.txt`, Homebrew tap update, and `cargo publish --locked`).
+3. Non-release PRs (`docs:`, `test:`, `chore:`, `ci:`, `refactor:`) never bump the version or trigger a release.
