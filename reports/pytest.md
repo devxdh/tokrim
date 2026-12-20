@@ -1,7 +1,7 @@
 # Pytest (`pytest`) Benchmark Report
 
-**Generated:** 2026-12-19  
-**Environment:** Linux (x86_64), `tkr 0.9.1`, `rtk 1.3.0`  
+**Generated:** 2026-12-20  
+**Environment:** Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`  
 **Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
 
 ---
@@ -10,16 +10,16 @@
 
 | Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
 | :--- | :--- | ---: | ---: | ---: |
-| `pytest-pass` | `pytest -v /tmp/pytest-sample/test_pass.py` | 3,736 B (~934 tok) | 164 B (95%) | 53 B (**98%**) |
-| `pytest-pass` | `pytest /tmp/pytest-sample/test_pass.py` | 860 B (~215 tok) | 164 B (80%) | 53 B (**93%**) |
-| `pytest-fail` | `pytest -v /tmp/pytest-sample/test_fail.py` | 2,367 B (~592 tok) | 757 B (68%) | 1,380 B (**41%**) |
-| `pytest-fail` | `pytest --tb=short /tmp/pytest-sample/test_fail.py` | 1,801 B (~451 tok) | 757 B (57%) | 1,072 B (**40%**) |
+| `pytest-pass` | `pytest -v /tmp/pytest-sample/test_pass.py` | 8,950 B (~2,238 tok) | 27 B (99%) | 311 B (**96%**) |
+| `pytest-pass` | `pytest /tmp/pytest-sample/test_pass.py` | 6,218 B (~1,555 tok) | 27 B (99%) | 311 B (**94%**) |
+| `pytest-fail` | `pytest -v /tmp/pytest-sample/test_fail.py` | 1,621 B (~406 tok) | 403 B (75%) | 444 B (**72%**) |
+| `pytest-fail` | `pytest --tb=short /tmp/pytest-sample/test_fail.py` | 1,248 B (~312 tok) | 403 B (67%) | 355 B (**71%**) |
 
 ---
 
 ## Totals
 
-- **All 4 targets**: Raw 8,764 B (~2,191 tok) → `tkr` 2,558 B (~640 tok) (**70.8%**) | `rtk` 1,842 B (~461 tok) (79.0%)
+- **All 4 targets**: Raw 18,037 B (~4,510 tok) → `tkr` 1,421 B (~356 tok) (**92.1%**) | `rtk` 860 B (~215 tok) (95.2%)
 
 ---
 

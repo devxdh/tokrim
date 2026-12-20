@@ -23,7 +23,7 @@ src/
   main.rs                   # CLI entrypoint, built-in commands, `run_proxy`, `run_pipe`, `apply_pipeline`
   runner.rs                 # `$PATH` upstream lookup, `fstat` redirect check, 32 MB streaming capture
   router.rs                 # Core routing (`parse_invocation`, `should_bypass`, `select_pipeline`, `sniff_pipe_pipeline`)
-  router/tools.rs           # Tool-specific flag parsers and allowlists (`gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `curl`, `wget`)
+  router/tools.rs           # Tool-specific flag parsers and allowlists (`gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `curl`, `wget`)
   spill.rs                  # 0700/0600 raw log persistence, 24h TTL cleanup, error-focused Tier-2 cap
   stats.rs                  # Append-only savings log (`stats.tsv`) and `tkr stats` summary
   init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`) and `tkr doctor`
@@ -41,6 +41,7 @@ src/
     diff.rs                 # `gh pr diff` / `glab mr diff` / `git diff` lockfile & generated-bundle hunk omission
     git.rs                  # `git status` hint stripping and `git log` one-line stanza compaction
     pytest.rs               # `pytest` cleaner (collapses passes/warnings, preserves 100% of failures/errors)
+    cargo.rs                # `cargo` dual-stream cleaner (aggregates passes, dedups warnings, preserves all errors/failures)
     list.rs                 # Tabular `gh`/`glab`/`kubectl` list and `gh pr checks` compactor
 tests/
   router_and_cli_tests.rs           # Router allowlists, `tkr pipe`, CLI flags, and hook rewriting
@@ -57,7 +58,7 @@ install.sh / install.ps1    # SHA-256 verified installers for Linux/macOS and Wi
 ## 2. Core Contracts (Non-Negotiable Invariants)
 
 1. **Allowlist Over Denylist (`src/router.rs`)**
-   - Only compact explicitly allowlisted `gh` subcommands (`api`, `pr view/comment/diff/list/checks`, `issue view/comment/list`, `run view/list`, `workflow list/view`, `release view/list`, `repo view/list`, `search issues/prs/code/repos`, `cache list`, `label list`, `status`, `gist list`), `glab` subcommands (`api`, `mr view/diff/list/note`, `issue view/list/note`, `ci trace/list/status/get`, `release view/list`, `repo view/list`, `label list`), `kubectl` read-only subcommands (`get`, `describe`, `logs`, `events`, `top`, `api-resources`, `cluster-info`, `explain`, `rollout history/status` without `-f`/`--watch`/`-o yaml`/`jsonpath`), `docker` read-only subcommands (`ps`, `images`, `logs`, `inspect`, `top`, `diff`, `history`, `info`, `search`, `stats --no-stream`, `compose ps/ls/images/top/logs`, `container/image/network/volume/system` read-only subcommands without `-f`/`--follow`/`--watch` or custom non-json `--format`), `git` read-only subcommands (`diff`, `show`, `log`, `status`, `branch`, `stash list/show` without `--porcelain`/`--short`/`--oneline`/`--format`/`--name-only`/`-D`/`-d`), `pytest` (without `--collect-only`/`--pdb`/`--trace`/`-s`/`--capture=no`), and `curl`/`wget` (`-O-`/`-qO-`) HTML/JSON outputs.
+   - Only compact explicitly allowlisted `gh` subcommands (`api`, `pr view/comment/diff/list/checks`, `issue view/comment/list`, `run view/list`, `workflow list/view`, `release view/list`, `repo view/list`, `search issues/prs/code/repos`, `cache list`, `label list`, `status`, `gist list`), `glab` subcommands (`api`, `mr view/diff/list/note`, `issue view/list/note`, `ci trace/list/status/get`, `release view/list`, `repo view/list`, `label list`), `kubectl` read-only subcommands (`get`, `describe`, `logs`, `events`, `top`, `api-resources`, `cluster-info`, `explain`, `rollout history/status` without `-f`/`--watch`/`-o yaml`/`jsonpath`), `docker` read-only subcommands (`ps`, `images`, `logs`, `inspect`, `top`, `diff`, `history`, `info`, `search`, `stats --no-stream`, `compose ps/ls/images/top/logs`, `container/image/network/volume/system` read-only subcommands without `-f`/`--follow`/`--watch` or custom non-json `--format`), `git` read-only subcommands (`diff`, `show`, `log`, `status`, `branch`, `stash list/show` without `--porcelain`/`--short`/`--oneline`/`--format`/`--name-only`/`-D`/`-d`), `pytest` (without `--collect-only`/`--pdb`/`--trace`/`-s`/`--capture=no`), `cargo` (`test`/`t`, `build`/`b`, `check`/`c`, `clippy`, `doc`, `bench`, `fmt --check` without `--message-format=json`/`--nocapture`/`--list`/`-q`), and `curl`/`wget` (`-O-`/`-qO-`) HTML/JSON outputs.
    - Always pass through untouched on `TOKRIM_BYPASS=1`, regular-file `stdout` redirects (`> file` via `S_ISREG`), `--jq`/`--template`/`-o`/`-O`/`-I`/`--web`, non-UTF8 binary payloads, and streams exceeding `MAX_CAPTURE_BYTES` (`32 MB` in `src/runner.rs`).
 
 2. **Valid JSON on `stdout` (`src/main.rs`, `src/spill.rs`, `src/transformer/json.rs`)**

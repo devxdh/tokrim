@@ -1,0 +1,68 @@
+{
+  "id": "git",
+  "title": "Git CLI (`git`) Benchmark Report",
+  "report_path": "reports/git.md",
+  "date": "2026-12-20",
+  "env": "Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`",
+  "notes": [
+    "`git status` strips interactive `(use \"git ...\")` hint lines while preserving branch state and every modified/untracked file.",
+    "`git log` condenses default multi-line commit stanzas into `<sha10> | <YYYY-MM-DD> | <author> | <subject>` while passing `--oneline` and `--format` through untouched.",
+    "`git diff` and `git show` route to `DiffTransformer`, omitting large lockfile/generated hunks while preserving all source diffs and tiny lockfile-only commits."
+  ],
+  "targets": [
+    {
+      "category": "git-status",
+      "name": "git_status",
+      "cmd_display": "git status",
+      "raw_bytes": 246,
+      "rtk_bytes": 47,
+      "rtk_exit": 0,
+      "tkr_bytes": 103
+    },
+    {
+      "category": "git-log",
+      "name": "git_log_20",
+      "cmd_display": "git log -n 20",
+      "raw_bytes": 4422,
+      "rtk_bytes": 1813,
+      "rtk_exit": 0,
+      "tkr_bytes": 2012
+    },
+    {
+      "category": "git-log-p",
+      "name": "git_log_patch_5",
+      "cmd_display": "git log -n 5 -p",
+      "raw_bytes": 82629,
+      "rtk_bytes": 82629,
+      "rtk_exit": 0,
+      "tkr_bytes": 10857
+    },
+    {
+      "category": "git-show",
+      "name": "git_show_head",
+      "cmd_display": "git show HEAD",
+      "raw_bytes": 275,
+      "rtk_bytes": 276,
+      "rtk_exit": 0,
+      "tkr_bytes": 275
+    },
+    {
+      "category": "git-diff",
+      "name": "git_diff_prev",
+      "cmd_display": "git diff HEAD~3..HEAD",
+      "raw_bytes": 94351,
+      "rtk_bytes": 28082,
+      "rtk_exit": 0,
+      "tkr_bytes": 20685
+    },
+    {
+      "category": "git-branch",
+      "name": "git_branch_list",
+      "cmd_display": "git branch -a",
+      "raw_bytes": 805,
+      "rtk_bytes": 358,
+      "rtk_exit": 0,
+      "tkr_bytes": 757
+    }
+  ]
+}

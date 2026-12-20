@@ -1,0 +1,76 @@
+{
+  "id": "curl_wget",
+  "title": "HTTP (`curl` & `wget`) Benchmark Report",
+  "report_path": "reports/curl_wget.md",
+  "date": "2026-12-20",
+  "env": "Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`",
+  "notes": [
+    "HTML pages isolate `<main>` / `<article>` when present, strip `<script>`/`<style>`/`<nav>`/`<footer>`/`<aside>`/`<svg>`, and convert headings, lists, links, tables, and `<pre><code class=\"language-...\">` blocks to Markdown.",
+    "`crates.io` JSON (`~290 KB`) exceeds the `32 KB` default budget after pruning empty fields, so `tkr` structurally trims the `versions` array (`_tkr_truncated: true`), keeps `stdout` valid JSON, and writes the full raw JSON to a `.raw` file on disk."
+  ],
+  "targets": [
+    {
+      "category": "curl-doc",
+      "name": "curl_docs_rs",
+      "cmd_display": "curl -sL https://docs.rs/memchr/latest/memchr/",
+      "raw_bytes": 26444,
+      "rtk_bytes": 26445,
+      "rtk_exit": 0,
+      "tkr_bytes": 8952
+    },
+    {
+      "category": "curl-doc",
+      "name": "curl_cargo_docs",
+      "cmd_display": "curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html",
+      "raw_bytes": 62816,
+      "rtk_bytes": 62816,
+      "rtk_exit": 0,
+      "tkr_bytes": 20655
+    },
+    {
+      "category": "curl-web",
+      "name": "curl_github_html",
+      "cmd_display": "curl -sL https://github.com/asyncapi/generator",
+      "raw_bytes": 380829,
+      "rtk_bytes": 380821,
+      "rtk_exit": 0,
+      "tkr_bytes": 20656
+    },
+    {
+      "category": "curl-web",
+      "name": "curl_wikipedia_rust",
+      "cmd_display": "curl -sL -A tokrim-bench/0.1 'https://en.wikipedia.org/wiki/Rust_(programming_language)'",
+      "raw_bytes": 1083719,
+      "rtk_bytes": 1083720,
+      "rtk_exit": 0,
+      "tkr_bytes": 11729
+    },
+    {
+      "category": "curl-api",
+      "name": "curl_crates_io_json",
+      "cmd_display": "curl -sL -A tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+      "raw_bytes": 289559,
+      "rtk_bytes": 289560,
+      "rtk_exit": 0,
+      "tkr_bytes": 19767
+    },
+    {
+      "category": "wget-doc",
+      "name": "wget_docs_rs",
+      "cmd_display": "wget -qO- https://docs.rs/memchr/latest/memchr/",
+      "raw_bytes": 26444,
+      "rtk_bytes": 26444,
+      "rtk_exit": 0,
+      "tkr_bytes": 8952
+    },
+    {
+      "category": "wget-api",
+      "name": "wget_crates_io_json",
+      "cmd_display": "wget -qO- -U tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+      "raw_bytes": 289559,
+      "rtk_bytes": 289559,
+      "rtk_exit": 0,
+      "tkr_bytes": 19767
+    }
+  ]
+}

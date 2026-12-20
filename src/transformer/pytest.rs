@@ -85,7 +85,6 @@ fn compact_pytest(input: &str) -> String {
             }
             if lower == "short test summary info" {
                 section = Section::SummaryInfo;
-                out.push_str("=== summary ===\n");
                 continue;
             }
             if is_final_summary_title(&lower) {
@@ -113,13 +112,26 @@ fn compact_pytest(input: &str) -> String {
                 out.push('\n');
             }
             Section::Errors | Section::Failures => {
-                // Shorten 80-char `____ test_name ____` and `---- Captured stdout ----` dividers.
+                // Shorten 80-char `____ test_name ____` and `---- Captured stdout ----` dividers
+                // and strip redundant 4-space pytest indentation while keeping stdout/diffs intact.
                 if let Some(title) = parse_section_banner(trimmed, '_') {
-                    out.push_str(&format!("--- {} ---\n", title));
+                    out.push_str(&format!("[{}]\n", title));
                 } else if let Some(title) = parse_section_banner(trimmed, '-') {
-                    out.push_str(&format!("-- {} --\n", title));
-                } else {
-                    out.push_str(line);
+                    let short = title
+                        .replace("Captured stdout call", "stdout")
+                        .replace("Captured stderr call", "stderr")
+                        .replace("Captured log call", "log");
+                    out.push_str(&format!("{short}:\n"));
+                } else if !trimmed.is_empty() {
+                    let compact = line.strip_prefix("    ").unwrap_or(line);
+                    let compact = if let Some(rest) = compact.strip_prefix("> ") {
+                        format!("> {}", rest.trim_start())
+                    } else if let Some(rest) = compact.strip_prefix("E ") {
+                        format!("E {}", rest.trim_start())
+                    } else {
+                        compact.to_string()
+                    };
+                    out.push_str(&compact);
                     out.push('\n');
                 }
             }
@@ -142,12 +154,12 @@ fn compact_pytest(input: &str) -> String {
                 }
             }
             Section::SummaryInfo => {
-                // On failing runs, keep FAILED/ERROR lines only; skip verbose XFAIL/SKIPPED noise unless no summary line.
-                if trimmed.starts_with("FAILED ")
-                    || trimmed.starts_with("ERROR ")
-                    || (has_failures_or_errors && trimmed.starts_with("WARNING "))
+                // Skip redundant FAILED/ERROR summary lines when full ERRORS/FAILURES sections are present.
+                if !has_failures_or_errors
+                    && (trimmed.starts_with("FAILED ") || trimmed.starts_with("ERROR "))
                 {
-                    out.push_str(trimmed);
+                    let concise = trimmed.split(" - ").next().unwrap_or(trimmed);
+                    out.push_str(concise);
                     out.push('\n');
                 }
             }
@@ -173,10 +185,28 @@ fn compact_pytest(input: &str) -> String {
                 }
             }
         } else {
-            let unique = warnings.len();
-            let total: usize = warnings.iter().map(|(_, c)| *c).sum();
-            if total > 0 && !summary_line.contains("warning") {
-                out.push_str(&format!("warnings: {} ({} unique)\n", total, unique));
+            // Surface up to 2 folded unique warning messages on passing runs so agents
+            // don't spend a full `read_file` turn inspecting `.raw` just to check warnings.
+            let shown = warnings
+                .iter()
+                .filter(|(msg, _)| {
+                    (msg.contains("Warning:") || msg.contains("warning:"))
+                        && !msg.contains("site-packages")
+                })
+                .take(2);
+            let mut emitted = 0usize;
+            for (msg, count) in shown {
+                emitted += 1;
+                if *count > 1 {
+                    out.push_str(&format!("warning: {msg} (x{count})\n"));
+                } else {
+                    out.push_str(&format!("warning: {msg}\n"));
+                }
+            }
+            if emitted == 0 && !summary_line.contains("warning") {
+                let unique = warnings.len();
+                let total: usize = warnings.iter().map(|(_, c)| *c).sum();
+                out.push_str(&format!("warnings: {total} ({unique} unique)\n"));
             }
         }
     }

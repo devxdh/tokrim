@@ -1,7 +1,7 @@
 # GitLab CLI (`glab`) Benchmark Report
 
-**Generated:** 2026-12-18  
-**Environment:** Linux (x86_64), `tkr 0.9.0`, `rtk 1.3.0`  
+**Generated:** 2026-12-20  
+**Environment:** Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`  
 **Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
 
 ---
@@ -10,20 +10,20 @@
 
 | Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
 | :--- | :--- | ---: | ---: | ---: |
-| `glab-mr` | `glab mr list -R gitlab-org/cli --per-page 10` | 1,416 B (~354 tok) | 875 B (38%) | 1,394 B (**1%**) |
-| `glab-issue` | `glab issue list -R gitlab-org/cli --per-page 10` | 2,272 B (~568 tok) | 0 B *(exit 1)* | 2,272 B (**0%**) |
-| `glab-rel` | `glab release list -R gitlab-org/cli` | 1,155 B (~289 tok) | 628 B (45%) | 766 B (**33%**) |
+| `glab-mr` | `glab mr list -R gitlab-org/cli --per-page 10` | 1,476 B (~369 tok) | 850 B (42%) | 1,454 B (**1%**) |
+| `glab-issue` | `glab issue list -R gitlab-org/cli --per-page 10` | 2,281 B (~571 tok) | 0 B *(exit 1)* | 2,281 B (**0%**) |
+| `glab-rel` | `glab release list -R gitlab-org/cli` | 1,158 B (~290 tok) | 631 B (45%) | 769 B (**33%**) |
 | `glab-api` | `glab api projects/gitlab-org%2Fcli` | 970 B (~243 tok) | 970 B (0%) | 745 B (**23%**) |
-| `glab-api` | `glab api 'projects/gitlab-org%2Fcli/merge_requests?per_page=5'` | 28,670 B (~7,168 tok) | 28,670 B (0%) | 8,996 B (**68%**) |
-| `glab-api` | `glab api 'projects/gitlab-org%2Fcli/issues?per_page=5'` | 23,815 B (~5,954 tok) | 23,815 B (0%) | 17,760 B (**25%**) |
-| `glab-api` | `glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=10'` | 3,345 B (~837 tok) | 3,345 B (0%) | 3,225 B (**3%**) |
+| `glab-api` | `glab api 'projects/gitlab-org%2Fcli/merge_requests?per_page=5'` | 32,001 B (~8,001 tok) | 32,001 B (0%) | 9,702 B (**69%**) |
+| `glab-api` | `glab api 'projects/gitlab-org%2Fcli/issues?per_page=5'` | 26,119 B (~6,530 tok) | 26,119 B (0%) | 19,984 B (**23%**) |
+| `glab-api` | `glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=10'` | 3,452 B (~863 tok) | 3,452 B (0%) | 3,332 B (**3%**) |
 
 ---
 
 ## Totals
 
-- **All 7 targets**: Raw 61,643 B (~15,411 tok) → `tkr` 35,158 B (~8,790 tok) (**43.0%**) | `rtk` 58,303 B (~14,576 tok) (5.4%)
-- **Targets where both succeeded (6)**: Raw 59,371 B (~14,843 tok) → `tkr` 32,886 B (~8,222 tok) (**44.6%**) | `rtk` 58,303 B (~14,576 tok) (1.8%)
+- **All 7 targets**: Raw 67,457 B (~16,865 tok) → `tkr` 38,267 B (~9,567 tok) (**43.3%**) | `rtk` 64,023 B (~16,006 tok) (5.1%)
+- **Targets where both succeeded (6)**: Raw 65,176 B (~16,294 tok) → `tkr` 35,986 B (~8,997 tok) (**44.8%**) | `rtk` 64,023 B (~16,006 tok) (1.8%)
 
 ---
 

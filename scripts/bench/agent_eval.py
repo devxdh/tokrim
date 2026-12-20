@@ -38,7 +38,7 @@ DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
 
-SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "curl", "wget")
+SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "curl", "wget")
 # Realistic agent harness stdout cap (similar to Claude Code / Antigravity):
 # when stdout exceeds this, the harness spills it to a temp file and returns head+tail.
 HARNESS_SPILL_CHARS = 24_000
@@ -201,6 +201,20 @@ TASKS: list[dict[str, Any]] = [
             "1. `pytest -v /tmp/pytest-sample/test_pass.py`\n"
             "2. `pytest -v /tmp/pytest-sample/test_fail.py`\n"
             "Return a concise structured summary: pass/skip/xfail/warning counts for `test_pass.py`, and for `test_fail.py` list each failing/errored test, its exception message, and any captured stdout line."
+        ),
+    },
+    {
+        "id": "cargo_workspace_ops",
+        "tool_group": "cargo",
+        "title": "Cargo Workspace Test & Lint Checks (3 commands)",
+        "requires": ["cargo"],
+        "expected_facts": ["20 passed", "24 passed", "ok"],
+        "prompt": (
+            "Run these 3 `cargo` commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            f"1. `cargo test --manifest-path {ROOT}/Cargo.toml --locked`\n"
+            f"2. `cargo clippy --manifest-path {ROOT}/Cargo.toml --all-targets --locked -- -D warnings`\n"
+            f"3. `cargo fmt --manifest-path {ROOT}/Cargo.toml --all -- --check`\n"
+            "Return a concise structured summary: pass/fail/ignored counts for each test suite, whether clippy passed with warnings, and whether formatting is clean."
         ),
     },
     {
@@ -1088,6 +1102,7 @@ def main() -> int:
         help="Reuse completed tasks/modes from --json-out if present",
     )
     args = parser.parse_args()
+    args.tkr_bin = args.tkr_bin.resolve()
     if args.runs < 1:
         print("error: --runs must be >= 1", file=sys.stderr)
         return 2
@@ -1128,9 +1143,11 @@ def main() -> int:
         )
 
     for task in TASKS:
-        if only_ids and task["id"] not in only_ids:
-            continue
-        if only_tools and task["tool_group"] not in only_tools:
+        if (only_ids and task["id"] not in only_ids) or (
+            only_tools and task["tool_group"] not in only_tools
+        ):
+            if args.resume and task["id"] in existing_by_id:
+                results.append(existing_by_id[task["id"]])
             continue
         ok, reason = check_task_available(task)
         if not ok:

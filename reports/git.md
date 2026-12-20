@@ -1,7 +1,7 @@
 # Git CLI (`git`) Benchmark Report
 
-**Generated:** 2026-12-18  
-**Environment:** Linux (x86_64), `tkr 0.9.0`, `rtk 1.3.0`  
+**Generated:** 2026-12-20  
+**Environment:** Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`  
 **Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
 
 ---
@@ -10,18 +10,18 @@
 
 | Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
 | :--- | :--- | ---: | ---: | ---: |
-| `git-status` | `git status` | 492 B (~123 tok) | 93 B (81%) | 219 B (**55%**) |
-| `git-log` | `git log -n 20` | 4,576 B (~1,144 tok) | 2,027 B (55%) | 2,200 B (**51%**) |
-| `git-log-p` | `git log -n 5 -p` | 97,659 B (~24,415 tok) | 97,659 B (0%) | 20,642 B (**78%**) |
-| `git-show` | `git show HEAD` | 41,536 B (~10,384 tok) | 31,434 B (24%) | 20,642 B (**50%**) |
-| `git-diff` | `git diff HEAD~3..HEAD` | 77,914 B (~19,479 tok) | 37,143 B (52%) | 20,642 B (**73%**) |
-| `git-branch` | `git branch -a` | 403 B (~101 tok) | 202 B (49%) | 379 B (**5%**) |
+| `git-status` | `git status` | 246 B (~62 tok) | 47 B (80%) | 103 B (**58%**) |
+| `git-log` | `git log -n 20` | 4,422 B (~1,106 tok) | 1,813 B (59%) | 2,012 B (**54%**) |
+| `git-log-p` | `git log -n 5 -p` | 82,629 B (~20,658 tok) | 82,629 B (0%) | 10,857 B (**86%**) |
+| `git-show` | `git show HEAD` | 275 B (~69 tok) | 276 B (0%) | 275 B (**0%**) |
+| `git-diff` | `git diff HEAD~3..HEAD` | 94,351 B (~23,588 tok) | 28,082 B (70%) | 20,685 B (**78%**) |
+| `git-branch` | `git branch -a` | 805 B (~202 tok) | 358 B (55%) | 757 B (**5%**) |
 
 ---
 
 ## Totals
 
-- **All 6 targets**: Raw 222,580 B (~55,645 tok) → `tkr` 64,724 B (~16,181 tok) (**70.9%**) | `rtk` 168,558 B (~42,140 tok) (24.3%)
+- **All 6 targets**: Raw 182,728 B (~45,682 tok) → `tkr` 34,689 B (~8,673 tok) (**81.0%**) | `rtk` 113,205 B (~28,302 tok) (38.0%)
 
 ---
 

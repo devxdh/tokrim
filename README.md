@@ -1,6 +1,6 @@
 # tokrim (`tkr`)
 
-**Strip noise from `gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `curl`, and `wget` output before your AI coding agent reads it.**
+**Strip noise from `gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `curl`, and `wget` output before your AI coding agent reads it.**
 
 [![CI](https://github.com/devxdh/tokrim/actions/workflows/ci.yml/badge.svg)](https://github.com/devxdh/tokrim/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/devxdh/tokrim)](https://github.com/devxdh/tokrim/releases)
@@ -14,7 +14,7 @@
 
 When an AI agent runs `gh run view --log`, `gh pr view`, `gh api`, or `curl`, most of what comes back is noise: website navbars, `<script>` tags, base64 images, bot footers, RFC3339 timestamps, and null JSON fields.
 
-`tkr` is a small, single-binary Rust proxy that sits in front of `gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `curl`, and `wget`. It cleans output locally using fixed format rules—while keeping code blocks, error traces, valid JSON, and exit codes intact, and saving the raw output to disk if the agent ever needs to `grep` something back.
+`tkr` is a small, single-binary Rust proxy that sits in front of `gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `curl`, and `wget`. It cleans output locally using fixed format rules—while keeping code blocks, error traces, valid JSON, and exit codes intact, and saving the raw output to disk if the agent ever needs to `grep` something back.
 
 ---
 
@@ -144,6 +144,7 @@ Measured on live GitHub, GitLab, Kubernetes, and HTTPS targets (see [REPORT.md](
 | `gh pr diff`, `glab mr diff`, `git diff`, `git show`, `git log -p` | **Diff** | Replaces lockfile (`Cargo.lock`, `package-lock.json`, `yarn.lock`, etc.) and generated/minified (`*.min.js`, `*.snap`, `*.pb.go`, `*.map`) hunks with one-line summaries; keeps source diffs intact (and keeps tiny lockfile-only diffs inline). |
 | `git status`, `git log` | **Git** | Strips `(use "git ...")` hints from `git status` without hiding any file; condenses `git log` stanzas into `<sha10> \| <YYYY-MM-DD> \| <author> \| <subject>`. |
 | `pytest` | **Pytest** | Strips ANSI, session banners, passing progress/verbose lines, and duplicate warnings into `(xN)`; preserves 100% of `FAILURES`, `ERRORS`, assertion diffs, and captured stdout/stderr for failing tests. |
+| `cargo` | **Cargo** | Dual-stream compaction (`stdout` + `stderr`) for `test`, `build`, `check`, `clippy`, `doc`, `bench`, and `fmt --check`. Drops crate progress noise, aggregates passing suites into one line, and deduplicates warnings into `(xN)` while preserving 100% of errors and failing tests. |
 | `gh`/`glab` lists, `gh pr checks`, `gh search`, `kubectl get`/`events`/`top`, `docker ps`/`images`/`system df` | **List** | Collapses tab or multi-space padding into ` \| `-separated columns, trims `YYYY-MM-DDTHH:MM:SSZ` timestamps to `YYYY-MM-DD`, and summarizes passing `gh pr checks` while keeping failing rows. |
 | `<cmd> \| tkr pipe` | **Auto-sniff** | Detects JSON, HTML, diffs, CI logs, or Markdown from `stdin` (or accepts `--json`, `--html`, `--md`, `--log`, `--diff`, `--list`). |
 

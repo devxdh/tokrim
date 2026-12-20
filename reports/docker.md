@@ -1,7 +1,7 @@
 # Docker CLI (`docker`) Benchmark Report
 
-**Generated:** 2026-12-18  
-**Environment:** Linux (x86_64), `tkr 0.9.0`, `rtk 1.3.0`  
+**Generated:** 2026-12-20  
+**Environment:** Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`  
 **Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
 
 ---

@@ -480,7 +480,8 @@ tests/test_a.py::test_one\n\
     assert!(!out.contains("platform linux"));
     assert!(!out.contains("test_one PASSED"));
     assert!(!out.contains("docs.pytest.org"));
-    assert_eq!(out.trim(), "2 passed, 1 skipped, 1 warning in 0.08s");
+    assert!(out.contains("2 passed, 1 skipped, 1 warning in 0.08s"));
+    assert!(out.contains("DeprecationWarning: old api"));
 }
 
 #[test]
@@ -526,7 +527,7 @@ ERROR tests/test_fail.py::test_err - RuntimeError: db connection refused\n\
     assert!(out.contains("=== FAILURES ==="));
     assert!(out.contains("debug before assert"));
     assert!(out.contains("AssertionError: assert 4 == 5"));
-    assert!(out.contains("FAILED tests/test_fail.py::test_add"));
+    assert!(out.contains("[test_add]"));
     assert!(out.contains("1 failed, 1 passed, 1 error in 0.07s"));
 }
 
@@ -614,4 +615,33 @@ test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; 
     assert!(out.contains("test gamma ... FAILED"));
     assert!(out.contains("assertion `left == right` failed"));
     assert!(out.contains("test result: FAILED. 1 passed; 1 failed; 1 ignored"));
+}
+
+#[test]
+fn cargo_transformer_summarizes_fmt_check_diffs_per_file() {
+    use tokrim::transformer::cargo::CargoTransformer;
+
+    let raw = "\
+Diff in /repo/src/a.rs:10:\n\
+-fn a(x: i32) {}\n\
++fn a(\n\
++    x: i32,\n\
++) {}\n\
+Diff in /repo/src/a.rs:25:\n\
+-let y = 1;\n\
++let y = 2;\n\
+Diff in /repo/src/b.rs:7:\n\
+-let z = 3;\n\
++let z = 4;\n";
+
+    let ctx = TransformContext {
+        tool: "cargo",
+        args: &s(&["fmt", "--all", "--", "--check"]),
+    };
+    let res = CargoTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(out.contains("cargo fmt --check: 2 file(s), 3 diff hunk(s)"));
+    assert!(out.contains("/repo/src/a.rs (2 hunks, lines 10, 25)"));
+    assert!(out.contains("/repo/src/b.rs (1 hunk, lines 7)"));
 }

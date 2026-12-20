@@ -339,6 +339,39 @@
           "cmd": ["pytest", "--tb=short", "/tmp/pytest-sample/test_fail.py"]
         }
       ]
+    },
+    {
+      "id": "cargo",
+      "title": "Cargo (`cargo`) Benchmark Report",
+      "report_path": "reports/cargo.md",
+      "requires_bin": "cargo",
+      "notes": [
+        "Runs against the `tokrim` workspace itself (`cargo test`, `check`, `clippy`, `fmt --check`).",
+        "`tkr cargo` compacts both `stdout` (test runner output) and `stderr` (compiler progress and warnings) while preserving 100% of errors, spans, and failing test output.",
+        "`run.py` measures `stdout` bytes; `cargo check`/`clippy` write compiler progress to `stderr`, which `tkr` also compacts live."
+      ],
+      "targets": [
+        {
+          "category": "cargo-test",
+          "name": "cargo_test_locked",
+          "cmd": ["cargo", "test", "--locked"]
+        },
+        {
+          "category": "cargo-test",
+          "name": "cargo_test_router",
+          "cmd": ["cargo", "test", "--locked", "--test", "router_and_cli_tests"]
+        },
+        {
+          "category": "cargo-test",
+          "name": "cargo_test_transformer",
+          "cmd": ["cargo", "test", "--locked", "--test", "transformer_text_tests"]
+        },
+        {
+          "category": "cargo-fmt",
+          "name": "cargo_fmt_check",
+          "cmd": ["cargo", "fmt", "--all", "--", "--check"]
+        }
+      ]
     }
   ]
 }

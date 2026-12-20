@@ -1,0 +1,77 @@
+{
+  "id": "docker",
+  "title": "Docker CLI (`docker`) Benchmark Report",
+  "report_path": "reports/docker.md",
+  "date": "2026-12-20",
+  "env": "Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`",
+  "notes": [
+    "Skipped automatically when no Docker daemon is reachable.",
+    "`inspect` and `--format json` use `JsonProfile::Docker` to strip `GraphDriver` overlay paths, zero resource limits, and default-false state/config flags while preserving `ExitCode` and `Error`.",
+    "`logs` / `compose logs` use `LogsTransformer` (bypassed on `-f`/`--follow`), `info` uses `DescribeTransformer`, and `ps`/`images`/`network ls`/`system df` use `ListTransformer`."
+  ],
+  "targets": [
+    {
+      "category": "docker-info",
+      "name": "docker_info",
+      "cmd_display": "docker info",
+      "raw_bytes": 1552,
+      "rtk_bytes": 1552,
+      "rtk_exit": 0,
+      "tkr_bytes": 1535
+    },
+    {
+      "category": "docker-json",
+      "name": "docker_info_json",
+      "cmd_display": "docker info --format json",
+      "raw_bytes": 10422,
+      "rtk_bytes": 10422,
+      "rtk_exit": 0,
+      "tkr_bytes": 2594
+    },
+    {
+      "category": "docker-ps",
+      "name": "docker_ps",
+      "cmd_display": "docker ps -a",
+      "raw_bytes": 71,
+      "rtk_bytes": 20,
+      "rtk_exit": 0,
+      "tkr_bytes": 71
+    },
+    {
+      "category": "docker-img",
+      "name": "docker_images",
+      "cmd_display": "docker images",
+      "raw_bytes": 544,
+      "rtk_bytes": 114,
+      "rtk_exit": 0,
+      "tkr_bytes": 520
+    },
+    {
+      "category": "docker-net",
+      "name": "docker_network_ls",
+      "cmd_display": "docker network ls",
+      "raw_bytes": 205,
+      "rtk_bytes": 205,
+      "rtk_exit": 0,
+      "tkr_bytes": 205
+    },
+    {
+      "category": "docker-vol",
+      "name": "docker_volume_ls",
+      "cmd_display": "docker volume ls",
+      "raw_bytes": 1658,
+      "rtk_bytes": 1658,
+      "rtk_exit": 0,
+      "tkr_bytes": 1658
+    },
+    {
+      "category": "docker-df",
+      "name": "docker_system_df",
+      "cmd_display": "docker system df",
+      "raw_bytes": 276,
+      "rtk_bytes": 276,
+      "rtk_exit": 0,
+      "tkr_bytes": 276
+    }
+  ]
+}

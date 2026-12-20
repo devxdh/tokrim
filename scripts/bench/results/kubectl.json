@@ -1,0 +1,87 @@
+{
+  "id": "kubectl",
+  "title": "Kubernetes (`kubectl`) Benchmark Report",
+  "report_path": "reports/kubectl.md",
+  "date": "2026-12-20",
+  "env": "Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`",
+  "notes": [
+    "Skipped automatically when no Kubernetes cluster is reachable.",
+    "`-o json` uses `JsonProfile::Kubernetes` to strip `managedFields`, `last-applied-configuration`, `uid`, `resourceVersion`, and empty fields while keeping `stdout` valid JSON.",
+    "`describe` collapses `Key:   Value` padding, omits `<none>`/`<unset>` leaf fields and `last-applied-configuration`, and compacts `Conditions:`/`Events:` tables.",
+    "Space-padded tables (`get`, `events`, `top`, `api-resources`) collapse multi-space padding into ` | ` while keeping single spaces inside cells."
+  ],
+  "targets": [
+    {
+      "category": "k8s-table",
+      "name": "kubectl_get_pods",
+      "cmd_display": "kubectl get pods -A",
+      "raw_bytes": 1040,
+      "rtk_bytes": 10,
+      "rtk_exit": 0,
+      "tkr_bytes": 694
+    },
+    {
+      "category": "k8s-wide",
+      "name": "kubectl_get_pods_wide",
+      "cmd_display": "kubectl get pods -A -o wide",
+      "raw_bytes": 1699,
+      "rtk_bytes": 1699,
+      "rtk_exit": 0,
+      "tkr_bytes": 1254
+    },
+    {
+      "category": "k8s-all",
+      "name": "kubectl_get_all",
+      "cmd_display": "kubectl get all -A",
+      "raw_bytes": 2377,
+      "rtk_bytes": 2377,
+      "rtk_exit": 0,
+      "tkr_bytes": 1643
+    },
+    {
+      "category": "k8s-json",
+      "name": "kubectl_get_pods_json",
+      "cmd_display": "kubectl get pods -A -o json",
+      "raw_bytes": 118159,
+      "rtk_bytes": 118159,
+      "rtk_exit": 0,
+      "tkr_bytes": 18893
+    },
+    {
+      "category": "k8s-json",
+      "name": "kubectl_get_deployments_json",
+      "cmd_display": "kubectl get deployments -A -o json",
+      "raw_bytes": 17943,
+      "rtk_bytes": 17943,
+      "rtk_exit": 0,
+      "tkr_bytes": 5477
+    },
+    {
+      "category": "k8s-desc",
+      "name": "kubectl_describe_node",
+      "cmd_display": "kubectl describe node",
+      "raw_bytes": 4985,
+      "rtk_bytes": 4985,
+      "rtk_exit": 0,
+      "tkr_bytes": 3917
+    },
+    {
+      "category": "k8s-events",
+      "name": "kubectl_events",
+      "cmd_display": "kubectl events -A",
+      "raw_bytes": 8628,
+      "rtk_bytes": 8628,
+      "rtk_exit": 0,
+      "tkr_bytes": 6464
+    },
+    {
+      "category": "k8s-meta",
+      "name": "kubectl_api_resources",
+      "cmd_display": "kubectl api-resources",
+      "raw_bytes": 7554,
+      "rtk_bytes": 7554,
+      "rtk_exit": 0,
+      "tkr_bytes": 4337
+    }
+  ]
+}

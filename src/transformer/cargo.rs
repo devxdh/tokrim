@@ -33,6 +33,9 @@ impl Transformer for CargoTransformer {
 }
 
 fn compact_cargo(input: &str) -> String {
+    if let Some(fmt_summary) = compact_cargo_fmt(input) {
+        return fmt_summary;
+    }
     if !looks_like_cargo(input) {
         return input.to_string();
     }
@@ -41,7 +44,9 @@ fn compact_cargo(input: &str) -> String {
     let mut out = String::with_capacity(input.len() / 2);
     let mut warnings: Vec<(String, usize)> = Vec::new();
     let mut in_failures_block = false;
-    let mut pending_empty_suite = false;
+    let mut has_error_or_warning = false;
+    let mut ok_suites: Vec<(usize, usize)> = Vec::new();
+    let mut running_count = 0usize;
     let mut i = 0;
 
     while i < lines.len() {
@@ -68,31 +73,35 @@ fn compact_cargo(input: &str) -> String {
 
         if trimmed == "failures:" {
             in_failures_block = true;
-            pending_empty_suite = false;
+            has_error_or_warning = true;
             out.push_str(line);
             out.push('\n');
             i += 1;
             continue;
         }
 
-        // Collapse empty `running 0 tests` + `test result: ok. 0 passed; 0 failed; ...` noise blocks.
-        if trimmed == "running 0 tests" {
-            pending_empty_suite = true;
+        // Aggregate passing test suites into one compact summary line.
+        if trimmed.starts_with("running ") && trimmed.ends_with(" tests")
+            || trimmed == "running 1 test"
+        {
             i += 1;
             continue;
         }
-        if pending_empty_suite && trimmed.is_empty() {
+        if let Some((passed, ignored)) = parse_ok_test_result(trimmed) {
+            if passed > 0 || ignored > 0 {
+                ok_suites.push((passed, ignored));
+            }
             i += 1;
             continue;
         }
-        if pending_empty_suite && trimmed.starts_with("test result: ok. 0 passed; 0 failed;") {
-            pending_empty_suite = false;
+
+        // Count `Running ...` / `Doc-tests ...` headers; collapse them unless diagnostics occur.
+        if trimmed.starts_with("Running ") && trimmed.contains("target/")
+            || trimmed.starts_with("Doc-tests ")
+        {
+            running_count += 1;
             i += 1;
             continue;
-        }
-        if pending_empty_suite {
-            pending_empty_suite = false;
-            out.push_str("running 0 tests\n");
         }
 
         // Drop high-volume crate/download/doc progress noise.
@@ -101,7 +110,7 @@ fn compact_cargo(input: &str) -> String {
             continue;
         }
 
-        // Drop verbose passing/ignored individual test lines (counts remain in `test result:`).
+        // Drop verbose passing/ignored individual test lines (counts remain in summary).
         if is_passing_test_line(trimmed) {
             i += 1;
             continue;
@@ -109,6 +118,7 @@ fn compact_cargo(input: &str) -> String {
 
         // Always keep compiler errors and their full diagnostic block verbatim.
         if is_error_header(trimmed) {
+            has_error_or_warning = true;
             out.push_str(line);
             out.push('\n');
             i += 1;
@@ -132,6 +142,7 @@ fn compact_cargo(input: &str) -> String {
 
         // Capture warning blocks and deduplicate identical ones into `(xN)`.
         if trimmed.starts_with("warning:") && !is_warning_summary(trimmed) {
+            has_error_or_warning = true;
             let mut block = String::new();
             block.push_str(line);
             block.push('\n');
@@ -160,10 +171,42 @@ fn compact_cargo(input: &str) -> String {
             continue;
         }
 
-        // Keep warning summary lines, `Finished`, `Running`, `Doc-tests`, `test ... FAILED`, etc.
+        // Keep warning summary lines, `Finished`, `test ... FAILED`, etc.
         out.push_str(line);
         out.push('\n');
         i += 1;
+    }
+
+    if !ok_suites.is_empty() {
+        // Keep one ultra-compact line per non-empty suite so agents still see per-suite counts.
+        let summary: Vec<String> = ok_suites
+            .iter()
+            .map(|&(p, ig)| {
+                if ig > 0 {
+                    format!("{p} passed, {ig} ignored")
+                } else {
+                    format!("{p} passed")
+                }
+            })
+            .collect();
+        if summary.len() == 1 {
+            out.push_str(&format!("ok: {}\n", summary[0]));
+        } else {
+            let total_p: usize = ok_suites.iter().map(|&(p, _)| p).sum();
+            let total_ig: usize = ok_suites.iter().map(|&(_, ig)| ig).sum();
+            if total_ig > 0 {
+                out.push_str(&format!(
+                    "ok: {total_p} passed, {total_ig} ignored [{}]\n",
+                    summary.join("; ")
+                ));
+            } else {
+                out.push_str(&format!("ok: {total_p} passed [{}]\n", summary.join("; ")));
+            }
+        }
+    }
+
+    if running_count > 0 && has_error_or_warning {
+        out.push_str(&format!("(ran {running_count} target(s))\n"));
     }
 
     if !warnings.is_empty() {
@@ -186,6 +229,67 @@ fn compact_cargo(input: &str) -> String {
     }
 
     collapse_blank_lines(&out)
+}
+
+/// Compacts `cargo fmt --check` (`Diff in <file>:<line>:`) into a per-file hunk summary.
+/// Returns `None` when the input is not `rustfmt` check output.
+fn compact_cargo_fmt(input: &str) -> Option<String> {
+    if !input.lines().any(|l| l.starts_with("Diff in ")) {
+        return None;
+    }
+    let mut files: Vec<(String, Vec<String>)> = Vec::new();
+    let mut total_hunks = 0usize;
+
+    for raw_line in input.lines() {
+        let line = raw_line.trim_end();
+        let Some(rest) = line.strip_prefix("Diff in ") else {
+            continue;
+        };
+        let loc = rest.trim_end_matches(':');
+        let (path, line_no) = match loc.rsplit_once(':') {
+            Some((p, n)) if n.chars().all(|c| c.is_ascii_digit()) => (p, n),
+            _ => (loc, ""),
+        };
+        total_hunks += 1;
+        if let Some((_, lines)) = files.iter_mut().find(|(p, _)| p == path) {
+            if !line_no.is_empty() {
+                lines.push(line_no.to_string());
+            }
+        } else {
+            let mut lines = Vec::new();
+            if !line_no.is_empty() {
+                lines.push(line_no.to_string());
+            }
+            files.push((path.to_string(), lines));
+        }
+    }
+
+    if total_hunks == 0 {
+        return None;
+    }
+
+    let mut out = format!(
+        "cargo fmt --check: {} file(s), {} diff hunk(s) need formatting\n",
+        files.len(),
+        total_hunks
+    );
+    for (path, lines) in files {
+        let short_lines = if lines.len() <= 8 {
+            lines.join(", ")
+        } else {
+            format!("{}, +{} more", lines[..8].join(", "), lines.len() - 8)
+        };
+        let hunk_word = if lines.len() == 1 { "hunk" } else { "hunks" };
+        if short_lines.is_empty() {
+            out.push_str(&format!("  {path}\n"));
+        } else {
+            out.push_str(&format!(
+                "  {path} ({} {hunk_word}, lines {short_lines})\n",
+                lines.len()
+            ));
+        }
+    }
+    Some(out)
 }
 
 fn looks_like_cargo(input: &str) -> bool {
@@ -236,7 +340,25 @@ fn is_progress_noise(trimmed: &str) -> bool {
 
 fn is_passing_test_line(trimmed: &str) -> bool {
     trimmed.starts_with("test ")
-        && (trimmed.ends_with(" ... ok") || trimmed.ends_with(" ... ignored"))
+        && (trimmed.ends_with(" ... ok")
+            || trimmed.ends_with(" ... ignored")
+            || trimmed.contains(" ... ignored, "))
+}
+
+/// Parses `test result: ok. P passed; 0 failed; I ignored; ...` into `(P, I)`.
+fn parse_ok_test_result(trimmed: &str) -> Option<(usize, usize)> {
+    let rest = trimmed.strip_prefix("test result: ok. ")?;
+    let mut passed = 0usize;
+    let mut ignored = 0usize;
+    for part in rest.split(';') {
+        let p = part.trim();
+        if let Some(n) = p.strip_suffix(" passed") {
+            passed = n.trim().parse().ok()?;
+        } else if let Some(n) = p.strip_suffix(" ignored") {
+            ignored = n.trim().parse().ok()?;
+        }
+    }
+    Some((passed, ignored))
 }
 
 fn is_error_header(trimmed: &str) -> bool {
