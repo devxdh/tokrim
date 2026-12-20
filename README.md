@@ -1,9 +1,9 @@
 <h1 align="center">tokrim (<code>tkr</code>)</h1>
 
 <p align="center">
-  <strong>Local CLI output compactor for AI coding agents.</strong>
+  <strong>Spend fewer AI tokens on terminal output.</strong>
   <br>
-  Reduces tokens from CLI, web, and API responses while keeping valid JSON, diffs, and error traces.
+  A small local tool that shortens long command results before your coding agent reads them.
 </p>
 
 <p align="center">
@@ -25,18 +25,20 @@
 
 ---
 
-`tkr` is a single Rust binary that runs locally between your AI coding agent and 17 CLI tools: `gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `vitest`, `jest`, `bun test`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `curl`, and `wget` — plus `<cmd> | tkr pipe` for arbitrary script output.
+AI coding agents burn through your token limit quickly when commands print long logs, passing test lists, repeated errors, or huge web pages.
 
-It strips repetitive formatting, progress lines, and API boilerplate using fixed rules (no LLM calls, no daemon, no telemetry). Exit codes, signals, code blocks, assertion diffs, captured `stdout`, and valid JSON are preserved. When output is trimmed or capped, the untouched raw output is written to a private `0600` `.raw` file so the agent can `grep` or read missing lines instead of re-running commands.
+**Tokrim** (`tkr`) runs on your computer before your agent reads that output. It removes the repetitive parts and keeps what matters — real errors, file paths, line numbers, code, and exit codes — so your sessions last longer and cost less. Works with **17 common tools** (`gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `vitest`, `jest`, `bun test`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `curl`, `wget`) plus any piped script output (`| tkr pipe`).
 
-## Key Characteristics
+Nothing is ever deleted for good: whenever output is shortened, the full original text is saved in a local file so your agent can look up any missing line if it needs to.
 
-- **Allowlist-based routing:** only known read-only commands are compacted; mutating commands, `--jq`, `--template`, `-o`, `> file` redirects, and binary streams pass through unchanged.
-- **Dual-stream capture:** compacts both `stdout` and `stderr` in parallel for `cargo`, JS/TS test runners, and JS/TS diagnostics without deadlocking.
-- **Valid JSON guaranteed:** JSON pipelines never append text pointers to `stdout`; oversized JSON is trimmed structurally and the `.raw` path goes to `stderr`.
-- **Agent integration:** native Antigravity plugin (`rules/AGENTS.md` and `PreToolUse` hook), Claude Code hook, plus Codex, OpenCode, Cursor, Windsurf, and project-level `./AGENTS.md`.
-- **Coexists with `rtk`:** `tkr init --exclude-rtk` adds `tkr`-owned tools to `rtk`'s `[hooks].exclude_commands`.
-- **Cross-platform:** standalone MIT-licensed binary for Linux, macOS, and Windows.
+## What You Get
+
+- **Longer sessions on the same limit:** cuts repetitive output across builds, tests, git history, GitHub/GitLab, Docker, Kubernetes, and web fetches.
+- **Easy one-command setup:** works with Antigravity, Claude Code, Codex, OpenCode, Cursor, Windsurf, and project `AGENTS.md` files.
+- **Nothing important gets lost:** errors, failing tests, code blocks, and valid JSON stay intact, with the full output backed up locally.
+- **Safe and private:** runs 100% locally with fixed rules — no extra AI calls, no accounts, no tracking, no background server.
+- **Works alongside `rtk`:** run `tkr init --exclude-rtk` if you already have `rtk` installed so the two do not overlap.
+- **Free and cross-platform:** single MIT-licensed binary for Linux, macOS, and Windows.
 
 ---
 
