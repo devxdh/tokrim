@@ -27,7 +27,7 @@
 
 AI coding agents burn through your token limit quickly when commands print long logs, passing test lists, repeated errors, or huge web pages.
 
-**Tokrim** (`tkr`) runs on your computer before your agent reads that output. It removes the repetitive parts and keeps what matters — real errors, file paths, line numbers, code, and exit codes — so your sessions last longer and cost less. It works with **17 common tools** (`gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `vitest`, `jest`, `bun test`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `curl`, `wget`) plus any piped script output (`| tkr pipe`).
+**Tokrim** (`tkr`) runs on your computer before your agent reads that output. It removes the repetitive parts and keeps what matters — real errors, file paths, line numbers, code, and exit codes — so your sessions last longer and cost less. It works with **29 common tools** (`gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `ruff`, `mypy`, `pip`/`pip3`, `uv`, `cargo`, `go`, `vitest`, `jest`, `bun`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `npm`, `npx`, `pnpm`, `yarn`, `vite build`, `esbuild`, `next`, `curl`, `wget`) plus any piped script output (`| tkr pipe`).
 
 Nothing is ever lost for good. Whenever `tkr` shortens a result, it saves the full original text to a local file on your computer and prints the path. If your agent ever needs a missing line, it reads that file instead of running the command again.
 
@@ -46,20 +46,20 @@ Nothing is ever lost for good. Whenever `tkr` shortens a result, it saves the fu
 
 We publish **two** sets of numbers in [REPORT.md](./REPORT.md) so you can see both what gets trimmed from command output and what that saves on a real AI bill:
 
-- **Command output cut (90.2%)** measures how much text `tkr` removes before your agent reads it.
-- **Total API tokens saved (28.4%)** measures the real end-to-end bill across a full chat — including your prompts, the agent's replies, and tool definitions, which `tkr` does not control.
+- **Command output cut (91.3%)** measures how much text `tkr` removes before your agent reads it.
+- **Total API tokens saved (48.6%)** measures the real end-to-end bill across a full chat — including your prompts, the agent's replies, and tool definitions, which `tkr` does not control.
 
-### Full AI Agent Run (12 real tasks, Gemini API)
+### Full AI Agent Run (15 real tasks, Gemini API)
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated Calls | Failed Calls | Cut-off Outputs | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 169,727 (baseline) | 26 | 0 | 8 | 13 | 26/30 |
-| `rtk 1.3.0` | 360,647 (-112.5%) | 51 | 9 | 24 | 12 | 20/30 |
-| **`tkr`** | **121,499 (28.4% saved)** | **26** | **0** | **8** | **0** | **23/30** |
+| `raw` (no tool) | 326,932 (baseline) | 46 | 5 | 20 | 14 | 32/40 |
+| `rtk 1.3.0` | 381,179 (-16.6%) | 60 | 14 | 34 | 12 | 29/40 |
+| **`tkr`** | **168,127 (48.6% saved)** | **40** | **1** | **20** | **0** | **32/40** |
 
-In the same 12 tasks, `tkr` used **66.3% fewer total API tokens than `rtk`**, never caused a repeated command, and prevented every output from hitting the agent's size limit. You can inspect every single command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
+In the same 15 tasks, `tkr` used **55.9% fewer total API tokens than `rtk`**, matched `raw` accuracy (32/40), and prevented every output from hitting the agent's size limit. You can inspect every single command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
 
-### Savings by Tool (61 real commands)
+### Savings by Tool (76 real commands)
 
 Every link below opens a short report with exact command-by-command numbers and that tool's Gemini API summary:
 
@@ -70,12 +70,15 @@ Every link below opens a short report with exact command-by-command numbers and 
 | **Kubernetes (`kubectl`)** | 8 | 162 KB | 0.6% | **73.7%** | [reports/kubectl.md](./reports/kubectl.md) |
 | **GitLab (`glab`)** | 7 | 67 KB | 5.1% | **43.3%** | [reports/glab.md](./reports/glab.md) |
 | **Docker (`docker`)** | 7 | 15 KB | 3.3% | **53.4%** | [reports/docker.md](./reports/docker.md) |
-| **Git (`git`)** | 6 | 183 KB | 38.0% | **81.0%** | [reports/git.md](./reports/git.md) |
-| **Python (`pytest`)** | 4 | 18 KB | 95.2% | **92.1%** | [reports/pytest.md](./reports/pytest.md) |
-| **Rust (`cargo`)** | 4 | 38 KB | 24.5% | **94.6%** | [reports/cargo.md](./reports/cargo.md) |
-| **JS/TS Tests (`bun`, `node`)** | 4 | 5 KB | 35.5% | **66.7%** | [reports/jstest.md](./reports/jstest.md) |
+| **Git (`git`)** | 6 | 478 KB | 33.9% | **94.4%** | [reports/git.md](./reports/git.md) |
+| **Python (`pytest`)** | 4 | 1 KB | 53.8% | **93.1%** | [reports/pytest.md](./reports/pytest.md) |
+| **Rust (`cargo`)** | 4 | 43 KB | 24.6% | **94.1%** | [reports/cargo.md](./reports/cargo.md) |
+| **JS/TS Tests (`bun`, `node`)** | 4 | 5 KB | 33.9% | **65.9%** | [reports/jstest.md](./reports/jstest.md) |
 | **JS/TS Checks (`tsc`, `eslint`, `biome`, `prettier`)** | 4 | 34 KB | -0.2% | **92.6%** | [reports/jsdiag.md](./reports/jsdiag.md) |
-| **Combined** | **61** | **2,974 KB** | **3.8%** | **90.2%** | [REPORT.md](./REPORT.md) |
+| **JS/TS Runners & Bundlers (`npm`, `npx`, `pnpm`, `yarn`, `vite`, `esbuild`, `next`)** | 5 | 3 KB | 1.2% | **51.9%** | [reports/jspkg.md](./reports/jspkg.md) |
+| **Go (`go test`, `go vet`, `go build`)** | 5 | 4 KB | 76.6% | **80.7%** | [reports/go.md](./reports/go.md) |
+| **Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`)** | 5 | 8 KB | 50.0% | **69.0%** | [reports/pytool.md](./reports/pytool.md) |
+| **Combined** | **76** | **3,273 KB** | **6.0%** | **91.3%** | [REPORT.md](./REPORT.md) |
 
 *Note: On `pytest`, `rtk` prints a slightly smaller output on failing tests because it leaves out `print()` lines captured from the failing test. `tkr` keeps those lines so your agent can debug without re-running.*
 
@@ -187,8 +190,9 @@ You can also run `tkr` directly in front of any supported command:
 | **GitHub & GitLab** | `gh` and `glab` (PRs/MRs, issues, CI logs, checks, lists, releases, API) | Removes bot comments, HTML badges, empty API fields, and passing CI steps while keeping failing checks, links, and code blocks. |
 | **Web & APIs** | `curl`, `wget -O-` | Turns long web pages into clean text/Markdown (skipping navbars, scripts, and footers) and trims empty fields from JSON responses. |
 | **Rust** | `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`) | Hides long crate compile lists, keeps test counts per suite, lists only files needing `cargo fmt`, and keeps all errors and warnings. |
-| **Python** | `pytest` | Hides passing test rows and banners; keeps warning summaries, failing test details, and captured `print()` output. |
-| **JavaScript & TypeScript** | `vitest`, `jest`, `bun test`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check` | Hides passing tests and internal runner frames; groups repeated linter and TypeScript errors with line numbers and fix hints. |
+| **Go** | `go` (`test`, `build`, `vet`, `doc`) | Drops passing verbose logs/`t.Log` and no-test packages; puts `FAIL <TestName>` above its logs, keeps exact `file:line:col`, and groups repeated errors. |
+| **Python** | `pytest`, `ruff` (`check`, `format --check`), `mypy`, `pip`/`pip3` (`list`, `install`), `uv` (`sync`, `pip list/install/check`) | Hides passing tests, source gutters, and download bars; groups repeated `ruff`/`mypy` codes per file and keeps failures, captured `print()`, conflicts, and fix hints. |
+| **JavaScript & TypeScript** | `vitest`, `jest`, `bun`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `npm`, `npx`, `pnpm`, `yarn`, `vite build`, `esbuild`, `next` | Hides passing tests, funding notices, and internal frames; groups repeated linter/TypeScript errors and collapses bundler asset output. |
 | **Git** | `git` (`status`, `log`, `diff`, `show`, `branch`, `stash list/show`) | Removes beginner hint lines, turns `git log` entries into one line per commit, and replaces giant lockfile diffs with a short note. |
 | **Docker & Kubernetes** | `docker`, `kubectl` (read-only status, logs, describe, events, JSON) | Trims empty table padding and large repeated metadata while keeping resource names, statuses, and errors. |
 | **Any Script** | `<command> \| tkr pipe` | Auto-detects JSON, HTML, diffs, logs, or Markdown piped from your own scripts. |

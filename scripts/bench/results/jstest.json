@@ -3,7 +3,7 @@
   "title": "JS/TS Test Runners (`bun test` & `node --test`) Benchmark Report",
   "report_path": "reports/jstest.md",
   "date": "2026-12-20",
-  "env": "Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`",
+  "env": "Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`",
   "notes": [
     "Runs against `/tmp/jstest-sample` (35 passing tests + failing suite with `console.log` and thrown error).",
     "`bun test` writes test output to `stderr`, so these targets measure combined `stdout+stderr` bytes (`capture_both: true`).",
@@ -14,8 +14,8 @@
       "category": "node-pass",
       "name": "node_test_pass",
       "cmd_display": "node --test /tmp/jstest-sample/pass.test.mjs",
-      "raw_bytes": 1225,
-      "rtk_bytes": 1226,
+      "raw_bytes": 1226,
+      "rtk_bytes": 1224,
       "rtk_exit": 0,
       "tkr_bytes": 25
     },
@@ -23,8 +23,8 @@
       "category": "node-fail",
       "name": "node_test_fail",
       "cmd_display": "node --test /tmp/jstest-sample/fail.test.mjs",
-      "raw_bytes": 1636,
-      "rtk_bytes": 1633,
+      "raw_bytes": 1632,
+      "rtk_bytes": 1636,
       "rtk_exit": 1,
       "tkr_bytes": 721
     },
@@ -32,7 +32,7 @@
       "category": "bun-pass",
       "name": "bun_test_pass",
       "cmd_display": "bun test /tmp/jstest-sample/bun_pass.test.js",
-      "raw_bytes": 1305,
+      "raw_bytes": 1233,
       "rtk_bytes": 70,
       "rtk_exit": 0,
       "tkr_bytes": 83
@@ -41,10 +41,10 @@
       "category": "bun-fail",
       "name": "bun_test_fail",
       "cmd_display": "bun test /tmp/jstest-sample/bun_fail.test.js",
-      "raw_bytes": 979,
+      "raw_bytes": 980,
       "rtk_bytes": 422,
       "rtk_exit": 1,
-      "tkr_bytes": 900
+      "tkr_bytes": 901
     }
   ]
 }

@@ -3,7 +3,7 @@
   "title": "Go (`go test`, `go vet`, `go build`) Benchmark Report",
   "report_path": "reports/go.md",
   "date": "2026-12-20",
-  "env": "Linux (x86_64), `tkr 1.3.0`, `rtk 1.3.0`",
+  "env": "Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`",
   "notes": [
     "Runs against `/tmp/go-bench` (35 passing tests, failing tests with `t.Log`, no-test package, `go vet`, build error).",
     "All targets use `capture_both: true` so both `stdout` (test output) and `stderr` (build/vet errors) are measured fairly.",

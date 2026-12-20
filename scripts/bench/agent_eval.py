@@ -260,9 +260,9 @@ TASKS: list[dict[str, Any]] = [
             "Run these 5 JS/TS commands directly (one command per `run_shell` call, no pipes or redirects):\n"
             "1. `npm test`\n"
             "2. `npm install --dry-run`\n"
-            "3. `vite build`\n"
-            "4. `esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist-esbuild`\n"
-            "5. `esbuild src/broken.ts --bundle --outdir=dist-err`\n"
+            "3. `npx vite build`\n"
+            "4. `npx esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist-esbuild`\n"
+            "5. `npx esbuild src/broken.ts --bundle --outdir=dist-err`\n"
             "Return a concise structured summary: pass count for `npm test`, status of `npm install --dry-run`, output files and warning for `vite build`, output summary for `esbuild`, and the exact error message from `src/broken.ts`."
         ),
     },

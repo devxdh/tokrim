@@ -1,7 +1,7 @@
 # JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`) Benchmark Report
 
 **Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
+**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -31,9 +31,9 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 8,626 (baseline) | 2 | 0 | 4 | 0 | 0.0% | 3/3 |
-| `rtk` | 8,753 (**-1.5%**) | 2 | 0 | 4 | 0 | -0.4% | 3/3 |
-| `tkr` | 2,786 (**67.7%**) | 2 | 0 | 4 | 0 | 92.7% | 3/3 |
+| `raw` | 153,125 (baseline) | 16 | 5 | 9 | 1 | 0.0% | 0/3 |
+| `rtk` | 18,695 (**87.8%**) | 5 | 1 | 7 | 0 | -107.8% | 2/3 |
+| `tkr` | 44,522 (**70.9%**) | 10 | 1 | 9 | 0 | 90.1% | 2/3 |
 
 Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 

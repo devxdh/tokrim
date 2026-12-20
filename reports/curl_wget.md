@@ -1,7 +1,7 @@
 # HTTP (`curl` & `wget`) Benchmark Report
 
 **Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
+**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -14,7 +14,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 | :--- | :--- | ---: | ---: | ---: |
 | `curl-doc` | `curl -sL https://docs.rs/memchr/latest/memchr/` | 26,444 B (~6,611 tok) | 26,445 B (0%) | 8,952 B (**66%**) |
 | `curl-doc` | `curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html` | 62,816 B (~15,704 tok) | 62,816 B (0%) | 20,655 B (**67%**) |
-| `curl-web` | `curl -sL https://github.com/asyncapi/generator` | 380,826 B (~95,207 tok) | 380,816 B (0%) | 20,656 B (**94%**) |
+| `curl-web` | `curl -sL https://github.com/asyncapi/generator` | 380,826 B (~95,207 tok) | 380,817 B (0%) | 20,656 B (**94%**) |
 | `curl-web` | `curl -sL -A tokrim-bench/0.1 'https://en.wikipedia.org/wiki/Rust_(programming_language)'` | 1,083,725 B (~270,932 tok) | 1,083,726 B (0%) | 11,729 B (**98%**) |
 | `curl-api` | `curl -sL -A tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json` | 289,559 B (~72,390 tok) | 289,560 B (0%) | 19,767 B (**93%**) |
 | `wget-doc` | `wget -qO- https://docs.rs/memchr/latest/memchr/` | 26,444 B (~6,611 tok) | 26,444 B (0%) | 8,952 B (**66%**) |
@@ -24,7 +24,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 ## Totals
 
-- **All 7 targets**: Raw 2,159,373 B (~539,844 tok) → `tkr` 110,478 B (~27,620 tok) (**94.9%**) | `rtk` 2,159,366 B (~539,842 tok) (0.0%)
+- **All 7 targets**: Raw 2,159,373 B (~539,844 tok) → `tkr` 110,478 B (~27,620 tok) (**94.9%**) | `rtk` 2,159,367 B (~539,842 tok) (0.0%)
 
 ---
 
@@ -34,9 +34,9 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 44,834 (baseline) | 2 | 0 | 0 | 6 | 0.0% | 3/3 |
-| `rtk` | 153,890 (**-243.2%**) | 7 | 0 | 0 | 6 | 0.0% | 3/3 |
-| `tkr` | 35,579 (**20.6%**) | 2 | 0 | 0 | 0 | 90.8% | 3/3 |
+| `raw` | 44,825 (baseline) | 2 | 0 | 0 | 6 | 0.0% | 3/3 |
+| `rtk` | 154,026 (**-243.6%**) | 7 | 0 | 0 | 6 | 0.0% | 3/3 |
+| `tkr` | 35,644 (**20.5%**) | 2 | 0 | 0 | 0 | 90.8% | 3/3 |
 
 Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 

@@ -3,7 +3,7 @@
   "title": "Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`) Benchmark Report",
   "report_path": "reports/pytool.md",
   "date": "2026-12-20",
-  "env": "Linux (x86_64), `tkr 1.3.0`, `rtk 1.3.0`",
+  "env": "Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`",
   "notes": [
     "Runs against `/tmp/py-bench` (15 ruff issues across 2 files, formatting diffs, mypy type errors, pip list, and uv pip install dry-run).",
     "All targets use `capture_both: true` so both `stdout` and `stderr` are measured fairly.",
@@ -50,7 +50,7 @@
       "category": "uv-dry-run",
       "name": "uv_pip_install_dry",
       "cmd_display": "uv pip install --python /tmp/py-bench/.venv/bin/python --dry-run ruff",
-      "raw_bytes": 91,
+      "raw_bytes": 93,
       "rtk_bytes": 91,
       "rtk_exit": 0,
       "tkr_bytes": 91

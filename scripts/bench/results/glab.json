@@ -3,7 +3,7 @@
   "title": "GitLab CLI (`glab`) Benchmark Report",
   "report_path": "reports/glab.md",
   "date": "2026-12-20",
-  "env": "Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`",
+  "env": "Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`",
   "notes": [
     "Runs against public `gitlab-org/cli` (no auth required for public read/API calls).",
     "`glab mr/issue/release list` deduplicates repeated `Name == Tag` / `!id` prefixes and trims `about ` age prefixes.",

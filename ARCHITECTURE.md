@@ -9,12 +9,14 @@
 3. **Kubernetes CLI (`kubectl`)**: read-only `get`, `describe`, `logs` (without `-f`), `events`, `top`, `api-resources`, `cluster-info`, `explain`, `rollout history/status`, and `-o json` outputs.
 4. **Docker CLI (`docker`)**: read-only `ps`, `images`, `logs`, `inspect`, `top`, `diff`, `history`, `info`, `search`, `stats --no-stream`, `compose ps/ls/images/top/logs`, and `--format json` outputs.
 5. **Git CLI (`git`)**: read-only `diff`, `show`, `log`, `status`, `branch` (listing only), and `stash list/show`.
-6. **Pytest (`pytest`)**: test suite output (without `--collect-only`, `--pdb`, `--trace`, `-s`, `--capture=no`).
+6. **Python (`pytest`, `ruff`, `mypy`, `pip`/`pip3`, `uv`)**: `pytest` output plus dual-stream `ruff` (`check`, `format --check`), `mypy`, `pip`/`pip3` (`list`, `install`), and `uv` (`sync`, `pip list/install/check`).
 7. **Cargo (`cargo`)**: dual-stream `test`/`t`, `build`/`b`, `check`/`c`, `clippy`, `doc`, `bench`, and `fmt --check`.
-8. **JS/TS Test Runners (`vitest`, `jest`, `bun test`, `node --test`)**: dual-stream test output (without `--watch`, `--ui`, `--json`, machine reporters).
-9. **JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier --check`)**: dual-stream compiler, linter, and format-check output (read-only only).
-10. **HTTP fetches (`curl` & `wget`)**: HTML web pages, docs, and JSON APIs (`wget` when writing to stdout via `-O-` / `-qO-`).
-11. **Script pipes (`tkr pipe`)**: Auto-detects (or takes explicit flags for) JSON, HTML, diffs, CI logs, lists, or Markdown from `stdin`.
+8. **Go (`go`)**: dual-stream `test`, `build`, `vet`, and `doc` (without `-json`).
+9. **JS/TS Test Runners (`vitest`, `jest`, `bun test`, `node --test`)**: dual-stream test output (without `--watch`, `--ui`, `--json`, machine reporters).
+10. **JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier --check`)**: dual-stream compiler, linter, and format-check output (read-only only).
+11. **JS/TS Runners, Package Ops & Bundlers (`npm`, `npx`, `pnpm`, `yarn`, `bun`, `vite build`, `esbuild`, `next`)**: delegates test/lint output, strips funding/progress noise, and collapses bundler assets.
+12. **HTTP fetches (`curl` & `wget`)**: HTML web pages, docs, and JSON APIs (`wget` when writing to stdout via `-O-` / `-qO-`).
+13. **Script pipes (`tkr pipe`)**: Auto-detects (or takes explicit flags for) JSON, HTML, diffs, CI logs, lists, or Markdown from `stdin`.
 
 `tkr` preserves exit codes, signals, `stdin`, `stderr`, code blocks, and valid JSON on `stdout`, while writing large raw outputs to private `.raw` files on disk for `grep`/`head` recovery.
 
