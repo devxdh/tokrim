@@ -1,14 +1,16 @@
 # {{TITLE}}
 
-**Generated:** {{DATE}}  
+**Updated:** {{DATE}}  
 **Environment:** {{ENV}}  
-**Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
+**Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
+
+Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
 ---
 
-## Results
+## Commands Tested
 
-| Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
+| Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
 {{TABLE_ROWS}}
 

@@ -1,14 +1,16 @@
 # Cargo (`cargo`) Benchmark Report
 
-**Generated:** 2026-12-20  
+**Updated:** 2026-12-20  
 **Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
-**Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
+**Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
+
+Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
 ---
 
-## Results
+## Commands Tested
 
-| Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
+| Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
 | `cargo-test` | `cargo test --locked` | 7,024 B (~1,756 tok) | 51 B (99%) | 204 B (**97%**) |
 | `cargo-test` | `cargo test --locked --test router_and_cli_tests` | 1,666 B (~417 tok) | 39 B (97%) | 14 B (**99%**) |
@@ -23,17 +25,17 @@
 
 ---
 
-## End-to-End Agent Eval (Real Gemini API Tokens)
+## Full AI Agent Run (Gemini API)
 
 ### Cargo Workspace Test & Lint Checks (3 commands) (`cargo_workspace_ops`)
 
-| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 10,541 (baseline) | 2 | 0 | 1 | 1 | 0.0% | 3/3 |
 | `rtk` | 7,878 (**25.3%**) | 2 | 0 | 1 | 1 | 17.8% | 0/3 |
 | `tkr` | 2,747 (**73.9%**) | 2 | 0 | 1 | 0 | 94.2% | 0/3 |
 
-Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

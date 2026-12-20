@@ -1,14 +1,16 @@
 # GitHub CLI (`gh`) Benchmark Report
 
-**Generated:** 2026-12-20  
+**Updated:** 2026-12-20  
 **Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
-**Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
+**Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
+
+Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
 ---
 
-## Results
+## Commands Tested
 
-| Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
+| Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
 | `gh-pr` | `gh pr view 2356 -R asyncapi/generator -c` | 6,608 B (~1,652 tok) | 0 B *(exit 1)* | 4,572 B (**30%**) |
 | `gh-pr` | `gh pr view 2356 -R asyncapi/generator --json title,body,comments` | 10,495 B (~2,624 tok) | 10,495 B (0%) | 8,169 B (**22%**) |
@@ -30,11 +32,11 @@
 
 ---
 
-## End-to-End Agent Eval (Real Gemini API Tokens)
+## Full AI Agent Run (Gemini API)
 
 ### GitHub PR, Checks, Diff, List & Repo (6 commands) (`gh_pr_workflow`)
 
-| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 18,288 (baseline) | 2 | 0 | 0 | 2 | 0.0% | 2/2 |
 | `rtk` | 36,520 (**-99.7%**) | 7 | 0 | 0 | 1 | 45.8% | 2/2 |
@@ -42,13 +44,13 @@
 
 ### GitHub Issue, Workflow, CI Log, API & Release (7 commands) (`gh_ci_api_release`)
 
-| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 16,569 (baseline) | 2 | 0 | 0 | 1 | 0.0% | 2/3 |
 | `rtk` | 16,257 (**1.9%**) | 2 | 0 | 0 | 1 | 0.4% | 2/3 |
 | `tkr` | 15,905 (**4.0%**) | 2 | 0 | 0 | 0 | 87.0% | 2/3 |
 
-Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

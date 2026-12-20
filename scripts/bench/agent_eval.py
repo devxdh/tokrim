@@ -950,25 +950,26 @@ def render_report(
     tkr_vs_rtk = pct_saved(agg["tkr"]["total_tokens"], agg["rtk"]["total_tokens"])
 
     lines = [
-        "# End-to-End Agentic Integration Benchmark (`raw` vs `rtk` vs `tkr`)",
+        "# Full AI Agent Benchmark (`raw` vs `rtk` vs `tkr`)",
         "",
-        f"**Generated:** {today}  ",
+        f"**Updated:** {today}  ",
         f"**Model:** `{model}` (Google AI Studio Gemini API, `temperature=0.0`)  ",
         f"**Versions:** `{tkr_ver}`, `{rtk_ver}`  ",
-        f"**Harness Simulation:** `HARNESS_SPILL_CHARS={HARNESS_SPILL_CHARS:,}` (mirrors Claude Code / Antigravity `stdout` truncation + temp spill file in all 3 modes)  ",
-        f"**Tasks Executed:** {len(results)} ({len(skipped)} skipped)  ",
+        f"**Size Limit Simulation:** outputs over `{HARNESS_SPILL_CHARS:,}` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  ",
+        f"**Tasks Run:** {len(results)} ({len(skipped)} skipped)  ",
+        "**Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)",
         "",
-        "### Executive Summary",
+        "### Quick Summary",
         "",
-        f"- **Overall API Tokens:** `tkr` used **{agg['tkr']['total_tokens']:,}** tokens vs `raw` **{agg['raw']['total_tokens']:,}** (**{tkr_vs_raw}** saved) and `rtk` **{agg['rtk']['total_tokens']:,}** (**{tkr_vs_rtk}** fewer than `rtk`).",
-        f"- **Reliability:** `tkr` had **{agg['tkr']['failed']} failed** and **{agg['tkr']['repeated']} repeated** shell calls, compared to `rtk`'s **{agg['rtk']['failed']} failed** and **{agg['rtk']['repeated']} repeated** calls.",
-        f"- **Accuracy:** Ground-truth fact checks passed — `raw` {agg['raw']['facts_passed']}/{agg['raw']['facts_total']}, `rtk` {agg['rtk']['facts_passed']}/{agg['rtk']['facts_total']}, `tkr` {agg['tkr']['facts_passed']}/{agg['tkr']['facts_total']}.",
+        f"- **Total API tokens:** `tkr` used **{agg['tkr']['total_tokens']:,}** tokens vs `raw` **{agg['raw']['total_tokens']:,}** (**{tkr_vs_raw}** saved) and `rtk` **{agg['rtk']['total_tokens']:,}** (**{tkr_vs_rtk}** fewer than `rtk`).",
+        f"- **Reliability:** `tkr` had **{agg['tkr']['failed']} failed** and **{agg['tkr']['repeated']} repeated** commands, compared to `rtk`'s **{agg['rtk']['failed']} failed** and **{agg['rtk']['repeated']} repeated** commands.",
+        f"- **Accuracy:** expected facts matched — `raw` {agg['raw']['facts_passed']}/{agg['raw']['facts_total']}, `rtk` {agg['rtk']['facts_passed']}/{agg['rtk']['facts_total']}, `tkr` {agg['tkr']['facts_passed']}/{agg['tkr']['facts_total']}.",
         "",
         "---",
         "",
-        "## 1. Overall Session Totals (Real Gemini API Tokens)",
+        "## 1. Overall Totals (Real Gemini API Tokens)",
         "",
-        "| Mode | Total API Tokens (vs `raw`) | Turns | Shell Calls | Repeated | Failed | Harness Spills | Grep / Read / Recall | Isolated `stdout` Cut | Accuracy |",
+        "| Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Lookup Calls (grep / read / recall) | Output Cut | Accuracy |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
 
@@ -995,32 +996,32 @@ def render_report(
             f"{a['iso_out_bytes']:,} B ({iso_cut}) | {acc} |"
         )
 
-    lines.extend(["", "---", "", "## 2. Bottleneck & Behavior Diagnostics", ""])
+    lines.extend(["", "---", "", "## 2. What Happened in Each Mode", ""])
     for m in modes:
         a = agg[m]
         notes = []
         if a["failed"] > 0:
-            notes.append(f"{a['failed']} failed CLI calls forced extra recovery turns")
+            notes.append(f"{a['failed']} commands exited non-zero")
         if a["spills"] > 0:
-            notes.append(f"{a['spills']} outputs exceeded the {HARNESS_SPILL_CHARS:,}-char harness cap and spilled to disk")
+            notes.append(f"{a['spills']} outputs went over the {HARNESS_SPILL_CHARS:,}-char limit and were cut off")
         if a["redirects"] > 0:
-            notes.append(f"{a['redirects']} file redirects (`>`) bypassed proxy compaction")
+            notes.append(f"{a['redirects']} file redirects (`>`) skipped compaction")
         if a["pipes_jq"] > 0:
-            notes.append(f"{a['pipes_jq']} calls used explicit pipes/`--jq` self-filtering")
+            notes.append(f"{a['pipes_jq']} commands used pipes or `--jq` directly")
         if a["greps"] or a["reads"]:
-            notes.append(f"model performed {a['greps']} `grep_file` and {a['reads']} `read_file` recovery calls")
+            notes.append(f"the agent ran {a['greps']} `grep_file` and {a['reads']} `read_file` lookups")
         if not notes:
-            notes.append("clean execution with zero failures, spills, or recovery reads")
+            notes.append("clean run with no errors, cut-off outputs, or extra lookups")
         lines.append(f"- **`{m}`:** " + "; ".join(notes) + ".")
 
-    lines.extend(["", "---", "", "## 3. Per-Task Breakdown", ""])
+    lines.extend(["", "---", "", "## 3. Task-by-Task Results", ""])
 
     for t in results:
         lines.extend(
             [
                 f"### {t['title']} (`{t['id']}`)",
                 "",
-                "| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |",
+                "| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |",
                 "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
         )

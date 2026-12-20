@@ -1,14 +1,16 @@
 # Pytest (`pytest`) Benchmark Report
 
-**Generated:** 2026-12-20  
+**Updated:** 2026-12-20  
 **Environment:** Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`  
-**Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
+**Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
+
+Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
 ---
 
-## Results
+## Commands Tested
 
-| Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
+| Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
 | `pytest-pass` | `pytest -v /tmp/pytest-sample/test_pass.py` | 8,950 B (~2,238 tok) | 27 B (99%) | 311 B (**96%**) |
 | `pytest-pass` | `pytest /tmp/pytest-sample/test_pass.py` | 6,218 B (~1,555 tok) | 27 B (99%) | 311 B (**94%**) |
@@ -23,17 +25,17 @@
 
 ---
 
-## End-to-End Agent Eval (Real Gemini API Tokens)
+## Full AI Agent Run (Gemini API)
 
 ### Pytest Pass & Failure Debugging (2 commands) (`pytest_suite_ops`)
 
-| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 4,758 (baseline) | 2 | 0 | 1 | 0 | 0.0% | 2/3 |
 | `rtk` | 2,843 (**40.2%**) | 3 | 0 | 1 | 0 | 96.1% | 2/3 |
 | `tkr` | 1,874 (**60.6%**) | 2 | 0 | 1 | 0 | 93.2% | 2/3 |
 
-Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

@@ -1,14 +1,16 @@
 # Git CLI (`git`) Benchmark Report
 
-**Generated:** 2026-12-20  
+**Updated:** 2026-12-20  
 **Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
-**Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
+**Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
+
+Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
 ---
 
-## Results
+## Commands Tested
 
-| Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
+| Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
 | `git-status` | `git status` | 556 B (~139 tok) | 200 B (64%) | 307 B (**44%**) |
 | `git-log` | `git log -n 20` | 5,316 B (~1,329 tok) | 2,234 B (57%) | 2,397 B (**54%**) |
@@ -25,17 +27,17 @@
 
 ---
 
-## End-to-End Agent Eval (Real Gemini API Tokens)
+## Full AI Agent Run (Gemini API)
 
 ### Git History, Diff & Working Tree Inspection (5 commands) (`git_repo_ops`)
 
-| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 17,162 (baseline) | 2 | 0 | 0 | 2 | 0.0% | 1/2 |
 | `rtk` | 14,432 (**15.9%**) | 2 | 0 | 0 | 2 | 68.3% | 1/2 |
 | `tkr` | 13,880 (**19.1%**) | 2 | 0 | 0 | 0 | 82.2% | 1/2 |
 
-Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

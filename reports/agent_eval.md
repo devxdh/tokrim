@@ -1,22 +1,23 @@
-# End-to-End Agentic Integration Benchmark (`raw` vs `rtk` vs `tkr`)
+# Full AI Agent Benchmark (`raw` vs `rtk` vs `tkr`)
 
-**Generated:** 2026-12-20  
+**Updated:** 2026-12-20  
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
 **Versions:** `tkr 1.2.0`, `rtk 1.3.0`  
-**Harness Simulation:** `HARNESS_SPILL_CHARS=24,000` (mirrors Claude Code / Antigravity `stdout` truncation + temp spill file in all 3 modes)  
-**Tasks Executed:** 12 (0 skipped)  
+**Size Limit Simulation:** outputs over `24,000` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  
+**Tasks Run:** 12 (0 skipped)  
+**Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)
 
-### Executive Summary
+### Quick Summary
 
-- **Overall API Tokens:** `tkr` used **121,499** tokens vs `raw` **169,727** (**28.4%** saved) and `rtk` **360,647** (**66.3%** fewer than `rtk`).
-- **Reliability:** `tkr` had **8 failed** and **0 repeated** shell calls, compared to `rtk`'s **24 failed** and **9 repeated** calls.
-- **Accuracy:** Ground-truth fact checks passed — `raw` 26/30, `rtk` 20/30, `tkr` 23/30.
+- **Total API tokens:** `tkr` used **121,499** tokens vs `raw` **169,727** (**28.4%** saved) and `rtk` **360,647** (**66.3%** fewer than `rtk`).
+- **Reliability:** `tkr` had **8 failed** and **0 repeated** commands, compared to `rtk`'s **24 failed** and **9 repeated** commands.
+- **Accuracy:** expected facts matched — `raw` 26/30, `rtk` 20/30, `tkr` 23/30.
 
 ---
 
-## 1. Overall Session Totals (Real Gemini API Tokens)
+## 1. Overall Totals (Real Gemini API Tokens)
 
-| Mode | Total API Tokens (vs `raw`) | Turns | Shell Calls | Repeated | Failed | Harness Spills | Grep / Read / Recall | Isolated `stdout` Cut | Accuracy |
+| Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Lookup Calls (grep / read / recall) | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 169,727 (baseline) | 26 | 55 | 0 | 8 | 13 | 1 / 1 / 0 | 1,748,105 B (0.0%) | 26/30 |
 | `rtk` | 360,647 (**-112.5%**) | 51 | 71 | 9 | 24 | 12 | 1 / 1 / 1 | 1,565,439 B (10.4%) | 20/30 |
@@ -24,19 +25,19 @@
 
 ---
 
-## 2. Bottleneck & Behavior Diagnostics
+## 2. What Happened in Each Mode
 
-- **`raw`:** 8 failed CLI calls forced extra recovery turns; 13 outputs exceeded the 24,000-char harness cap and spilled to disk; model performed 1 `grep_file` and 1 `read_file` recovery calls.
-- **`rtk`:** 24 failed CLI calls forced extra recovery turns; 12 outputs exceeded the 24,000-char harness cap and spilled to disk; model performed 1 `grep_file` and 1 `read_file` recovery calls.
-- **`tkr`:** 8 failed CLI calls forced extra recovery turns; model performed 1 `grep_file` and 1 `read_file` recovery calls.
+- **`raw`:** 8 commands exited non-zero; 13 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`rtk`:** 24 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`tkr`:** 8 commands exited non-zero; the agent ran 1 `grep_file` and 1 `read_file` lookups.
 
 ---
 
-## 3. Per-Task Breakdown
+## 3. Task-by-Task Results
 
 ### GitHub PR, Checks, Diff, List & Repo (6 commands) (`gh_pr_workflow`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 18,288 (baseline) | 2 | 6 (0 / 0) | 2 | 0 / 0 / 0 | 61,857 B / 61,857 B (**0.0%**) | 2/2 |
 | `rtk` | 36,520 (-99.7%) | 7 | 6 (0 / 0) | 1 | 0 / 0 / 0 | 33,523 B / 61,857 B (**45.8%**) | 2/2 |
@@ -72,7 +73,7 @@
 
 ### GitHub Issue, Workflow, CI Log, API & Release (7 commands) (`gh_ci_api_release`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 16,569 (baseline) | 2 | 7 (0 / 0) | 1 | 0 / 0 / 0 | 249,255 B / 249,255 B (**0.0%**) | 2/3 |
 | `rtk` | 16,257 (1.9%) | 2 | 7 (0 / 0) | 1 | 0 / 0 / 0 | 248,134 B / 249,255 B (**0.4%**) | 2/3 |
@@ -114,7 +115,7 @@
 
 ### HTTP Web Docs & JSON API Research (6 commands) (`curl_wget_web_api`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 44,834 (baseline) | 2 | 6 (0 / 0) | 6 | 0 / 0 / 0 | 1,075,652 B / 1,075,652 B (**0.0%**) | 3/3 |
 | `rtk` | 153,890 (-243.2%) | 7 | 6 (0 / 0) | 6 | 0 / 0 / 0 | 1,075,641 B / 1,075,648 B (**0.0%**) | 3/3 |
@@ -150,7 +151,7 @@
 
 ### GitLab CLI Public Project Inspection (6 commands) (`glab_public_repo`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 6,637 (baseline) | 2 | 6 (0 / 0) | 0 | 0 / 0 / 0 | 12,069 B / 12,069 B (**0.0%**) | 3/3 |
 | `rtk` | 78,616 (-1084.5%) | 16 | 21 (9 / 16) | 0 | 0 / 0 / 0 | 8,666 B / 38,300 B (**77.4%**) | 0/3 |
@@ -202,7 +203,7 @@
 
 ### Kubernetes Cluster Inspection (`kubectl`) (`kubectl_cluster_ops`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 10,708 (baseline) | 2 | 5 (0 / 0) | 0 | 0 / 0 / 0 | 39,782 B / 39,782 B (**0.0%**) | 0/0 |
 | `rtk` | 10,445 (2.5%) | 2 | 5 (0 / 0) | 0 | 0 / 0 / 0 | 38,752 B / 39,782 B (**2.6%**) | 0/0 |
@@ -235,7 +236,7 @@
 
 ### Docker Daemon & Container Runtime Inspection (6 commands) (`docker_runtime_ops`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 6,142 (baseline) | 2 | 6 (0 / 0) | 0 | 0 / 0 / 0 | 13,069 B / 13,069 B (**0.0%**) | 1/2 |
 | `rtk` | 6,098 (0.7%) | 2 | 6 (0 / 0) | 0 | 0 / 0 / 0 | 12,589 B / 13,070 B (**3.7%**) | 1/2 |
@@ -274,7 +275,7 @@
 
 ### Git History, Diff & Working Tree Inspection (5 commands) (`git_repo_ops`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 17,162 (baseline) | 2 | 5 (0 / 0) | 2 | 0 / 0 / 0 | 193,176 B / 193,176 B (**0.0%**) | 1/2 |
 | `rtk` | 14,432 (15.9%) | 2 | 5 (0 / 0) | 2 | 0 / 0 / 0 | 61,175 B / 193,176 B (**68.3%**) | 1/2 |
@@ -310,7 +311,7 @@
 
 ### Pytest Pass & Failure Debugging (2 commands) (`pytest_suite_ops`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 4,758 (baseline) | 2 | 2 (0 / 1) | 0 | 0 / 0 / 0 | 11,017 B / 11,017 B (**0.0%**) | 2/3 |
 | `rtk` | 2,843 (40.2%) | 3 | 3 (0 / 1) | 0 | 0 / 0 / 1 | 426 B / 11,017 B (**96.1%**) | 2/3 |
@@ -338,7 +339,7 @@
 
 ### Cargo Workspace Test & Lint Checks (3 commands) (`cargo_workspace_ops`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 10,541 (baseline) | 2 | 3 (0 / 1) | 1 | 0 / 0 / 0 | 34,845 B / 34,845 B (**0.0%**) | 3/3 |
 | `rtk` | 7,878 (25.3%) | 2 | 3 (0 / 1) | 1 | 0 / 0 / 0 | 28,652 B / 34,845 B (**17.8%**) | 0/3 |
@@ -367,7 +368,7 @@
 
 ### JS/TS Test Runners (`bun test` & `node --test`, 4 commands) (`jstest_suite_ops`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 4,049 (baseline) | 2 | 4 (0 / 2) | 0 | 0 / 0 / 0 | 2,909 B / 2,909 B (**0.0%**) | 3/3 |
 | `rtk` | 3,340 (17.5%) | 2 | 4 (0 / 2) | 0 | 0 / 0 / 0 | 3,330 B / 2,908 B (**-14.5%**) | 3/3 |
@@ -397,7 +398,7 @@
 
 ### JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`, 4 commands) (`jsdiag_suite_ops`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 8,626 (baseline) | 2 | 4 (0 / 4) | 0 | 0 / 0 / 0 | 18,587 B / 18,587 B (**0.0%**) | 3/3 |
 | `rtk` | 8,753 (-1.5%) | 2 | 4 (0 / 4) | 0 | 0 / 0 / 0 | 18,663 B / 18,587 B (**-0.4%**) | 3/3 |
@@ -427,7 +428,7 @@
 
 ### Forced .raw Recall & Fact-Check (local JSON payload) (`raw_recall_middle`)
 
-| Mode | API Total Tokens | Turns | Shell (Rep / Fail) | Harness Spills | Grep / Read / Recall | Isolated `stdout` (Cut) | Accuracy |
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 21,413 (baseline) | 4 | 1 (0 / 0) | 1 | 1 / 1 / 0 | 35,887 B / 35,887 B (**0.0%**) | 3/3 |
 | `rtk` | 21,575 (-0.8%) | 4 | 1 (0 / 0) | 1 | 1 / 1 / 0 | 35,888 B / 35,887 B (**-0.0%**) | 3/3 |

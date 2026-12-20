@@ -1,14 +1,16 @@
 # GitLab CLI (`glab`) Benchmark Report
 
-**Generated:** 2026-12-20  
+**Updated:** 2026-12-20  
 **Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
-**Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
+**Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
+
+Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
 ---
 
-## Results
+## Commands Tested
 
-| Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
+| Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
 | `glab-mr` | `glab mr list -R gitlab-org/cli --per-page 10` | 1,476 B (~369 tok) | 850 B (42%) | 1,454 B (**1%**) |
 | `glab-issue` | `glab issue list -R gitlab-org/cli --per-page 10` | 2,279 B (~570 tok) | 0 B *(exit 1)* | 2,279 B (**0%**) |
@@ -27,17 +29,17 @@
 
 ---
 
-## End-to-End Agent Eval (Real Gemini API Tokens)
+## Full AI Agent Run (Gemini API)
 
 ### GitLab CLI Public Project Inspection (6 commands) (`glab_public_repo`)
 
-| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 6,637 (baseline) | 2 | 0 | 0 | 0 | 0.0% | 3/3 |
 | `rtk` | 78,616 (**-1084.5%**) | 16 | 9 | 16 | 0 | 77.4% | 0/3 |
 | `tkr` | 6,326 (**4.7%**) | 2 | 0 | 0 | 0 | 5.9% | 3/3 |
 
-Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

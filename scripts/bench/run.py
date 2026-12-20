@@ -139,7 +139,7 @@ def render_root_agent_eval(eval_tasks: list[dict]) -> str:
     headline = f"**`tkr` saved {tkr_vs_raw} total API tokens vs `raw`** ({tkr_tok:,} vs {raw_tok:,})"
     if "rtk" in agg:
         rtk_tok = agg["rtk"]["tokens"]
-        headline += f" and **{pct_cut_float(rtk_tok, tkr_tok)} fewer than `rtk`** ({rtk_tok:,})"
+        headline += f" and used **{pct_cut_float(rtk_tok, tkr_tok)} fewer than `rtk`** ({rtk_tok:,})"
 
     rows = []
     for m in modes:
@@ -154,15 +154,15 @@ def render_root_agent_eval(eval_tasks: list[dict]) -> str:
 
     return "\n".join(
         [
-            f"## Real End-to-End Agentic API Tokens ({len(eval_tasks)} tasks, Gemini API)",
+            f"## Full AI Agent Run ({len(eval_tasks)} tasks, Gemini API)",
             "",
-            headline + f" — **0 repeated calls, {agg['tkr']['spills']} harness spills**.",
+            headline + f" — **{agg['tkr']['rep']} repeated calls, {agg['tkr']['spills']} cut-off outputs**.",
             "",
-            "| Mode | Total API Tokens (vs `raw`) | Turns | Shell Calls | Repeated | Failed | Harness Spills | Accuracy |",
+            "| Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Accuracy |",
             "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
             *rows,
             "",
-            "Full command-by-command audit log: [`reports/agent_eval.md`](./reports/agent_eval.md).",
+            "See every command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).",
             "",
             "---",
             "",
@@ -174,7 +174,7 @@ def render_tool_agent_eval(tool_id: str, eval_tasks: list[dict]) -> str:
     matched = [t for t in eval_tasks if t.get("tool_group") == tool_id]
     if not matched:
         return ""
-    lines = ["---", "", "## End-to-End Agent Eval (Real Gemini API Tokens)", ""]
+    lines = ["---", "", "## Full AI Agent Run (Gemini API)", ""]
     for t in matched:
         modes = t.get("modes", {})
         if "raw" not in modes or "tkr" not in modes:
@@ -184,7 +184,7 @@ def render_tool_agent_eval(tool_id: str, eval_tasks: list[dict]) -> str:
             [
                 f"### {t['title']} (`{t['id']}`)",
                 "",
-                "| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |",
+                "| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |",
                 "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
         )
@@ -198,7 +198,7 @@ def render_tool_agent_eval(tool_id: str, eval_tasks: list[dict]) -> str:
                 f"| `{m}` | {r['total_tokens']:,} ({delta}) | {r['turns']} | {r['repeated_shell_calls']} | {r['failed_shell_calls']} | {r.get('harness_spills', 0)} | {r['iso_cut_pct']}% | {acc} |"
             )
         lines.append("")
-    lines.append("Full trace: [`reports/agent_eval.md`](./agent_eval.md).")
+    lines.append("Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).")
     return "\n".join(lines)
 
 

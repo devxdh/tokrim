@@ -1,14 +1,16 @@
 # Docker CLI (`docker`) Benchmark Report
 
-**Generated:** 2026-12-20  
+**Updated:** 2026-12-20  
 **Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
-**Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
+**Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
+
+Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
 ---
 
-## Results
+## Commands Tested
 
-| Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
+| Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
 | `docker-info` | `docker info` | 1,552 B (~388 tok) | 1,552 B (0%) | 1,535 B (**1%**) |
 | `docker-json` | `docker info --format json` | 10,422 B (~2,606 tok) | 10,422 B (0%) | 2,593 B (**75%**) |
@@ -26,17 +28,17 @@
 
 ---
 
-## End-to-End Agent Eval (Real Gemini API Tokens)
+## Full AI Agent Run (Gemini API)
 
 ### Docker Daemon & Container Runtime Inspection (6 commands) (`docker_runtime_ops`)
 
-| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 6,142 (baseline) | 2 | 0 | 0 | 0 | 0.0% | 1/2 |
 | `rtk` | 6,098 (**0.7%**) | 2 | 0 | 0 | 0 | 3.7% | 1/2 |
 | `tkr` | 3,747 (**39.0%**) | 2 | 0 | 0 | 0 | 60.2% | 1/2 |
 
-Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

@@ -1,14 +1,16 @@
 # Kubernetes (`kubectl`) Benchmark Report
 
-**Generated:** 2026-12-20  
+**Updated:** 2026-12-20  
 **Environment:** Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`  
-**Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
+**Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
+
+Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
 ---
 
-## Results
+## Commands Tested
 
-| Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
+| Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
 | `k8s-table` | `kubectl get pods -A` | 1,040 B (~260 tok) | 10 B (99%) | 694 B (**33%**) |
 | `k8s-wide` | `kubectl get pods -A -o wide` | 1,699 B (~425 tok) | 1,699 B (0%) | 1,254 B (**26%**) |
@@ -27,17 +29,17 @@
 
 ---
 
-## End-to-End Agent Eval (Real Gemini API Tokens)
+## Full AI Agent Run (Gemini API)
 
 ### Kubernetes Cluster Inspection (`kubectl`) (`kubectl_cluster_ops`)
 
-| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 10,708 (baseline) | 2 | 0 | 0 | 0 | 0.0% | — |
 | `rtk` | 10,445 (**2.5%**) | 2 | 0 | 0 | 0 | 2.6% | — |
 | `tkr` | 9,249 (**13.6%**) | 2 | 0 | 0 | 0 | 47.5% | — |
 
-Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 
