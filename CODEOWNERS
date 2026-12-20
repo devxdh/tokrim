@@ -1,0 +1,25 @@
+# Code owners for tokrim (`tkr`).
+#
+# Each line matches a file pattern followed by one or more GitHub owners.
+# The last matching pattern takes precedence.
+# Docs: https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# Default maintainer for all files
+* @devxdh
+
+# Core Rust proxy, routers, and transformers
+src/ @devxdh
+tests/ @devxdh
+
+# CI, release-please, and publishing workflows (review carefully)
+.github/ @devxdh
+release-please-config.json @devxdh
+.release-please-manifest.json @devxdh
+
+# Installers (SHA-256 verification and user-machine safety)
+install.sh @devxdh
+install.ps1 @devxdh
+
+# Documentation and contributor AI skill
+*.md @devxdh
+.agents/ @devxdh

@@ -8,7 +8,7 @@ This document is the source of truth for contributors, code reviewers, and AI co
 
 - [README.md](README.md) — user-facing overview, install instructions, `tkr init`, and configuration
 - [REPORT.md](REPORT.md) — live 15-target benchmark methodology and observed token cuts
-- [architecture.md](architecture.md) — design overview and pipeline boundaries
+- [ARCHITECTURE.md](ARCHITECTURE.md) — design overview and pipeline boundaries
 - [ci.yml](.github/workflows/ci.yml) — multi-OS format, clippy, and test checks
 - [release.yml](.github/workflows/release.yml) — multi-target release binary builds, GitHub Release, Homebrew tap, and `cargo publish --locked`
 - [release-please.yml](.github/workflows/release-please.yml) — automated Release PRs, version bumps, `CHANGELOG.md`, and `v*` tag creation

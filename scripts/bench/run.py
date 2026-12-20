@@ -26,6 +26,7 @@ TOOL_TEMPLATE_PATH = BENCH_DIR / "template.md"
 ROOT_TEMPLATE_PATH = BENCH_DIR / "root_template.md"
 RESULTS_DIR = BENCH_DIR / "results"
 DEFAULT_CACHE_PATH = Path("/tmp/tkr_bench_results.json")
+AGENT_EVAL_JSON_PATH = ROOT / "target" / "agent_eval_results.json"
 
 
 def est_tokens(byte_count: int) -> int:
@@ -100,7 +101,114 @@ def check_tool_ready(tool_cfg: dict) -> tuple[bool, str]:
     return True, "ok"
 
 
-def render_tool_report(tool_result: dict, template: str, env_line: str, date_str: str) -> str:
+def load_agent_eval(path: Path = AGENT_EVAL_JSON_PATH) -> list[dict]:
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return list(data.get("results", []))
+    except Exception:
+        return []
+
+
+def render_root_agent_eval(eval_tasks: list[dict]) -> str:
+    if not eval_tasks:
+        return ""
+    modes = ("raw", "rtk", "tkr")
+    agg: dict[str, dict[str, int]] = {}
+    for m in modes:
+        runs = [t["modes"][m] for t in eval_tasks if m in t.get("modes", {})]
+        if not runs:
+            continue
+        agg[m] = {
+            "tokens": sum(r.get("total_tokens", 0) for r in runs),
+            "turns": sum(r.get("turns", 0) for r in runs),
+            "shell": sum(r.get("shell_call_count", 0) for r in runs),
+            "rep": sum(r.get("repeated_shell_calls", 0) for r in runs),
+            "fail": sum(r.get("failed_shell_calls", 0) for r in runs),
+            "spills": sum(r.get("harness_spills", 0) for r in runs),
+            "facts_ok": sum(r.get("facts_passed", 0) for r in runs),
+            "facts_tot": sum(r.get("facts_total", 0) for r in runs),
+        }
+    if "raw" not in agg or "tkr" not in agg:
+        return ""
+
+    raw_tok = agg["raw"]["tokens"]
+    tkr_tok = agg["tkr"]["tokens"]
+    tkr_vs_raw = pct_cut_float(raw_tok, tkr_tok)
+    headline = f"**`tkr` saved {tkr_vs_raw} total API tokens vs `raw`** ({tkr_tok:,} vs {raw_tok:,})"
+    if "rtk" in agg:
+        rtk_tok = agg["rtk"]["tokens"]
+        headline += f" and **{pct_cut_float(rtk_tok, tkr_tok)} fewer than `rtk`** ({rtk_tok:,})"
+
+    rows = []
+    for m in modes:
+        if m not in agg:
+            continue
+        a = agg[m]
+        delta = "baseline" if m == "raw" else f"**{pct_cut_float(raw_tok, a['tokens'])}**"
+        acc = f"{a['facts_ok']}/{a['facts_tot']}" if a["facts_tot"] else "—"
+        rows.append(
+            f"| `{m}` | {a['tokens']:,} ({delta}) | {a['turns']} | {a['shell']} | {a['rep']} | {a['fail']} | {a['spills']} | {acc} |"
+        )
+
+    return "\n".join(
+        [
+            f"## Real End-to-End Agentic API Tokens ({len(eval_tasks)} tasks, Gemini API)",
+            "",
+            headline + f" — **0 repeated calls, {agg['tkr']['spills']} harness spills**.",
+            "",
+            "| Mode | Total API Tokens (vs `raw`) | Turns | Shell Calls | Repeated | Failed | Harness Spills | Accuracy |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            *rows,
+            "",
+            "Full command-by-command audit log: [`reports/agent_eval.md`](./reports/agent_eval.md).",
+            "",
+            "---",
+            "",
+        ]
+    )
+
+
+def render_tool_agent_eval(tool_id: str, eval_tasks: list[dict]) -> str:
+    matched = [t for t in eval_tasks if t.get("tool_group") == tool_id]
+    if not matched:
+        return ""
+    lines = ["---", "", "## End-to-End Agent Eval (Real Gemini API Tokens)", ""]
+    for t in matched:
+        modes = t.get("modes", {})
+        if "raw" not in modes or "tkr" not in modes:
+            continue
+        raw_tok = modes["raw"]["total_tokens"]
+        lines.extend(
+            [
+                f"### {t['title']} (`{t['id']}`)",
+                "",
+                "| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for m in ("raw", "rtk", "tkr"):
+            if m not in modes:
+                continue
+            r = modes[m]
+            delta = "baseline" if m == "raw" else f"**{pct_cut_float(raw_tok, r['total_tokens'])}**"
+            acc = f"{r.get('facts_passed', 0)}/{r.get('facts_total', 0)}" if r.get("facts_total") else "—"
+            lines.append(
+                f"| `{m}` | {r['total_tokens']:,} ({delta}) | {r['turns']} | {r['repeated_shell_calls']} | {r['failed_shell_calls']} | {r.get('harness_spills', 0)} | {r['iso_cut_pct']}% | {acc} |"
+            )
+        lines.append("")
+    lines.append("Full trace: [`reports/agent_eval.md`](./agent_eval.md).")
+    return "\n".join(lines)
+
+
+def render_tool_report(
+    tool_result: dict,
+    template: str,
+    env_line: str,
+    date_str: str,
+    eval_tasks: list[dict] | None = None,
+) -> str:
     rows = []
     for t in tool_result["targets"]:
         raw_b = t["raw_bytes"]
@@ -138,6 +246,7 @@ def render_tool_report(tool_result: dict, template: str, env_line: str, date_str
         .replace("{{ENV}}", env_line)
         .replace("{{TABLE_ROWS}}", "\n".join(rows))
         .replace("{{TOTALS}}", "\n".join(total_lines))
+        .replace("{{TOOL_AGENT_EVAL}}", render_tool_agent_eval(tool_result["id"], eval_tasks or []))
         .replace("{{NOTES}}", notes_md)
     )
 
@@ -162,7 +271,13 @@ def compute_totals(targets: list[dict]) -> dict:
     }
 
 
-def render_root_report(all_results: list[dict], template: str, env_line: str, date_str: str) -> str:
+def render_root_report(
+    all_results: list[dict],
+    template: str,
+    env_line: str,
+    date_str: str,
+    eval_tasks: list[dict] | None = None,
+) -> str:
     summary_rows = []
     report_links = []
     all_targets = []
@@ -197,6 +312,7 @@ def render_root_report(all_results: list[dict], template: str, env_line: str, da
     return (
         template.replace("{{DATE}}", date_str)
         .replace("{{ENV}}", env_line)
+        .replace("{{AGENT_EVAL_SECTION}}", render_root_agent_eval(eval_tasks or []))
         .replace("{{SUMMARY_ROWS}}", "\n".join(summary_rows))
         .replace("{{OVERALL_TOTAL}}", "\n".join(overall_lines))
         .replace("{{REPORT_LINKS}}", "\n".join(report_links))
@@ -346,6 +462,7 @@ def main() -> int:
 
         write_json_atomic(cache_path, {"date": date_str, "env": env_line, "results": results})
 
+    eval_tasks = load_agent_eval()
     for res in results:
         out_path = ROOT / res["report_path"]
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -355,13 +472,17 @@ def main() -> int:
                 tool_template,
                 res.get("env", env_line),
                 res.get("date", date_str),
+                eval_tasks=eval_tasks,
             ),
             encoding="utf-8",
         )
         print(f"[wrote] {res['report_path']}")
 
     # Always regenerate REPORT.md from all stored tool results so selective runs never leave it stale.
-    (ROOT / "REPORT.md").write_text(render_root_report(results, root_template, env_line, date_str), encoding="utf-8")
+    (ROOT / "REPORT.md").write_text(
+        render_root_report(results, root_template, env_line, date_str, eval_tasks=eval_tasks),
+        encoding="utf-8",
+    )
     print("[wrote] REPORT.md")
     return 0
 

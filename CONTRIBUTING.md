@@ -2,7 +2,7 @@
 
 Thanks for helping improve `tkr`. This guide covers local setup, where things live, and how to open a pull request.
 
-For a deeper look at how `tkr` routes, cleans, and spills output, read [architecture.md](./architecture.md).
+For a deeper look at how `tkr` routes, cleans, and spills output, read [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 When adding support for a new CLI tool or subcommand, follow [.agents/skills/add-tool/SKILL.md](./.agents/skills/add-tool/SKILL.md).
 
@@ -31,19 +31,24 @@ cargo build --release --locked
 | Path | Responsibility |
 | :--- | :--- |
 | `src/main.rs` | CLI entrypoint, built-in subcommands, `run_pipe`, `run_proxy` |
-| `src/runner.rs` | `$PATH` lookup for `gh`/`glab`/`kubectl`/`curl`/`wget`, `fstat` redirect check, 32 MB streaming capture |
-| `src/router.rs` & `src/router/tools.rs` | Allowlist routing & flag parsers (`gh`, `glab`, `kubectl`, `curl`, `wget`), `tkr pipe` sniffer |
+| `src/runner.rs` | `$PATH` lookup, `fstat` redirect check, 32 MB stdout & dual-stream (`stdout` + `stderr`) capture |
+| `src/router.rs` & `src/router/tools.rs` | Allowlist routing & flag parsers (17 tools: `gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `cargo`, `vitest`, `jest`, `bun`, `node`, `tsc`, `eslint`, `biome`, `prettier`, `curl`, `wget`) |
 | `src/transformer.rs` | `Transformer` trait, `TransformContext`, `TransformResult`, shared line/whitespace helpers |
-| `src/transformer/describe.rs` | `kubectl describe` cleaner (KV alignment, `<none>`/`last-applied` omission, Events tables) |
+| `src/transformer/describe.rs` | `kubectl describe` & `docker info` cleaner |
 | `src/transformer/markdown.rs` | GitHub/GitLab PR, MR, issue, and release Markdown cleaner (keeps fenced code blocks intact) |
-| `src/transformer/logs.rs` | CI & pod log cleaner (ANSI/timestamp/`##[group]` stripping, step headers, duplicate collapse) |
-| `src/transformer/json.rs` | Structural JSON cleaner (`gh`/`glab`/`kubectl`/HTTP) and >32 KB array cap (`cap_json_value`) |
+| `src/transformer/logs.rs` | CI & pod log cleaner (ANSI/offset-safe timestamp/`##[group]` stripping, duplicate collapse) |
+| `src/transformer/json.rs` | Structural JSON cleaner (`gh`/`glab`/`kubectl`/`docker`/HTTP) and array cap (`cap_json_value`) |
 | `src/transformer/html.rs` & `html/entities.rs` | HTML-to-Markdown cleaner (`<main>`/`<article>`, tables, code langs, entities, SPA fallback) |
-| `src/transformer/diff.rs` | `gh pr diff` / `glab mr diff` lockfile and generated-bundle omission |
-| `src/transformer/list.rs` | `gh`/`glab`/`kubectl` list, `search`, and `gh pr checks` compactor |
-| `src/spill.rs` | Private `.raw` spill persistence (`0700`/`0600`), 24h TTL cleanup, Tier-2 error capping |
-| `src/stats.rs` | Append-only `stats.tsv` tracker (`tkr stats`) |
-| `src/init.rs`, `init/hooks.rs`, `hook.rs` | `tkr init`, `tkr doctor`, and `PreToolUse` command rewriting |
+| `src/transformer/diff.rs` | `gh pr diff` / `glab mr diff` / `git diff` lockfile and generated-bundle omission |
+| `src/transformer/git.rs` | `git status` hint stripping and `git log` one-line stanza compaction |
+| `src/transformer/pytest.rs` | `pytest` cleaner (collapses passes, surfaces warnings, preserves all failures & stdout) |
+| `src/transformer/cargo.rs` | `cargo` dual-stream cleaner (per-suite summaries, `fmt --check` hunks, warning dedup) |
+| `src/transformer/jstest.rs` | `vitest`/`jest`/`bun test`/`node --test` dual-stream cleaner (strips passes & internal frames) |
+| `src/transformer/jsdiag.rs` | `tsc`/`eslint`/`biome`/`prettier --check` dual-stream cleaner (groups repeated errors/rules) |
+| `src/transformer/list.rs` | `gh`/`glab`/`kubectl`/`docker` list, `search`, `gh pr checks`, and `gh run view` compactor |
+| `src/spill.rs` | Private `.raw` spill persistence (`0700`/`0600`), 24h TTL cleanup, drop-summary metadata |
+| `src/stats.rs` & `src/update.rs` | Append-only `stats.tsv` tracker (`tkr stats`) and cached non-blocking update check |
+| `src/init.rs`, `init/hooks.rs`, `init/rtk.rs`, `hook.rs` | `tkr init` (native Antigravity plugin + tagged global files), `tkr doctor`, `rtk` coexistence, `PreToolUse` hook |
 | `src/completions.rs` | Static `bash`, `zsh`, `fish`, and `powershell` completion scripts |
 | `tests/*.rs` | Dedicated offline suites (`router_and_cli`, `transformer_text`, `transformer_structured`, `spill_and_init`) + `live_integration_tests` |
 

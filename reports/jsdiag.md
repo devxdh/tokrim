@@ -23,6 +23,20 @@
 
 ---
 
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`, 4 commands) (`jsdiag_suite_ops`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 8,626 (baseline) | 2 | 0 | 4 | 0 | 0.0% | 3/3 |
+| `rtk` | 8,753 (**-1.5%**) | 2 | 0 | 4 | 0 | -0.4% | 3/3 |
+| `tkr` | 2,786 (**67.7%**) | 2 | 0 | 4 | 0 | 92.7% | 3/3 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+
+---
+
 ## Notes
 
 - Runs against `/tmp/jsdiag-bench` (`typescript@7.1.2`, `eslint@10.17.0`, `@biomejs/biome@2.6.11`, `prettier@3.10.3`).

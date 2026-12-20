@@ -18,6 +18,8 @@
 
 {{TOTALS}}
 
+{{TOOL_AGENT_EVAL}}
+
 ---
 
 ## Notes

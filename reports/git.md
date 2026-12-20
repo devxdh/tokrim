@@ -1,7 +1,7 @@
 # Git CLI (`git`) Benchmark Report
 
 **Generated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`  
+**Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
 **Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
 
 ---
@@ -10,18 +10,32 @@
 
 | Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
 | :--- | :--- | ---: | ---: | ---: |
-| `git-status` | `git status` | 246 B (~62 tok) | 47 B (80%) | 103 B (**58%**) |
-| `git-log` | `git log -n 20` | 4,422 B (~1,106 tok) | 1,813 B (59%) | 2,012 B (**54%**) |
-| `git-log-p` | `git log -n 5 -p` | 82,629 B (~20,658 tok) | 82,629 B (0%) | 10,857 B (**86%**) |
-| `git-show` | `git show HEAD` | 275 B (~69 tok) | 276 B (0%) | 275 B (**0%**) |
-| `git-diff` | `git diff HEAD~3..HEAD` | 94,351 B (~23,588 tok) | 28,082 B (70%) | 20,685 B (**78%**) |
-| `git-branch` | `git branch -a` | 805 B (~202 tok) | 358 B (55%) | 757 B (**5%**) |
+| `git-status` | `git status` | 556 B (~139 tok) | 200 B (64%) | 307 B (**44%**) |
+| `git-log` | `git log -n 20` | 5,316 B (~1,329 tok) | 2,234 B (57%) | 2,397 B (**54%**) |
+| `git-log-p` | `git log -n 5 -p` | 143,572 B (~35,893 tok) | 143,572 B (0%) | 20,656 B (**85%**) |
+| `git-show` | `git show HEAD` | 20,715 B (~5,179 tok) | 19,426 B (6%) | 20,651 B (**0%**) |
+| `git-diff` | `git diff HEAD~3..HEAD` | 80,792 B (~20,198 tok) | 27,655 B (65%) | 20,655 B (**74%**) |
+| `git-branch` | `git branch -a` | 1,256 B (~314 tok) | 554 B (55%) | 1,182 B (**5%**) |
 
 ---
 
 ## Totals
 
-- **All 6 targets**: Raw 182,728 B (~45,682 tok) → `tkr` 34,689 B (~8,673 tok) (**81.0%**) | `rtk` 113,205 B (~28,302 tok) (38.0%)
+- **All 6 targets**: Raw 252,207 B (~63,052 tok) → `tkr` 65,848 B (~16,462 tok) (**73.9%**) | `rtk` 193,641 B (~48,411 tok) (23.2%)
+
+---
+
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### Git History, Diff & Working Tree Inspection (5 commands) (`git_repo_ops`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 17,162 (baseline) | 2 | 0 | 0 | 2 | 0.0% | 1/2 |
+| `rtk` | 14,432 (**15.9%**) | 2 | 0 | 0 | 2 | 68.3% | 1/2 |
+| `tkr` | 13,880 (**19.1%**) | 2 | 0 | 0 | 0 | 82.2% | 1/2 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

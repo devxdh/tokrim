@@ -3,7 +3,7 @@
   "title": "Cargo (`cargo`) Benchmark Report",
   "report_path": "reports/cargo.md",
   "date": "2026-12-20",
-  "env": "Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`",
+  "env": "Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`",
   "notes": [
     "Runs against the `tokrim` workspace itself (`cargo test`, `check`, `clippy`, `fmt --check`).",
     "`tkr cargo` compacts both `stdout` (test runner output) and `stderr` (compiler progress and warnings) while preserving 100% of errors, spans, and failing test output.",
@@ -14,7 +14,7 @@
       "category": "cargo-test",
       "name": "cargo_test_locked",
       "cmd_display": "cargo test --locked",
-      "raw_bytes": 6340,
+      "raw_bytes": 7024,
       "rtk_bytes": 51,
       "rtk_exit": 0,
       "tkr_bytes": 204
@@ -23,7 +23,7 @@
       "category": "cargo-test",
       "name": "cargo_test_router",
       "cmd_display": "cargo test --locked --test router_and_cli_tests",
-      "raw_bytes": 1355,
+      "raw_bytes": 1666,
       "rtk_bytes": 39,
       "rtk_exit": 0,
       "tkr_bytes": 14
@@ -32,7 +32,7 @@
       "category": "cargo-test",
       "name": "cargo_test_transformer",
       "cmd_display": "cargo test --locked --test transformer_text_tests",
-      "raw_bytes": 1741,
+      "raw_bytes": 2035,
       "rtk_bytes": 39,
       "rtk_exit": 0,
       "tkr_bytes": 14
@@ -41,10 +41,10 @@
       "category": "cargo-fmt",
       "name": "cargo_fmt_check",
       "cmd_display": "cargo fmt --all -- --check",
-      "raw_bytes": 28571,
-      "rtk_bytes": 28571,
+      "raw_bytes": 30671,
+      "rtk_bytes": 30671,
       "rtk_exit": 1,
-      "tkr_bytes": 1833
+      "tkr_bytes": 1992
     }
   ]
 }

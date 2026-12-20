@@ -1,7 +1,7 @@
 # JS/TS Test Runners (`bun test` & `node --test`) Benchmark Report
 
 **Generated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.1.4`, `rtk 1.3.0`  
+**Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
 **Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
 
 ---
@@ -10,16 +10,30 @@
 
 | Category | Command | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) |
 | :--- | :--- | ---: | ---: | ---: |
-| `node-pass` | `node --test /tmp/jstest-sample/pass.test.mjs` | 1,219 B (~305 tok) | 1,225 B (0%) | 26 B (**97%**) |
-| `node-fail` | `node --test /tmp/jstest-sample/fail.test.mjs` | 1,633 B (~409 tok) | 1,637 B (0%) | 720 B (**55%**) |
-| `bun-pass` | `bun test /tmp/jstest-sample/bun_pass.test.js` | 1,368 B (~342 tok) | 70 B (94%) | 83 B (**93%**) |
-| `bun-fail` | `bun test /tmp/jstest-sample/bun_fail.test.js` | 980 B (~245 tok) | 422 B (56%) | 901 B (**8%**) |
+| `node-pass` | `node --test /tmp/jstest-sample/pass.test.mjs` | 1,225 B (~307 tok) | 1,226 B (0%) | 25 B (**97%**) |
+| `node-fail` | `node --test /tmp/jstest-sample/fail.test.mjs` | 1,636 B (~409 tok) | 1,633 B (0%) | 721 B (**55%**) |
+| `bun-pass` | `bun test /tmp/jstest-sample/bun_pass.test.js` | 1,305 B (~327 tok) | 70 B (94%) | 83 B (**93%**) |
+| `bun-fail` | `bun test /tmp/jstest-sample/bun_fail.test.js` | 979 B (~245 tok) | 422 B (56%) | 900 B (**8%**) |
 
 ---
 
 ## Totals
 
-- **All 4 targets**: Raw 5,200 B (~1,300 tok) → `tkr` 1,730 B (~433 tok) (**66.7%**) | `rtk` 3,354 B (~839 tok) (35.5%)
+- **All 4 targets**: Raw 5,145 B (~1,287 tok) → `tkr` 1,729 B (~433 tok) (**66.4%**) | `rtk` 3,351 B (~838 tok) (34.9%)
+
+---
+
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### JS/TS Test Runners (`bun test` & `node --test`, 4 commands) (`jstest_suite_ops`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 4,049 (baseline) | 2 | 0 | 2 | 0 | 0.0% | 3/3 |
+| `rtk` | 3,340 (**17.5%**) | 2 | 0 | 2 | 0 | -14.5% | 3/3 |
+| `tkr` | 2,601 (**35.8%**) | 2 | 0 | 2 | 0 | 73.6% | 3/3 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 
