@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/devxdh/tokrim/compare/v1.1.4...v1.2.0) (2026-12-20)
+
+
+### Features
+
+* **jstest:** add dual-stream compaction for vitest, jest, bun test, and node --test ([#51](https://github.com/devxdh/tokrim/issues/51)) ([2c6fcba](https://github.com/devxdh/tokrim/commit/2c6fcba5b0754659e4829a3567ef62093beba24b))
+
 ## [1.1.4](https://github.com/devxdh/tokrim/compare/v1.1.3...v1.1.4) (2026-12-20)
 
 
