@@ -89,6 +89,34 @@ fn logs_strips_gh_tab_delimited_job_step_and_bom() {
 }
 
 #[test]
+fn logs_strip_rfc3339_offset_timestamps_without_mangling_z_in_message() {
+    let raw = "\
+2026-12-20T09:15:00+01:00 ERROR: Zaptec OCPP failed\n\
+2026-12-20T09:15:00.123456-05:00 WARN: Zero rows\n\
+2026-12-20T09:15:00+0100 INFO: Zone ready\n\
+2026-12-20T09:15:00 ERROR: Zero\n\
+2026-12-20T09:15:00+01:00 æøå Z\n\
+2026-12-20T09:15:00.1000000Z DEBUG: Zip complete\n";
+    let ctx = TransformContext {
+        tool: "pipe",
+        args: &s(&["--log"]),
+    };
+    let res = LogsTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert_eq!(
+        out,
+        "\
+ERROR: Zaptec OCPP failed\n\
+WARN: Zero rows\n\
+INFO: Zone ready\n\
+2026-12-20T09:15:00 ERROR: Zero\n\
+æøå Z\n\
+DEBUG: Zip complete\n"
+    );
+}
+
+#[test]
 fn markdown_unfolds_quoted_details_with_picture_and_strips_empty_alt_icons() {
     let raw = "![](https://sonarsource.github.io/passed-16px.png '') [0 New issues](https://sonarcloud.io)\n> <details>\n> <summary><strong><picture><img src=\"x\"></picture> Run configuration</strong></summary>\n> <dl><dd>\n> - Mode: Auto\n> </dd></dl>\n> </details>\n";
     let ctx = TransformContext {

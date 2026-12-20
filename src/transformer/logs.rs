@@ -153,16 +153,45 @@ pub(crate) fn starts_with_rfc3339_timestamp(line: &str) -> bool {
         && b[17..19].iter().all(u8::is_ascii_digit)
 }
 
-/// Strips leading GitHub Actions / RFC3339 timestamps like `2026-12-10T12:00:01.1000000Z `.
+/// Strips leading GitHub Actions / RFC3339 timestamps like `2026-12-10T12:00:01.1000000Z `
+/// or `2026-12-20T09:15:00+01:00 `, without scanning past the timezone suffix into the message.
 fn strip_iso_timestamp(line: &str) -> &str {
-    if starts_with_rfc3339_timestamp(line)
-        && line.is_char_boundary(19)
-        && let Some(z_pos) = line[19..].find('Z')
-    {
-        let after_z = 19 + z_pos + 1;
-        return line[after_z..]
-            .strip_prefix(' ')
-            .unwrap_or(&line[after_z..]);
+    if !starts_with_rfc3339_timestamp(line) {
+        return line;
     }
-    line
+
+    let b = line.as_bytes();
+    let mut pos = 19;
+
+    if b.get(pos) == Some(&b'.') {
+        pos += 1;
+        let frac_start = pos;
+        while b.get(pos).is_some_and(u8::is_ascii_digit) {
+            pos += 1;
+        }
+        if pos == frac_start {
+            return line;
+        }
+    }
+
+    match b.get(pos) {
+        Some(b'Z' | b'z') => pos += 1,
+        Some(b'+' | b'-') => {
+            let tail = &b[pos + 1..];
+            if tail.len() >= 5
+                && tail[0..2].iter().all(u8::is_ascii_digit)
+                && tail[2] == b':'
+                && tail[3..5].iter().all(u8::is_ascii_digit)
+            {
+                pos += 6;
+            } else if tail.len() >= 4 && tail[0..4].iter().all(u8::is_ascii_digit) {
+                pos += 5;
+            } else {
+                return line;
+            }
+        }
+        _ => return line,
+    }
+
+    line[pos..].strip_prefix(' ').unwrap_or(&line[pos..])
 }
