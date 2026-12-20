@@ -34,6 +34,10 @@ use tokrim::update;
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
 
+    if let Some((tool, args)) = router::parse_shim_invocation(&argv) {
+        exit(run_proxy(tool, &args));
+    }
+
     if let Some(first_arg) = argv.get(1).map(String::as_str) {
         match first_arg {
             "--version" | "-V" => {

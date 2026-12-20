@@ -96,34 +96,34 @@ pub enum Pipeline {
     Passthrough,
 }
 
-/// Parses either shim invocation (`gh pr view 1`) or explicit invocation (`tkr gh pr view 1`).
-pub fn parse_invocation(argv: &[String]) -> Option<(TargetTool, Vec<String>)> {
+/// Parses a symlink/shim invocation by inspecting only `argv[0]` (e.g. `git init`).
+/// Returns `None` when invoked explicitly as `tkr`.
+pub fn parse_shim_invocation(argv: &[String]) -> Option<(TargetTool, Vec<String>)> {
     let first = argv.first()?;
     let raw_name = Path::new(first)
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(first.as_str());
     let bin_name = raw_name.strip_suffix(".exe").unwrap_or(raw_name);
+    let tool = TargetTool::from_name(bin_name);
+    if tool == TargetTool::Unknown {
+        None
+    } else {
+        Some((tool, argv[1..].to_vec()))
+    }
+}
 
-    match TargetTool::from_name(bin_name) {
-        TargetTool::Gh
-        | TargetTool::Glab
-        | TargetTool::Kubectl
-        | TargetTool::Docker
-        | TargetTool::Git
-        | TargetTool::Pytest
-        | TargetTool::Cargo
-        | TargetTool::Curl
-        | TargetTool::Wget => Some((TargetTool::from_name(bin_name), argv[1..].to_vec())),
-        TargetTool::Unknown => {
-            let second = argv.get(1)?;
-            let tool = TargetTool::from_name(second.as_str());
-            if tool == TargetTool::Unknown {
-                None
-            } else {
-                Some((tool, argv[2..].to_vec()))
-            }
-        }
+/// Parses either shim invocation (`gh pr view 1`) or explicit invocation (`tkr gh pr view 1`).
+pub fn parse_invocation(argv: &[String]) -> Option<(TargetTool, Vec<String>)> {
+    if let Some(shim) = parse_shim_invocation(argv) {
+        return Some(shim);
+    }
+    let second = argv.get(1)?;
+    let tool = TargetTool::from_name(second.as_str());
+    if tool == TargetTool::Unknown {
+        None
+    } else {
+        Some((tool, argv[2..].to_vec()))
     }
 }
 

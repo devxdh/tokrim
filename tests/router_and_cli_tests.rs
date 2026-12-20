@@ -1,7 +1,8 @@
 use std::fs;
 use std::process::Command;
 use tokrim::router::{
-    JsonProfile, Pipeline, TargetTool, parse_invocation, select_pipeline, should_bypass,
+    JsonProfile, Pipeline, TargetTool, parse_invocation, parse_shim_invocation, select_pipeline,
+    should_bypass,
 };
 use tokrim::transformer::{TransformContext, Transformer};
 
@@ -40,6 +41,56 @@ fn router_parses_explicit_and_shim_invocations() {
     assert_eq!(
         parse_invocation(&shim_curl),
         Some((TargetTool::Curl, s(&["https://docs.rs"])))
+    );
+}
+
+#[test]
+fn router_parses_shim_invocation_before_builtins() {
+    assert_eq!(
+        parse_shim_invocation(&s(&["git", "init"])),
+        Some((TargetTool::Git, s(&["init"])))
+    );
+    assert_eq!(
+        parse_shim_invocation(&s(&["/usr/local/bin/docker", "stats", "--no-stream"])),
+        Some((TargetTool::Docker, s(&["stats", "--no-stream"])))
+    );
+    assert_eq!(
+        parse_shim_invocation(&s(&["cargo", "update"])),
+        Some((TargetTool::Cargo, s(&["update"])))
+    );
+    assert_eq!(parse_shim_invocation(&s(&["tkr", "init"])), None);
+    assert_eq!(parse_shim_invocation(&s(&["tkr", "git", "status"])), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn shim_symlink_proxies_builtin_named_args_to_upstream_tool() {
+    let temp_dir = std::env::temp_dir().join(format!("tokrim-shim-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp_dir);
+    fs::create_dir_all(&temp_dir).unwrap();
+    let shim_path = temp_dir.join("git");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_tkr"), &shim_path).unwrap();
+
+    let out = Command::new(&shim_path)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .arg("--version")
+        .output()
+        .unwrap();
+    let _ = fs::remove_dir_all(&temp_dir);
+
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("git version"),
+        "unexpected stdout: {stdout}"
+    );
+    assert!(
+        !stdout.starts_with("tkr "),
+        "unexpected tkr output: {stdout}"
     );
 }
 
