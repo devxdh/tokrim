@@ -1052,3 +1052,55 @@ fn gh_api_mutating_methods_bypass_and_new_read_only_routes() {
         Pipeline::Logs
     );
 }
+
+#[test]
+fn jstest_allowlists_bypasses_and_hook_rewriting() {
+    use tokrim::hook::rewrite_command;
+
+    // Allowlisted invocations
+    assert!(!should_bypass(TargetTool::Vitest, &s(&["run"])));
+    assert!(!should_bypass(TargetTool::Jest, &s(&["src/auth.test.ts"])));
+    assert!(!should_bypass(TargetTool::Bun, &s(&["test"])));
+    assert!(!should_bypass(
+        TargetTool::Node,
+        &s(&["--test", "test/app.test.mjs"])
+    ));
+
+    // Bypassed invocations (watch/ui/json/non-test subcommands)
+    assert!(should_bypass(TargetTool::Vitest, &s(&["--watch"])));
+    assert!(should_bypass(TargetTool::Vitest, &s(&["--ui"])));
+    assert!(should_bypass(TargetTool::Vitest, &s(&["--reporter=json"])));
+    assert!(should_bypass(TargetTool::Jest, &s(&["--watchAll"])));
+    assert!(should_bypass(TargetTool::Jest, &s(&["--json"])));
+    assert!(should_bypass(TargetTool::Bun, &s(&["install"])));
+    assert!(should_bypass(TargetTool::Bun, &s(&["run", "dev"])));
+    assert!(should_bypass(TargetTool::Bun, &s(&["test", "--watch"])));
+    assert!(should_bypass(TargetTool::Node, &s(&["app.js"])));
+    assert!(should_bypass(
+        TargetTool::Node,
+        &s(&["--test", "--watch", "a.test.mjs"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Node,
+        &s(&["--test", "--test-reporter=tap", "a.test.mjs"])
+    ));
+
+    assert_eq!(
+        select_pipeline(TargetTool::Bun, &s(&["test"]), b"bun test v1.3.14"),
+        Pipeline::JsTest
+    );
+    assert_eq!(
+        select_pipeline(TargetTool::Node, &s(&["--test"]), b"tests 1"),
+        Pipeline::JsTest
+    );
+    assert_eq!(
+        rewrite_command("bun test tests/").as_deref(),
+        Some("tkr bun test tests/")
+    );
+    assert_eq!(
+        rewrite_command("node --test test/a.test.mjs").as_deref(),
+        Some("tkr node --test test/a.test.mjs")
+    );
+    assert_eq!(rewrite_command("bun install"), None);
+    assert_eq!(rewrite_command("node script.js"), None);
+}

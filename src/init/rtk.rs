@@ -12,7 +12,8 @@ use crate::init::InitOutcome;
 
 /// Tools owned by `tkr` that should be excluded from `rtk` hook rewriting.
 pub const TKR_OWNED_TOOLS: &[&str] = &[
-    "gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "curl", "wget",
+    "gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun", "node",
+    "curl", "wget",
 ];
 
 /// Resolves `rtk`'s `config.toml` path across Linux, macOS, and Windows.

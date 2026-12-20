@@ -696,3 +696,83 @@ Diff in /repo/src/b.rs:7:\n\
     assert!(out.contains("/repo/src/a.rs (2 hunks, lines 10, 25)"));
     assert!(out.contains("/repo/src/b.rs (1 hunk, lines 7)"));
 }
+
+#[test]
+fn jstest_transformer_compacts_bun_and_node_test_output_keeping_failures() {
+    use tokrim::transformer::jstest::JsTestTransformer;
+
+    let bun_raw = "\
+bun test v1.3.14 (0d9b296a)\n\
+\n\
+test/fail.test.js:\n\
+(pass) bun passes one [0.11ms]\n\
+debug before assert\n\
+6 |   expect(2 + 2).toBe(5);\n\
+                    ^\n\
+error: expect(received).toBe(expected)\n\
+Expected: 5\n\
+Received: 4\n\
+      at <anonymous> (/tmp/fail.test.js:6:17)\n\
+✗ bun adds numbers [2.08ms]\n\
+\n\
+ 1 pass\n\
+ 1 fail\n\
+ 1 expect() calls\n\
+Ran 2 tests across 1 file. [20.00ms]\n";
+
+    let bun_res = JsTestTransformer.transform(
+        bun_raw.as_bytes(),
+        &TransformContext {
+            tool: "bun",
+            args: &s(&["test"]),
+        },
+    );
+    let bun_out = String::from_utf8(bun_res.output).unwrap();
+    assert!(bun_res.compacted);
+    assert!(!bun_out.contains("bun test v1.3.14"));
+    assert!(!bun_out.contains("(pass) bun passes one"));
+    assert!(!bun_out.contains("expect() calls"));
+    assert!(bun_out.contains("debug before assert"));
+    assert!(bun_out.contains("Expected: 5"));
+    assert!(bun_out.contains("✗ bun adds numbers"));
+    assert!(bun_out.contains("Ran 2 tests across 1 file."));
+
+    let node_raw = "\
+debug before assert\n\
+✔ passes one (1.45ms)\n\
+✖ adds numbers (2.47ms)\n\
+ℹ tests 2\n\
+ℹ suites 0\n\
+ℹ pass 1\n\
+ℹ fail 1\n\
+ℹ cancelled 0\n\
+ℹ skipped 0\n\
+ℹ todo 0\n\
+ℹ duration_ms 105.28\n\
+\n\
+✖ failing tests:\n\
+\n\
+test at file:///tmp/fail.test.mjs:5:1\n\
+✖ adds numbers (2.47ms)\n\
+  AssertionError [ERR_ASSERTION]: 4 !== 5\n\
+      at TestContext.<anonymous> (file:///tmp/fail.test.mjs:7:10)\n\
+      at Test.run (node:internal/test_runner/test:1325:25)\n\
+      at Test.runInAsyncScope (node:async_hooks:227:14)\n";
+
+    let node_res = JsTestTransformer.transform(
+        node_raw.as_bytes(),
+        &TransformContext {
+            tool: "node",
+            args: &s(&["--test"]),
+        },
+    );
+    let node_out = String::from_utf8(node_res.output).unwrap();
+    assert!(node_res.compacted);
+    assert!(!node_out.contains("✔ passes one"));
+    assert!(!node_out.contains("node:internal/test_runner"));
+    assert!(!node_out.contains("node:async_hooks"));
+    assert!(node_out.contains("tests 2: 1 pass, 1 fail (105ms)"));
+    assert!(node_out.contains("debug before assert"));
+    assert!(node_out.contains("AssertionError [ERR_ASSERTION]: 4 !== 5"));
+    assert!(node_out.contains("file:///tmp/fail.test.mjs:7:10"));
+}

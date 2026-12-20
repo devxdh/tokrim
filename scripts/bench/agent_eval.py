@@ -38,7 +38,7 @@ DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
 
-SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "curl", "wget")
+SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun", "node", "curl", "wget")
 # Realistic agent harness stdout cap (similar to Claude Code / Antigravity):
 # when stdout exceeds this, the harness spills it to a temp file and returns head+tail.
 HARNESS_SPILL_CHARS = 24_000
@@ -215,6 +215,22 @@ TASKS: list[dict[str, Any]] = [
             f"2. `cargo clippy --manifest-path {ROOT}/Cargo.toml --all-targets --locked -- -D warnings`\n"
             f"3. `cargo fmt --manifest-path {ROOT}/Cargo.toml --all -- --check`\n"
             "Return a concise structured summary: pass/fail/ignored counts for each test suite, whether clippy passed with warnings, and whether formatting is clean."
+        ),
+    },
+    {
+        "id": "jstest_suite_ops",
+        "tool_group": "jstest",
+        "title": "JS/TS Test Runners (`bun test` & `node --test`, 4 commands)",
+        "requires": ["node", "bun"],
+        "preflight": ["test", "-d", "/tmp/jstest-sample"],
+        "expected_facts": ["35", "db connection refused", "debug before assert"],
+        "prompt": (
+            "Run these 4 JS/TS test commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `node --test /tmp/jstest-sample/pass.test.mjs`\n"
+            "2. `node --test /tmp/jstest-sample/fail.test.mjs`\n"
+            "3. `bun test /tmp/jstest-sample/bun_pass.test.js`\n"
+            "4. `bun test /tmp/jstest-sample/bun_fail.test.js`\n"
+            "Return a concise structured summary: pass counts for the passing suites, and for each failing suite list the failing test names, error messages, and any captured stdout line."
         ),
     },
     {

@@ -430,6 +430,86 @@ pub(super) fn pytest_should_bypass(args: &[String]) -> bool {
     })
 }
 
+/// Returns true when `vitest` should bypass compaction (help, version, watch/ui, json output).
+pub(super) fn vitest_should_bypass(args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--help"
+                | "-h"
+                | "--version"
+                | "-v"
+                | "--watch"
+                | "-w"
+                | "--ui"
+                | "--open"
+                | "--json"
+                | "--list"
+        ) || arg.starts_with("--reporter=json")
+            || arg.starts_with("--reporter=junit")
+            || arg.starts_with("--outputFile")
+    })
+}
+
+/// Returns true when `jest` should bypass compaction (help, version, watch, json, listTests).
+pub(super) fn jest_should_bypass(args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--help"
+                | "-h"
+                | "--version"
+                | "-v"
+                | "--watch"
+                | "--watchAll"
+                | "--json"
+                | "--listTests"
+                | "--showConfig"
+        ) || arg.starts_with("--outputFile")
+    })
+}
+
+/// Returns true when `bun` should bypass compaction — only non-watch `bun test` is allowlisted.
+pub(super) fn bun_should_bypass(args: &[String]) -> bool {
+    let mut subcommand: Option<&str> = None;
+    for arg in args {
+        if matches!(
+            arg.as_str(),
+            "--help" | "-h" | "--version" | "-v" | "--watch"
+        ) {
+            return true;
+        }
+        if subcommand.is_none() && !arg.starts_with('-') {
+            subcommand = Some(arg.as_str());
+        }
+    }
+    subcommand != Some("test")
+}
+
+/// Returns true when `node` should bypass compaction — only non-watch `node --test` is allowlisted.
+pub(super) fn node_should_bypass(args: &[String]) -> bool {
+    let mut has_test = false;
+    for arg in args {
+        if matches!(
+            arg.as_str(),
+            "--help" | "-h" | "--version" | "-v" | "--watch"
+        ) {
+            return true;
+        }
+        if arg == "--test" {
+            has_test = true;
+            continue;
+        }
+        if arg.starts_with("--test-reporter=tap")
+            || arg.starts_with("--test-reporter=junit")
+            || arg.starts_with("--test-reporter=lcov")
+        {
+            return true;
+        }
+    }
+    !has_test
+}
+
 /// Returns true when `cargo` invocation is on the read-only/safe allowlist
 /// (`test`/`t`, `build`/`b`, `check`/`c`, `clippy`, `doc`, `bench`, `fmt --check`)
 /// and has no bypass flags (`--help`, `--version`, `--message-format=json*`, `--quiet`, `--nocapture`, `--list`).

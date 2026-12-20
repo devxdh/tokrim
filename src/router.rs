@@ -9,10 +9,11 @@ use std::path::Path;
 mod tools;
 pub(crate) use tools::gh_positional_subcommands;
 use tools::{
-    cargo_should_bypass, curl_has_bypass_flag, docker_format_value, docker_positional_subcommands,
-    git_positional_subcommands, glab_positional_subcommands, is_docker_allowlisted,
-    is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted, is_kubectl_allowlisted,
-    kubectl_output_format, kubectl_positional_subcommands, pytest_should_bypass,
+    bun_should_bypass, cargo_should_bypass, curl_has_bypass_flag, docker_format_value,
+    docker_positional_subcommands, git_positional_subcommands, glab_positional_subcommands,
+    is_docker_allowlisted, is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted,
+    is_kubectl_allowlisted, jest_should_bypass, kubectl_output_format,
+    kubectl_positional_subcommands, node_should_bypass, pytest_should_bypass, vitest_should_bypass,
     wget_should_bypass,
 };
 
@@ -26,6 +27,10 @@ pub enum TargetTool {
     Git,
     Pytest,
     Cargo,
+    Vitest,
+    Jest,
+    Bun,
+    Node,
     Curl,
     Wget,
     Unknown,
@@ -42,6 +47,10 @@ impl TargetTool {
             TargetTool::Git => "git",
             TargetTool::Pytest => "pytest",
             TargetTool::Cargo => "cargo",
+            TargetTool::Vitest => "vitest",
+            TargetTool::Jest => "jest",
+            TargetTool::Bun => "bun",
+            TargetTool::Node => "node",
             TargetTool::Curl => "curl",
             TargetTool::Wget => "wget",
             TargetTool::Unknown => "unknown",
@@ -57,6 +66,10 @@ impl TargetTool {
             "git" => TargetTool::Git,
             "pytest" => TargetTool::Pytest,
             "cargo" => TargetTool::Cargo,
+            "vitest" => TargetTool::Vitest,
+            "jest" => TargetTool::Jest,
+            "bun" => TargetTool::Bun,
+            "node" => TargetTool::Node,
             "curl" => TargetTool::Curl,
             "wget" => TargetTool::Wget,
             _ => TargetTool::Unknown,
@@ -90,6 +103,7 @@ pub enum Pipeline {
     Git,
     Pytest,
     Cargo,
+    JsTest,
     List,
     Json(JsonProfile),
     Html,
@@ -275,6 +289,10 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
         }
         TargetTool::Pytest => pytest_should_bypass(args),
         TargetTool::Cargo => cargo_should_bypass(args),
+        TargetTool::Vitest => vitest_should_bypass(args),
+        TargetTool::Jest => jest_should_bypass(args),
+        TargetTool::Bun => bun_should_bypass(args),
+        TargetTool::Node => node_should_bypass(args),
         TargetTool::Curl => curl_has_bypass_flag(args),
         TargetTool::Wget => wget_should_bypass(args),
         TargetTool::Unknown => true,
@@ -424,6 +442,9 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
         }
         TargetTool::Pytest => Pipeline::Pytest,
         TargetTool::Cargo => Pipeline::Cargo,
+        TargetTool::Vitest | TargetTool::Jest | TargetTool::Bun | TargetTool::Node => {
+            Pipeline::JsTest
+        }
         TargetTool::Curl | TargetTool::Wget => {
             let body = strip_http_headers_if_present(payload);
             let trimmed = trim_ascii_start(body);
