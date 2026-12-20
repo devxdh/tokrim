@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/devxdh/tokrim/blob/main/CONTRIBUTING.md
     about: How to set up Rust, run tests, and open a pull request.
   - name: Architecture Overview
-    url: https://github.com/devxdh/tokrim/blob/main/architecture.md
+    url: https://github.com/devxdh/tokrim/blob/main/ARCHITECTURE.md
     about: How routing, capture, transformers, and .raw spill files fit together.

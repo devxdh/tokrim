@@ -4,11 +4,17 @@
 
 `tokrim` (`tkr`) is a rule-based CLI output compactor written in Rust. It runs locally at the process boundary (no LLM calls, no daemon) for noisy AI coding agent workflows:
 
-1. **GitHub CLI (`gh`)**: `api`, `pr view/comment/diff/list/checks`, `issue view/comment/list`, `run view/list`, `release view/list`, `repo view`, `search issues/prs/code/repos`, and `--json` outputs.
-2. **GitLab CLI (`glab`)**: `api`, `mr view/diff/list/note`, `issue view/list/note`, `ci trace/list/status`, `release view/list`, `repo view`, and `-F json` / `--output json` outputs.
-3. **Kubernetes CLI (`kubectl`)**: read-only `get`, `describe`, `logs` (without `-f`), `events`, `top`, `api-resources`, and `-o json` outputs.
-4. **HTTP fetches (`curl` & `wget`)**: HTML web pages, docs, and JSON APIs (`wget` when writing to stdout via `-O-` / `-qO-`).
-5. **Script pipes (`tkr pipe`)**: Auto-detects (or takes explicit flags for) JSON, HTML, diffs, CI logs, lists, or Markdown from `stdin`.
+1. **GitHub CLI (`gh`)**: `api` (GET-only), `pr view/comment/diff/list/checks/status`, `issue view/comment/list`, `run view/list`, `workflow list/view`, `release view/list`, `repo view/list`, `search issues/prs/code/repos/commits`, `cache/label/gist list`, `status`, and `--json` outputs.
+2. **GitLab CLI (`glab`)**: `api`, `mr view/diff/list/note`, `issue view/list/note`, `ci trace/list/status/get`, `release view/list`, `repo view/list`, `label list`, and `-F json` / `--output json` outputs.
+3. **Kubernetes CLI (`kubectl`)**: read-only `get`, `describe`, `logs` (without `-f`), `events`, `top`, `api-resources`, `cluster-info`, `explain`, `rollout history/status`, and `-o json` outputs.
+4. **Docker CLI (`docker`)**: read-only `ps`, `images`, `logs`, `inspect`, `top`, `diff`, `history`, `info`, `search`, `stats --no-stream`, `compose ps/ls/images/top/logs`, and `--format json` outputs.
+5. **Git CLI (`git`)**: read-only `diff`, `show`, `log`, `status`, `branch` (listing only), and `stash list/show`.
+6. **Pytest (`pytest`)**: test suite output (without `--collect-only`, `--pdb`, `--trace`, `-s`, `--capture=no`).
+7. **Cargo (`cargo`)**: dual-stream `test`/`t`, `build`/`b`, `check`/`c`, `clippy`, `doc`, `bench`, and `fmt --check`.
+8. **JS/TS Test Runners (`vitest`, `jest`, `bun test`, `node --test`)**: dual-stream test output (without `--watch`, `--ui`, `--json`, machine reporters).
+9. **JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier --check`)**: dual-stream compiler, linter, and format-check output (read-only only).
+10. **HTTP fetches (`curl` & `wget`)**: HTML web pages, docs, and JSON APIs (`wget` when writing to stdout via `-O-` / `-qO-`).
+11. **Script pipes (`tkr pipe`)**: Auto-detects (or takes explicit flags for) JSON, HTML, diffs, CI logs, lists, or Markdown from `stdin`.
 
 `tkr` preserves exit codes, signals, `stdin`, `stderr`, code blocks, and valid JSON on `stdout`, while writing large raw outputs to private `.raw` files on disk for `grep`/`head` recovery.
 
@@ -108,4 +114,4 @@ src/
 
 - **Directory**: `$TOKRIM_SPILL_DIR`, `$XDG_RUNTIME_DIR/tokrim`, or `/tmp/tokrim-<uid>` (`0700` dir, `0600` `.raw` files, 24-hour TTL cleanup on write).
 - **Tier-1 spill**: Triggers when `raw >= 4096 B` and `saved >= 1024 B`. Saves `raw` and emits `[tkr: compacted X -> Y (Z% saved) | raw: /path/to/file.raw]`.
-- **Tier-2 cap**: Triggers when `compacted > TOKRIM_MAX_BYTES` (`32,768` default). For non-JSON outputs, slices head/tail while keeping a window around middle-of-log failure lines (`error[`, `error:`, `##[error]`, `panicked at`, `FAILED`). For `Pipeline::Json`, `pointer_on_stdout = false` and `cap_utf8_on_overflow = false`, so `stdout` stays valid JSON and the `.raw` pointer is printed to `stderr`.
+- **Tier-2 cap**: Triggers when `compacted > TOKRIM_MAX_BYTES` (`20,480` default). For non-JSON outputs, slices head/tail while keeping a window around middle-of-log failure lines (`error[`, `error:`, `##[error]`, `panicked at`, `panic:`, `fatal:`, `FAILED`). Text spill pointers include dropped-line and unshown error-like line counts. For `Pipeline::Json`, `pointer_on_stdout = false` and `cap_utf8_on_overflow = false`, so `stdout` stays valid JSON and the minimal `.raw` pointer prints strictly to `stderr`.

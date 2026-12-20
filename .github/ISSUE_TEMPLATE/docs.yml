@@ -8,7 +8,7 @@ body:
     id: changes
     attributes:
       label: What documentation changes are you proposing?
-      description: Which file (`README.md`, `REPORT.md`, `CONTRIBUTING.md`, `architecture.md`, or `src/` docs) needs an update and why?
+      description: Which file (`README.md`, `REPORT.md`, `CONTRIBUTING.md`, `ARCHITECTURE.md`, or `src/` docs) needs an update and why?
     validations:
       required: true
 
