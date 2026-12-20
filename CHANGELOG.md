@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/devxdh/tokrim/compare/v1.2.0...v1.3.0) (2026-12-20)
+
+
+### Features
+
+* **jsdiag:** add dual-stream compaction for tsc, eslint, biome, and prettier --check ([#56](https://github.com/devxdh/tokrim/issues/56)) ([d1ddc06](https://github.com/devxdh/tokrim/commit/d1ddc062b590e8f04564e9f3f9ec249ec9a8dfee))
+
 ## [1.2.0](https://github.com/devxdh/tokrim/compare/v1.1.4...v1.2.0) (2026-12-20)
 
 
