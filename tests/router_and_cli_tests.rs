@@ -1072,7 +1072,7 @@ fn jstest_allowlists_bypasses_and_hook_rewriting() {
     assert!(should_bypass(TargetTool::Vitest, &s(&["--reporter=json"])));
     assert!(should_bypass(TargetTool::Jest, &s(&["--watchAll"])));
     assert!(should_bypass(TargetTool::Jest, &s(&["--json"])));
-    assert!(should_bypass(TargetTool::Bun, &s(&["install"])));
+    assert!(!should_bypass(TargetTool::Bun, &s(&["install"])));
     assert!(should_bypass(TargetTool::Bun, &s(&["run", "dev"])));
     assert!(should_bypass(TargetTool::Bun, &s(&["test", "--watch"])));
     assert!(should_bypass(TargetTool::Node, &s(&["app.js"])));
@@ -1101,7 +1101,10 @@ fn jstest_allowlists_bypasses_and_hook_rewriting() {
         rewrite_command("node --test test/a.test.mjs").as_deref(),
         Some("tkr node --test test/a.test.mjs")
     );
-    assert_eq!(rewrite_command("bun install"), None);
+    assert_eq!(
+        rewrite_command("bun install").as_deref(),
+        Some("tkr bun install")
+    );
     assert_eq!(rewrite_command("node script.js"), None);
 }
 
@@ -1151,4 +1154,77 @@ fn jsdiag_allowlists_bypasses_and_hook_rewriting() {
     );
     assert_eq!(rewrite_command("eslint --fix src/"), None);
     assert_eq!(rewrite_command("prettier --write ."), None);
+}
+
+#[test]
+fn jspkg_and_bundler_allowlists_bypasses_and_hooks() {
+    use tokrim::hook::rewrite_command;
+
+    // Allowlisted runners, package ops, and bundlers
+    assert!(!should_bypass(TargetTool::Npm, &s(&["test"])));
+    assert!(!should_bypass(TargetTool::Npm, &s(&["run", "build"])));
+    assert!(!should_bypass(TargetTool::Npm, &s(&["audit"])));
+    assert!(!should_bypass(TargetTool::Npm, &s(&["outdated"])));
+    assert!(!should_bypass(
+        TargetTool::Npm,
+        &s(&["install", "--dry-run"])
+    ));
+    assert!(!should_bypass(TargetTool::Npx, &s(&["tsc", "--noEmit"])));
+    assert!(!should_bypass(TargetTool::Npx, &s(&["vite", "build"])));
+    assert!(!should_bypass(TargetTool::Pnpm, &s(&["lint"])));
+    assert!(!should_bypass(TargetTool::Pnpm, &s(&["run", "typecheck"])));
+    assert!(!should_bypass(
+        TargetTool::Pnpm,
+        &s(&["exec", "eslint", "src/"])
+    ));
+    assert!(!should_bypass(TargetTool::Yarn, &s(&["test"])));
+    assert!(!should_bypass(TargetTool::Yarn, &s(&["audit"])));
+    assert!(!should_bypass(TargetTool::Bun, &s(&["run", "build"])));
+    assert!(!should_bypass(TargetTool::Bun, &s(&["outdated"])));
+    assert!(!should_bypass(TargetTool::Vite, &s(&["build"])));
+    assert!(!should_bypass(
+        TargetTool::Esbuild,
+        &s(&["src/main.ts", "--bundle", "--outdir=dist"])
+    ));
+    assert!(!should_bypass(TargetTool::Next, &s(&["build"])));
+
+    // Bypassed dev servers, watches, JSON, mutators, unknown npx tools
+    assert!(should_bypass(TargetTool::Npm, &s(&["run", "dev"])));
+    assert!(should_bypass(TargetTool::Npm, &s(&["run", "start"])));
+    assert!(should_bypass(TargetTool::Npm, &s(&["audit", "--json"])));
+    assert!(should_bypass(TargetTool::Npm, &s(&["publish"])));
+    assert!(should_bypass(TargetTool::Npx, &s(&["create-next-app"])));
+    assert!(should_bypass(
+        TargetTool::Npx,
+        &s(&["eslint", "--fix", "."])
+    ));
+    assert!(should_bypass(TargetTool::Pnpm, &s(&["run", "dev"])));
+    assert!(should_bypass(TargetTool::Yarn, &s(&["run", "dev"])));
+    assert!(should_bypass(TargetTool::Bun, &s(&["run", "dev"])));
+    assert!(should_bypass(TargetTool::Vite, &s(&["dev"])));
+    assert!(should_bypass(TargetTool::Vite, &s(&["build", "--watch"])));
+    assert!(should_bypass(TargetTool::Esbuild, &s(&["--watch"])));
+    assert!(should_bypass(TargetTool::Next, &s(&["dev"])));
+    assert!(should_bypass(TargetTool::Next, &s(&["start"])));
+
+    // Pipeline routing
+    assert_eq!(
+        select_pipeline(TargetTool::Npm, &s(&["test"]), b"tests 1"),
+        Pipeline::JsPkg
+    );
+    assert_eq!(
+        select_pipeline(TargetTool::Bun, &s(&["test"]), b"bun test v1.3"),
+        Pipeline::JsTest
+    );
+    assert_eq!(
+        select_pipeline(TargetTool::Bun, &s(&["run", "build"]), b"dist/a.js 10kb"),
+        Pipeline::JsPkg
+    );
+    assert_eq!(rewrite_command("npm test").as_deref(), Some("tkr npm test"));
+    assert_eq!(
+        rewrite_command("npx tsc --noEmit").as_deref(),
+        Some("tkr npx tsc --noEmit")
+    );
+    assert_eq!(rewrite_command("npm run dev"), None);
+    assert_eq!(rewrite_command("vite dev"), None);
 }

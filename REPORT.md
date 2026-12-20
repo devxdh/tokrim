@@ -11,22 +11,22 @@ This page shows **two** numbers side by side so you can see both what `tkr` trim
 
 ---
 
-## Full AI Agent Run (12 tasks, Gemini API)
+## Full AI Agent Run (13 tasks, Gemini API)
 
-**`tkr` saved 28.4% total API tokens vs `raw`** (121,499 vs 169,727) and used **66.3% fewer than `rtk`** (360,647) — **0 repeated calls, 0 cut-off outputs**.
+**`tkr` saved 28.4% total API tokens vs `raw`** (123,794 vs 172,824) and used **66.0% fewer than `rtk`** (363,906) — **0 repeated calls, 0 cut-off outputs**.
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 169,727 (baseline) | 26 | 55 | 0 | 8 | 13 | 26/30 |
-| `rtk` | 360,647 (**-112.5%**) | 51 | 71 | 9 | 24 | 12 | 20/30 |
-| `tkr` | 121,499 (**28.4%**) | 26 | 55 | 0 | 8 | 0 | 23/30 |
+| `raw` | 172,824 (baseline) | 28 | 60 | 0 | 9 | 13 | 29/33 |
+| `rtk` | 363,906 (**-110.6%**) | 53 | 76 | 9 | 25 | 12 | 23/33 |
+| `tkr` | 123,794 (**28.4%**) | 28 | 60 | 0 | 9 | 0 | 26/33 |
 
 See every command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
 
 ---
 
 
-## Command Output Cuts (61 real commands)
+## Command Output Cuts (66 real commands)
 
 Every command is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
@@ -42,10 +42,11 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 | `cargo` | 4 | 41,396 B (~10,349 tok) | 30,800 B (25.6%) | 2,224 B (**94.6%**) | [`reports/cargo.md`](./reports/cargo.md) |
 | `jstest` | 4 | 5,145 B (~1,287 tok) | 3,351 B (34.9%) | 1,729 B (**66.4%**) | [`reports/jstest.md`](./reports/jstest.md) |
 | `jsdiag` | 4 | 34,396 B (~8,599 tok) | 34,472 B (-0.2%) | 2,547 B (**92.6%**) | [`reports/jsdiag.md`](./reports/jsdiag.md) |
+| `jspkg` | 5 | 2,727 B (~682 tok) | 2,699 B (1.0%) | 1,311 B (**51.9%**) | [`reports/jspkg.md`](./reports/jspkg.md) |
 
-**Combined (61 targets):** Raw 3,047,163 B (~761,791 tok) → `tkr` 321,430 B (~80,358 tok) (**89.5%**) | `rtk` 2,944,621 B (~736,156 tok) (3.4%)
+**Combined (66 targets):** Raw 3,049,890 B (~762,473 tok) → `tkr` 322,741 B (~80,686 tok) (**89.4%**) | `rtk` 2,947,320 B (~736,830 tok) (3.4%)
 
-**Where both `rtk` and `tkr` succeeded (59 targets):** Raw 3,038,276 B (~759,569 tok) → `tkr` 314,579 B (~78,645 tok) (**89.6%**) | `rtk` 2,944,621 B (~736,156 tok) (3.1%)
+**Where both `rtk` and `tkr` succeeded (64 targets):** Raw 3,041,003 B (~760,251 tok) → `tkr` 315,890 B (~78,973 tok) (**89.6%**) | `rtk` 2,947,320 B (~736,830 tok) (3.1%)
 
 ---
 
@@ -61,3 +62,4 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 - [Cargo (`cargo`) Benchmark Report](./reports/cargo.md) — 4 targets, **94.6%** saved
 - [JS/TS Test Runners (`bun test` & `node --test`) Benchmark Report](./reports/jstest.md) — 4 targets, **66.4%** saved
 - [JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`) Benchmark Report](./reports/jsdiag.md) — 4 targets, **92.6%** saved
+- [JS/TS Runners, Package Ops & Bundlers Benchmark Report](./reports/jspkg.md) — 5 targets, **51.9%** saved

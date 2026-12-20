@@ -25,6 +25,7 @@ use tokrim::transformer::git::GitTransformer;
 use tokrim::transformer::html::HtmlTransformer;
 use tokrim::transformer::jsdiag::JsDiagTransformer;
 use tokrim::transformer::json::JsonTransformer;
+use tokrim::transformer::jspkg::JsPkgTransformer;
 use tokrim::transformer::jstest::JsTestTransformer;
 use tokrim::transformer::list::ListTransformer;
 use tokrim::transformer::logs::LogsTransformer;
@@ -163,12 +164,28 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
 
     let dual_pipeline = match tool {
         TargetTool::Cargo => Some(Pipeline::Cargo),
-        TargetTool::Vitest | TargetTool::Jest | TargetTool::Bun | TargetTool::Node => {
-            Some(Pipeline::JsTest)
-        }
+        TargetTool::Vitest | TargetTool::Jest | TargetTool::Node => Some(Pipeline::JsTest),
         TargetTool::Tsc | TargetTool::Eslint | TargetTool::Biome | TargetTool::Prettier => {
             Some(Pipeline::JsDiag)
         }
+        TargetTool::Bun => {
+            let sub = args
+                .iter()
+                .find(|a| !a.starts_with('-'))
+                .map(String::as_str);
+            if sub == Some("test") {
+                Some(Pipeline::JsTest)
+            } else {
+                Some(Pipeline::JsPkg)
+            }
+        }
+        TargetTool::Npm
+        | TargetTool::Npx
+        | TargetTool::Pnpm
+        | TargetTool::Yarn
+        | TargetTool::Vite
+        | TargetTool::Esbuild
+        | TargetTool::Next => Some(Pipeline::JsPkg),
         _ => None,
     };
     if let Some(pipeline) = dual_pipeline {
@@ -250,6 +267,7 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
         Pipeline::Cargo => CargoTransformer.transform(&raw, &ctx),
         Pipeline::JsTest => JsTestTransformer.transform(&raw, &ctx),
         Pipeline::JsDiag => JsDiagTransformer.transform(&raw, &ctx),
+        Pipeline::JsPkg => JsPkgTransformer.transform(&raw, &ctx),
         Pipeline::List => ListTransformer.transform(&raw, &ctx),
         Pipeline::Json(profile) => JsonTransformer { profile }.transform(&raw, &ctx),
         Pipeline::Html => HtmlTransformer.transform(&raw, &ctx),
@@ -420,6 +438,8 @@ fn print_help() {
            vitest/jest  Wrap JS/TS test runners (keep all failures & stdout)\n  \
            bun/node     Wrap `bun test` and `node --test` (dual-stream)\n  \
            tsc/eslint   Wrap `tsc`, `eslint`, `biome`, and `prettier --check`\n  \
+           npm/pnpm     Wrap scripts, `install`, `audit`, `outdated`, `npx`, `yarn`\n  \
+           vite/esbuild Wrap `vite build`, `esbuild`, and `next build/lint/info`\n  \
            curl         Wrap curl HTTP requests (HTML/JSON)\n  \
            wget         Wrap wget stdout requests (-O- / -qO-)\n  \
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \

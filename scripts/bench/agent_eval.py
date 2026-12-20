@@ -38,7 +38,7 @@ DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
 
-SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "curl", "wget")
+SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "cargo", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "npm", "npx", "pnpm", "yarn", "vite", "esbuild", "next", "curl", "wget")
 # Realistic agent harness stdout cap (similar to Claude Code / Antigravity):
 # when stdout exceeds this, the harness spills it to a temp file and returns head+tail.
 HARNESS_SPILL_CHARS = 24_000
@@ -247,6 +247,23 @@ TASKS: list[dict[str, Any]] = [
             "3. `biome check src/noisy2.js`\n"
             "4. `prettier --check src/`\n"
             "Return a concise structured summary: error codes and counts for `tsc`, rule names and counts for `eslint` and `biome`, and which files need formatting in `prettier`."
+        ),
+    },
+    {
+        "id": "jspkg_suite_ops",
+        "tool_group": "jspkg",
+        "title": "JS/TS Runners, Package Ops & Bundlers (`npm`, `vite`, `esbuild`, 5 commands)",
+        "cwd": "/tmp/js-eco-bench",
+        "preflight": ["test", "-d", "/tmp/js-eco-bench/node_modules/.bin"],
+        "expected_facts": ["20", "index.html", "does-not-exist"],
+        "prompt": (
+            "Run these 5 JS/TS commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `npm test`\n"
+            "2. `npm install --dry-run`\n"
+            "3. `vite build`\n"
+            "4. `esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist-esbuild`\n"
+            "5. `esbuild src/broken.ts --bundle --outdir=dist-err`\n"
+            "Return a concise structured summary: pass count for `npm test`, status of `npm install --dry-run`, output files and warning for `vite build`, output summary for `esbuild`, and the exact error message from `src/broken.ts`."
         ),
     },
     {

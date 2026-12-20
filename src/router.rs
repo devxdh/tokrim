@@ -10,12 +10,14 @@ mod tools;
 pub(crate) use tools::gh_positional_subcommands;
 use tools::{
     biome_should_bypass, bun_should_bypass, cargo_should_bypass, curl_has_bypass_flag,
-    docker_format_value, docker_positional_subcommands, eslint_should_bypass,
-    git_positional_subcommands, glab_positional_subcommands, is_docker_allowlisted,
-    is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted, is_kubectl_allowlisted,
-    jest_should_bypass, kubectl_output_format, kubectl_positional_subcommands, node_should_bypass,
-    prettier_should_bypass, pytest_should_bypass, tsc_should_bypass, vitest_should_bypass,
-    wget_should_bypass,
+    docker_format_value, docker_positional_subcommands, esbuild_should_bypass,
+    eslint_should_bypass, git_positional_subcommands, glab_positional_subcommands,
+    is_docker_allowlisted, is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted,
+    is_kubectl_allowlisted, jest_should_bypass, kubectl_output_format,
+    kubectl_positional_subcommands, next_should_bypass, node_should_bypass, npm_should_bypass,
+    npx_should_bypass, pnpm_should_bypass, prettier_should_bypass, pytest_should_bypass,
+    tsc_should_bypass, vite_should_bypass, vitest_should_bypass, wget_should_bypass,
+    yarn_should_bypass,
 };
 
 /// Upstream CLI tool recognized by `tkr`.
@@ -36,6 +38,13 @@ pub enum TargetTool {
     Eslint,
     Biome,
     Prettier,
+    Npm,
+    Npx,
+    Pnpm,
+    Yarn,
+    Vite,
+    Esbuild,
+    Next,
     Curl,
     Wget,
     Unknown,
@@ -60,6 +69,13 @@ impl TargetTool {
             TargetTool::Eslint => "eslint",
             TargetTool::Biome => "biome",
             TargetTool::Prettier => "prettier",
+            TargetTool::Npm => "npm",
+            TargetTool::Npx => "npx",
+            TargetTool::Pnpm => "pnpm",
+            TargetTool::Yarn => "yarn",
+            TargetTool::Vite => "vite",
+            TargetTool::Esbuild => "esbuild",
+            TargetTool::Next => "next",
             TargetTool::Curl => "curl",
             TargetTool::Wget => "wget",
             TargetTool::Unknown => "unknown",
@@ -83,6 +99,13 @@ impl TargetTool {
             "eslint" => TargetTool::Eslint,
             "biome" => TargetTool::Biome,
             "prettier" => TargetTool::Prettier,
+            "npm" => TargetTool::Npm,
+            "npx" => TargetTool::Npx,
+            "pnpm" => TargetTool::Pnpm,
+            "yarn" => TargetTool::Yarn,
+            "vite" => TargetTool::Vite,
+            "esbuild" => TargetTool::Esbuild,
+            "next" => TargetTool::Next,
             "curl" => TargetTool::Curl,
             "wget" => TargetTool::Wget,
             _ => TargetTool::Unknown,
@@ -118,6 +141,7 @@ pub enum Pipeline {
     Cargo,
     JsTest,
     JsDiag,
+    JsPkg,
     List,
     Json(JsonProfile),
     Html,
@@ -311,6 +335,13 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
         TargetTool::Eslint => eslint_should_bypass(args),
         TargetTool::Biome => biome_should_bypass(args),
         TargetTool::Prettier => prettier_should_bypass(args),
+        TargetTool::Npm => npm_should_bypass(args),
+        TargetTool::Npx => npx_should_bypass(args),
+        TargetTool::Pnpm => pnpm_should_bypass(args),
+        TargetTool::Yarn => yarn_should_bypass(args),
+        TargetTool::Vite => vite_should_bypass(args),
+        TargetTool::Esbuild => esbuild_should_bypass(args),
+        TargetTool::Next => next_should_bypass(args),
         TargetTool::Curl => curl_has_bypass_flag(args),
         TargetTool::Wget => wget_should_bypass(args),
         TargetTool::Unknown => true,
@@ -460,12 +491,28 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
         }
         TargetTool::Pytest => Pipeline::Pytest,
         TargetTool::Cargo => Pipeline::Cargo,
-        TargetTool::Vitest | TargetTool::Jest | TargetTool::Bun | TargetTool::Node => {
-            Pipeline::JsTest
-        }
         TargetTool::Tsc | TargetTool::Eslint | TargetTool::Biome | TargetTool::Prettier => {
             Pipeline::JsDiag
         }
+        TargetTool::Npm
+        | TargetTool::Npx
+        | TargetTool::Pnpm
+        | TargetTool::Yarn
+        | TargetTool::Vite
+        | TargetTool::Esbuild
+        | TargetTool::Next => Pipeline::JsPkg,
+        TargetTool::Bun => {
+            let sub = args
+                .iter()
+                .find(|a| !a.starts_with('-'))
+                .map(String::as_str);
+            if sub == Some("test") {
+                Pipeline::JsTest
+            } else {
+                Pipeline::JsPkg
+            }
+        }
+        TargetTool::Vitest | TargetTool::Jest | TargetTool::Node => Pipeline::JsTest,
         TargetTool::Curl | TargetTool::Wget => {
             let body = strip_http_headers_if_present(payload);
             let trimmed = trim_ascii_start(body);

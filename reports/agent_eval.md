@@ -2,16 +2,16 @@
 
 **Updated:** 2026-12-20  
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
-**Versions:** `tkr 1.2.0`, `rtk 1.3.0`  
+**Versions:** `tkr 1.3.0`, `rtk 1.3.0`  
 **Size Limit Simulation:** outputs over `24,000` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  
-**Tasks Run:** 12 (0 skipped)  
+**Tasks Run:** 13 (0 skipped)  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)
 
 ### Quick Summary
 
-- **Total API tokens:** `tkr` used **121,499** tokens vs `raw` **169,727** (**28.4%** saved) and `rtk` **360,647** (**66.3%** fewer than `rtk`).
-- **Reliability:** `tkr` had **8 failed** and **0 repeated** commands, compared to `rtk`'s **24 failed** and **9 repeated** commands.
-- **Accuracy:** expected facts matched — `raw` 26/30, `rtk` 20/30, `tkr` 23/30.
+- **Total API tokens:** `tkr` used **123,794** tokens vs `raw` **172,824** (**28.4%** saved) and `rtk` **363,906** (**66.0%** fewer than `rtk`).
+- **Reliability:** `tkr` had **9 failed** and **0 repeated** commands, compared to `rtk`'s **25 failed** and **9 repeated** commands.
+- **Accuracy:** expected facts matched — `raw` 29/33, `rtk` 23/33, `tkr` 26/33.
 
 ---
 
@@ -19,17 +19,17 @@
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Lookup Calls (grep / read / recall) | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 169,727 (baseline) | 26 | 55 | 0 | 8 | 13 | 1 / 1 / 0 | 1,748,105 B (0.0%) | 26/30 |
-| `rtk` | 360,647 (**-112.5%**) | 51 | 71 | 9 | 24 | 12 | 1 / 1 / 1 | 1,565,439 B (10.4%) | 20/30 |
-| `tkr` | 121,499 (**28.4%**) | 26 | 55 | 0 | 8 | 0 | 1 / 1 / 0 | 254,043 B (85.5%) | 23/30 |
+| `raw` | 172,824 (baseline) | 28 | 60 | 0 | 9 | 13 | 1 / 1 / 0 | 1,749,555 B (0.0%) | 29/33 |
+| `rtk` | 363,906 (**-110.6%**) | 53 | 76 | 9 | 25 | 12 | 1 / 1 / 1 | 1,567,320 B (10.4%) | 23/33 |
+| `tkr` | 123,794 (**28.4%**) | 28 | 60 | 0 | 9 | 0 | 1 / 1 / 0 | 254,421 B (85.5%) | 26/33 |
 
 ---
 
 ## 2. What Happened in Each Mode
 
-- **`raw`:** 8 commands exited non-zero; 13 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
-- **`rtk`:** 24 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
-- **`tkr`:** 8 commands exited non-zero; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`raw`:** 9 commands exited non-zero; 13 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`rtk`:** 25 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`tkr`:** 9 commands exited non-zero; the agent ran 1 `grep_file` and 1 `read_file` lookups.
 
 ---
 
@@ -423,6 +423,39 @@
 - `eslint src/noisy.js`: 10,168 B -> 711 B _(exit 1)_
 - `biome check src/noisy2.js`: 0 B -> 0 B _(exit 1)_
 - `prettier --check src/`: 23 B -> 0 B _(exit 1)_
+
+</details>
+
+### JS/TS Runners, Package Ops & Bundlers (`npm`, `vite`, `esbuild`, 5 commands) (`jspkg_suite_ops`)
+
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 3,097 (baseline) | 2 | 5 (0 / 1) | 0 | 0 / 0 / 0 | 1,450 B / 1,450 B (**0.0%**) | 3/3 |
+| `rtk` | 3,259 (-5.2%) | 2 | 5 (0 / 1) | 0 | 0 / 0 / 0 | 1,881 B / 1,452 B (**-29.5%**) | 3/3 |
+| `tkr` | 2,295 (25.9%) | 2 | 5 (0 / 1) | 0 | 0 / 0 / 0 | 378 B / 1,452 B (**74.0%**) | 3/3 |
+
+<details><summary>Command-by-command trace</summary>
+
+**`raw` shell calls:**
+- `npm test`: 668 B -> 668 B
+- `npm install --dry-run`: 87 B -> 87 B
+- `vite build`: 695 B -> 695 B
+- `esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist-esbuild`: 0 B -> 0 B
+- `esbuild src/broken.ts --bundle --outdir=dist-err`: 0 B -> 0 B _(exit 1)_
+
+**`rtk` shell calls:**
+- `npm test`: 669 B -> 637 B
+- `npm install --dry-run`: 87 B -> 548 B
+- `vite build`: 696 B -> 696 B
+- `esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist-esbuild`: 0 B -> 0 B
+- `esbuild src/broken.ts --bundle --outdir=dist-err`: 0 B -> 0 B _(exit 1)_
+
+**`tkr` shell calls:**
+- `npm test`: 669 B -> 86 B
+- `npm install --dry-run`: 87 B -> 20 B
+- `vite build`: 696 B -> 272 B
+- `esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist-esbuild`: 0 B -> 0 B
+- `esbuild src/broken.ts --bundle --outdir=dist-err`: 0 B -> 0 B _(exit 1)_
 
 </details>
 

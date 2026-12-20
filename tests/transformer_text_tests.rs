@@ -838,3 +838,68 @@ fn jsdiag_transformer_compacts_tsc_eslint_biome_and_prettier() {
     assert!(bm_out.contains("Safe fix: Use const instead."));
     assert!(!bm_out.contains("│"));
 }
+
+#[test]
+fn jspkg_transformer_delegates_tests_strips_funding_and_collapses_bundlers() {
+    use tokrim::transformer::jspkg::JsPkgTransformer;
+
+    // 1. npm test delegates to JsTestTransformer (node --test)
+    let npm_test_raw = "> app@1.0.0 test\n> node --test\n\n✔ case 1 (1.1ms)\n✔ case 2 (0.2ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 40.5\n";
+    let nt_res = JsPkgTransformer.transform(
+        npm_test_raw.as_bytes(),
+        &TransformContext {
+            tool: "npm",
+            args: &s(&["test"]),
+        },
+    );
+    let nt_out = String::from_utf8(nt_res.output).unwrap();
+    assert!(nt_res.compacted);
+    assert!(!nt_out.contains("✔ case 1"));
+    assert!(nt_out.contains("tests 2: 2 pass (40ms)") || nt_out.contains("tests 2: 2 pass (41ms)"));
+
+    // 2. npm install drops funding notices and keeps ERESOLVE conflicts
+    let install_raw = "up to date in 228ms\n\n25 packages are looking for funding\n  run `npm fund` for details\nnpm error code ERESOLVE\nnpm error ERESOLVE unable to resolve dependency tree\n";
+    let in_res = JsPkgTransformer.transform(
+        install_raw.as_bytes(),
+        &TransformContext {
+            tool: "npm",
+            args: &s(&["install"]),
+        },
+    );
+    let in_out = String::from_utf8(in_res.output).unwrap();
+    assert!(in_res.compacted);
+    assert!(!in_out.contains("looking for funding"));
+    assert!(!in_out.contains("npm fund"));
+    assert!(in_out.contains("ERESOLVE unable to resolve dependency tree"));
+
+    // 3. vite build collapses >4 hashed chunk rows while keeping index.html, largest, warning, and time
+    let vite_raw = "vite v8.4.4 building client environment for production...\n✓ 14 modules transformed.\nrendering chunks (1)...\ncomputing gzip size...\ndist/index.html                  0.13 kB │ gzip: 0.13 kB\ndist/assets/chunk_1-a.js         0.04 kB │ gzip: 0.06 kB\ndist/assets/chunk_2-b.js         0.04 kB │ gzip: 0.06 kB\ndist/assets/chunk_3-c.js         0.04 kB │ gzip: 0.06 kB\ndist/assets/chunk_4-d.js         0.04 kB │ gzip: 0.06 kB\ndist/assets/index-big.js         3.10 kB │ gzip: 1.41 kB\n\n[INEFFECTIVE_DYNAMIC_IMPORT] dynamic import warning\n\n✓ built in 60ms\n";
+    let vb_res = JsPkgTransformer.transform(
+        vite_raw.as_bytes(),
+        &TransformContext {
+            tool: "vite",
+            args: &s(&["build"]),
+        },
+    );
+    let vb_out = String::from_utf8(vb_res.output).unwrap();
+    assert!(vb_res.compacted);
+    assert!(!vb_out.contains("rendering chunks"));
+    assert!(!vb_out.contains("chunk_1-a.js"));
+    assert!(vb_out.contains("dist/index.html"));
+    assert!(vb_out.contains("index-big.js"));
+    assert!(vb_out.contains("INEFFECTIVE_DYNAMIC_IMPORT"));
+    assert!(vb_out.contains("✓ built in 60ms"));
+
+    // 4. esbuild preserves full error blocks verbatim
+    let es_err = "✘ [ERROR] Could not resolve \"./missing\"\n\n    src/broken.ts:1:24:\n      1 │ import { x } from \"./missing\";\n\n1 error\n";
+    let es_res = JsPkgTransformer.transform(
+        es_err.as_bytes(),
+        &TransformContext {
+            tool: "esbuild",
+            args: &s(&["src/broken.ts", "--bundle"]),
+        },
+    );
+    let es_out = String::from_utf8(es_res.output).unwrap();
+    assert!(es_out.contains("Could not resolve \"./missing\""));
+    assert!(es_out.contains("src/broken.ts:1:24:"));
+}

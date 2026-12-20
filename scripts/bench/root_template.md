@@ -13,7 +13,7 @@ This page shows **two** numbers side by side so you can see both what `tkr` trim
 
 {{AGENT_EVAL_SECTION}}
 
-## Command Output Cuts (61 real commands)
+## Command Output Cuts ({{TOTAL_TARGETS}} real commands)
 
 Every command is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
