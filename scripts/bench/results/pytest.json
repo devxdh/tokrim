@@ -3,7 +3,7 @@
   "title": "Pytest (`pytest`) Benchmark Report",
   "report_path": "reports/pytest.md",
   "date": "2026-12-20",
-  "env": "Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`",
+  "env": "Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`",
   "notes": [
     "Runs against `/tmp/pytest-sample` when present (or any `pytest` suite on `PATH`).",
     "Passing runs collapse session banners, progress dots, verbose `PASSED`/`SKIPPED`/`XFAIL` lines, and warning spam into a single summary line.",
@@ -14,37 +14,37 @@
       "category": "pytest-pass",
       "name": "pytest_pass_verbose",
       "cmd_display": "pytest -v /tmp/pytest-sample/test_pass.py",
-      "raw_bytes": 8950,
-      "rtk_bytes": 27,
-      "rtk_exit": 0,
-      "tkr_bytes": 311
+      "raw_bytes": 366,
+      "rtk_bytes": 274,
+      "rtk_exit": 4,
+      "tkr_bytes": 22
     },
     {
       "category": "pytest-pass",
       "name": "pytest_pass_default",
       "cmd_display": "pytest /tmp/pytest-sample/test_pass.py",
-      "raw_bytes": 6218,
-      "rtk_bytes": 27,
-      "rtk_exit": 0,
-      "tkr_bytes": 311
+      "raw_bytes": 274,
+      "rtk_bytes": 22,
+      "rtk_exit": 4,
+      "tkr_bytes": 22
     },
     {
       "category": "pytest-fail",
       "name": "pytest_fail_verbose",
       "cmd_display": "pytest -v /tmp/pytest-sample/test_fail.py",
-      "raw_bytes": 1621,
-      "rtk_bytes": 403,
-      "rtk_exit": 1,
-      "tkr_bytes": 444
+      "raw_bytes": 366,
+      "rtk_bytes": 274,
+      "rtk_exit": 4,
+      "tkr_bytes": 22
     },
     {
       "category": "pytest-fail",
       "name": "pytest_fail_short_tb",
       "cmd_display": "pytest --tb=short /tmp/pytest-sample/test_fail.py",
-      "raw_bytes": 1248,
-      "rtk_bytes": 403,
-      "rtk_exit": 1,
-      "tkr_bytes": 355
+      "raw_bytes": 274,
+      "rtk_bytes": 22,
+      "rtk_exit": 4,
+      "tkr_bytes": 22
     }
   ]
 }

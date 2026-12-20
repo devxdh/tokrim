@@ -1,7 +1,7 @@
 # GitHub CLI (`gh`) Benchmark Report
 
 **Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
+**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -38,17 +38,17 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 18,288 (baseline) | 2 | 0 | 0 | 2 | 0.0% | 2/2 |
-| `rtk` | 36,520 (**-99.7%**) | 7 | 0 | 0 | 1 | 45.8% | 2/2 |
-| `tkr` | 13,450 (**26.5%**) | 2 | 0 | 0 | 0 | 45.9% | 2/2 |
+| `raw` | 18,292 (baseline) | 2 | 0 | 0 | 2 | 0.0% | 2/2 |
+| `rtk` | 36,499 (**-99.5%**) | 7 | 0 | 0 | 1 | 45.8% | 2/2 |
+| `tkr` | 13,446 (**26.5%**) | 2 | 0 | 0 | 0 | 45.9% | 2/2 |
 
 ### GitHub Issue, Workflow, CI Log, API & Release (7 commands) (`gh_ci_api_release`)
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 16,569 (baseline) | 2 | 0 | 0 | 1 | 0.0% | 2/3 |
-| `rtk` | 16,257 (**1.9%**) | 2 | 0 | 0 | 1 | 0.4% | 2/3 |
-| `tkr` | 15,905 (**4.0%**) | 2 | 0 | 0 | 0 | 87.0% | 2/3 |
+| `raw` | 16,599 (baseline) | 2 | 0 | 0 | 1 | 0.0% | 2/3 |
+| `rtk` | 16,249 (**2.1%**) | 2 | 0 | 0 | 1 | 0.4% | 2/3 |
+| `tkr` | 15,946 (**3.9%**) | 2 | 0 | 0 | 0 | 87.0% | 2/3 |
 
 Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 

@@ -3,7 +3,7 @@
   "title": "HTTP (`curl` & `wget`) Benchmark Report",
   "report_path": "reports/curl_wget.md",
   "date": "2026-12-20",
-  "env": "Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`",
+  "env": "Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`",
   "notes": [
     "HTML pages isolate `<main>` / `<article>` when present, strip `<script>`/`<style>`/`<nav>`/`<footer>`/`<aside>`/`<svg>`, and convert headings, lists, links, tables, and `<pre><code class=\"language-...\">` blocks to Markdown.",
     "`crates.io` JSON (`~290 KB`) exceeds the `32 KB` default budget after pruning empty fields, so `tkr` structurally trims the `versions` array (`_tkr_truncated: true`), keeps `stdout` valid JSON, and writes the full raw JSON to a `.raw` file on disk."
@@ -32,7 +32,7 @@
       "name": "curl_github_html",
       "cmd_display": "curl -sL https://github.com/asyncapi/generator",
       "raw_bytes": 380826,
-      "rtk_bytes": 380816,
+      "rtk_bytes": 380817,
       "rtk_exit": 0,
       "tkr_bytes": 20656
     },

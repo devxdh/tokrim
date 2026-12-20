@@ -1,7 +1,7 @@
 # Docker CLI (`docker`) Benchmark Report
 
 **Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
+**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -13,7 +13,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 | Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
 | `docker-info` | `docker info` | 1,552 B (~388 tok) | 1,552 B (0%) | 1,535 B (**1%**) |
-| `docker-json` | `docker info --format json` | 10,422 B (~2,606 tok) | 10,422 B (0%) | 2,593 B (**75%**) |
+| `docker-json` | `docker info --format json` | 10,422 B (~2,606 tok) | 10,422 B (0%) | 2,594 B (**75%**) |
 | `docker-ps` | `docker ps -a` | 71 B (~18 tok) | 20 B (71%) | 71 B (**0%**) |
 | `docker-img` | `docker images` | 544 B (~136 tok) | 114 B (79%) | 520 B (**4%**) |
 | `docker-net` | `docker network ls` | 205 B (~52 tok) | 205 B (0%) | 205 B (**0%**) |
@@ -24,7 +24,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 ## Totals
 
-- **All 7 targets**: Raw 14,728 B (~3,682 tok) → `tkr` 6,858 B (~1,715 tok) (**53.4%**) | `rtk` 14,247 B (~3,562 tok) (3.3%)
+- **All 7 targets**: Raw 14,728 B (~3,682 tok) → `tkr` 6,859 B (~1,715 tok) (**53.4%**) | `rtk` 14,247 B (~3,562 tok) (3.3%)
 
 ---
 
@@ -34,9 +34,9 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 6,142 (baseline) | 2 | 0 | 0 | 0 | 0.0% | 1/2 |
-| `rtk` | 6,098 (**0.7%**) | 2 | 0 | 0 | 0 | 3.7% | 1/2 |
-| `tkr` | 3,747 (**39.0%**) | 2 | 0 | 0 | 0 | 60.2% | 1/2 |
+| `raw` | 6,147 (baseline) | 2 | 0 | 0 | 0 | 0.0% | 1/2 |
+| `rtk` | 6,099 (**0.8%**) | 2 | 0 | 0 | 0 | 3.7% | 1/2 |
+| `tkr` | 3,731 (**39.3%**) | 2 | 0 | 0 | 0 | 60.2% | 1/2 |
 
 Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 

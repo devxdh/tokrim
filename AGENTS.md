@@ -26,10 +26,12 @@ src/
   main.rs                   # CLI entrypoint, built-in commands, `run_proxy`, `run_pipe`, `apply_pipeline`
   runner.rs                 # `$PATH` upstream lookup, `fstat` redirect check, 32 MB streaming capture
   router.rs                 # Core routing (`parse_invocation`, `should_bypass`, `select_pipeline`, `sniff_pipe_pipeline`)
-  router/tools.rs           # Tool-specific flag parsers and allowlists (25 tools incl. go, npm/npx/pnpm/yarn/vite/esbuild/next)
+  router/tools.rs           # Tool-specific flag parsers and allowlists (29 tools incl. go, ruff/mypy/pip/uv, JS/TS ecosystem)
   spill.rs                  # 0700/0600 raw log persistence, 24h TTL cleanup, error-focused Tier-2 cap
   stats.rs                  # Append-only savings log (`stats.tsv`) and `tkr stats` summary
-  init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`) and `tkr doctor`
+  init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`) orchestration
+  init/rules.rs             # Rule templates, HTML-tagged block helpers, and Antigravity plugin rule writer
+  init/doctor.rs            # `tkr doctor` diagnostics and non-interactive shell check
   init/hooks.rs             # `PreToolUse` hook installers for Antigravity (`agy`) and Claude Code
   hook.rs                   # `tkr hook` (`PreToolUse` rewriting for Antigravity & Claude Code)
   completions.rs            # Static shell completion scripts (bash, zsh, fish, powershell)
@@ -52,8 +54,10 @@ src/
     jspkg.rs                # `npm`/`npx`/`pnpm`/`yarn`/`bun` runner, pkg ops, and `vite`/`esbuild`/`next` build cleaner
     list.rs                 # Tabular `gh`/`glab`/`kubectl` list and `gh pr checks` compactor
 tests/
-  router_and_cli_tests.rs           # Router allowlists, `tkr pipe`, CLI flags, and hook rewriting
-  transformer_text_tests.rs         # Markdown, logs, diff, list, and describe transformers
+  router_and_cli_tests.rs           # Core router allowlists, `tkr pipe`, CLI flags, and hook rewriting
+  lang_routing_tests.rs             # Language/ecosystem allowlist, bypass, and hook rewriting tests
+  transformer_text_tests.rs         # Markdown, logs, diff, list, describe, and git transformers
+  transformer_lang_tests.rs         # Pytest, pytool, cargo, go, jstest, jsdiag, and jspkg transformers
   transformer_structured_tests.rs   # JSON and HTML transformers
   spill_and_init_tests.rs           # Spill persistence, stats, init, hooks, and runner checks
   live_integration_tests.rs         # `#[ignore]` live network/CLI integration tests

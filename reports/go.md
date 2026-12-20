@@ -1,7 +1,7 @@
 # Go (`go test`, `go vet`, `go build`) Benchmark Report
 
 **Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.3.0`, `rtk 1.3.0`  
+**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -33,7 +33,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 3,406 (baseline) | 2 | 0 | 4 | 0 | 0.0% | 3/3 |
-| `rtk` | 2,096 (**38.5%**) | 2 | 0 | 4 | 0 | 73.7% | 3/3 |
+| `rtk` | 2,087 (**38.7%**) | 2 | 0 | 4 | 0 | 73.7% | 3/3 |
 | `tkr` | 2,107 (**38.1%**) | 2 | 0 | 4 | 0 | 88.0% | 3/3 |
 
 Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).

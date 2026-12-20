@@ -3,7 +3,7 @@
   "title": "JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`) Benchmark Report",
   "report_path": "reports/jsdiag.md",
   "date": "2026-12-20",
-  "env": "Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`",
+  "env": "Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`",
   "notes": [
     "Runs against `/tmp/jsdiag-bench` (`typescript@7.1.2`, `eslint@10.17.0`, `@biomejs/biome@2.6.11`, `prettier@3.10.3`).",
     "All 4 tools use `capture_both: true` so both `stdout` and `stderr` diagnostics are measured fairly.",
