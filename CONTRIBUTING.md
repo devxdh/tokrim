@@ -4,6 +4,8 @@ Thanks for helping improve `tkr`. This guide covers local setup, where things li
 
 For a deeper look at how `tkr` routes, cleans, and spills output, read [architecture.md](./architecture.md).
 
+When adding support for a new CLI tool or subcommand, follow [.agents/skills/add-tool/SKILL.md](./.agents/skills/add-tool/SKILL.md).
+
 ---
 
 ## 1. Local Setup
