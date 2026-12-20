@@ -23,6 +23,20 @@
 
 ---
 
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### Pytest Pass & Failure Debugging (2 commands) (`pytest_suite_ops`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 4,758 (baseline) | 2 | 0 | 1 | 0 | 0.0% | 2/3 |
+| `rtk` | 2,843 (**40.2%**) | 3 | 0 | 1 | 0 | 96.1% | 2/3 |
+| `tkr` | 1,874 (**60.6%**) | 2 | 0 | 1 | 0 | 93.2% | 2/3 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+
+---
+
 ## Notes
 
 - Runs against `/tmp/pytest-sample` when present (or any `pytest` suite on `PATH`).

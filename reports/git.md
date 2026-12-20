@@ -25,6 +25,20 @@
 
 ---
 
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### Git History, Diff & Working Tree Inspection (5 commands) (`git_repo_ops`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 17,162 (baseline) | 2 | 0 | 0 | 2 | 0.0% | 1/2 |
+| `rtk` | 14,432 (**15.9%**) | 2 | 0 | 0 | 2 | 68.3% | 1/2 |
+| `tkr` | 13,880 (**19.1%**) | 2 | 0 | 0 | 0 | 82.2% | 1/2 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+
+---
+
 ## Notes
 
 - `git status` strips interactive `(use "git ...")` hint lines while preserving branch state and every modified/untracked file.

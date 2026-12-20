@@ -30,6 +30,28 @@
 
 ---
 
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### GitHub PR, Checks, Diff, List & Repo (6 commands) (`gh_pr_workflow`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 18,288 (baseline) | 2 | 0 | 0 | 2 | 0.0% | 2/2 |
+| `rtk` | 36,520 (**-99.7%**) | 7 | 0 | 0 | 1 | 45.8% | 2/2 |
+| `tkr` | 13,450 (**26.5%**) | 2 | 0 | 0 | 0 | 45.9% | 2/2 |
+
+### GitHub Issue, Workflow, CI Log, API & Release (7 commands) (`gh_ci_api_release`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 16,569 (baseline) | 2 | 0 | 0 | 1 | 0.0% | 2/3 |
+| `rtk` | 16,257 (**1.9%**) | 2 | 0 | 0 | 1 | 0.4% | 2/3 |
+| `tkr` | 15,905 (**4.0%**) | 2 | 0 | 0 | 0 | 87.0% | 2/3 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+
+---
+
 ## Notes
 
 - `rtk 1.3.0` injects `--json` internally on `gh pr view`, causing `gh pr view -c` to exit 1 (`specify only one of --comments or --json`) and emit `0 B` on `stdout`. `tkr` passes `-c` through and strips bot noise.

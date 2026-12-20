@@ -23,6 +23,20 @@
 
 ---
 
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### JS/TS Test Runners (`bun test` & `node --test`, 4 commands) (`jstest_suite_ops`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 4,049 (baseline) | 2 | 0 | 2 | 0 | 0.0% | 3/3 |
+| `rtk` | 3,340 (**17.5%**) | 2 | 0 | 2 | 0 | -14.5% | 3/3 |
+| `tkr` | 2,601 (**35.8%**) | 2 | 0 | 2 | 0 | 73.6% | 3/3 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+
+---
+
 ## Notes
 
 - Runs against `/tmp/jstest-sample` (35 passing tests + failing suite with `console.log` and thrown error).

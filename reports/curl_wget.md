@@ -26,6 +26,20 @@
 
 ---
 
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### HTTP Web Docs & JSON API Research (6 commands) (`curl_wget_web_api`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 44,834 (baseline) | 2 | 0 | 0 | 6 | 0.0% | 3/3 |
+| `rtk` | 153,890 (**-243.2%**) | 7 | 0 | 0 | 6 | 0.0% | 3/3 |
+| `tkr` | 35,579 (**20.6%**) | 2 | 0 | 0 | 0 | 90.8% | 3/3 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+
+---
+
 ## Notes
 
 - HTML pages isolate `<main>` / `<article>` when present, strip `<script>`/`<style>`/`<nav>`/`<footer>`/`<aside>`/`<svg>`, and convert headings, lists, links, tables, and `<pre><code class="language-...">` blocks to Markdown.

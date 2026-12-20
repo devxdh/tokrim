@@ -1,15 +1,33 @@
 # `tokrim` (`tkr`) Benchmark Report
 
 **Generated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
-**Generator:** [`scripts/bench/run.py`](./scripts/bench/run.py) (from [`scripts/bench/targets.json`](./scripts/bench/targets.json) and [`scripts/bench/template.md`](./scripts/bench/template.md))  
-**Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
+**Environment:** Linux (x86_64), `tkr 1.1.0`, `rtk 1.3.0`  
+**Generator:** [`scripts/bench/run.py`](./scripts/bench/run.py) (from [`scripts/bench/results/*.json`](./scripts/bench/results) and `target/agent_eval_results.json`)
+
+> **Why we publish two numbers:** Isolated byte cuts measure how much CLI noise `tkr` strips before it enters context. End-to-end Gemini API tokens measure the *actual* total bill including system prompts, tool schemas, retries, and recovery reads.
 
 ---
 
-## Summary by Tool
+## Real End-to-End Agentic API Tokens (12 tasks, Gemini API)
 
-| Tool | Targets | Raw (Est. Tok) | `rtk` (Cut) | `tkr` (Cut) | Detailed Report |
+**`tkr` saved 28.4% total API tokens vs `raw`** (121,499 vs 169,727) and **66.3% fewer than `rtk`** (360,647) — **0 repeated calls, 0 harness spills**.
+
+| Mode | Total API Tokens (vs `raw`) | Turns | Shell Calls | Repeated | Failed | Harness Spills | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 169,727 (baseline) | 26 | 55 | 0 | 8 | 13 | 26/30 |
+| `rtk` | 360,647 (**-112.5%**) | 51 | 71 | 9 | 24 | 12 | 20/30 |
+| `tkr` | 121,499 (**28.4%**) | 26 | 55 | 0 | 8 | 0 | 23/30 |
+
+Full command-by-command audit log: [`reports/agent_eval.md`](./reports/agent_eval.md).
+
+---
+
+
+## Deterministic CLI Output Cuts (Isolated `stdout` / `stderr`)
+
+Token estimate: `~4 bytes/token` (`ceil(bytes / 4)`). Every command runs piped (`| cat`) to match how AI agents capture output.
+
+| Tool | Targets | Raw (Est. Tok) | `rtk` (Cut) | **`tkr` (Cut)** | Detailed Report |
 | :--- | ---: | ---: | ---: | ---: | :--- |
 | `gh` | 10 | 292,060 B (~73,015 tok) | 282,522 B (3.3%) | 49,400 B (**83.1%**) | [`reports/gh.md`](./reports/gh.md) |
 | `curl_wget` | 7 | 2,159,370 B (~539,843 tok) | 2,159,365 B (0.0%) | 110,478 B (**94.9%**) | [`reports/curl_wget.md`](./reports/curl_wget.md) |

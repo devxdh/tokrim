@@ -23,6 +23,20 @@
 
 ---
 
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### Cargo Workspace Test & Lint Checks (3 commands) (`cargo_workspace_ops`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 10,541 (baseline) | 2 | 0 | 1 | 1 | 0.0% | 3/3 |
+| `rtk` | 7,878 (**25.3%**) | 2 | 0 | 1 | 1 | 17.8% | 0/3 |
+| `tkr` | 2,747 (**73.9%**) | 2 | 0 | 1 | 0 | 94.2% | 0/3 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+
+---
+
 ## Notes
 
 - Runs against the `tokrim` workspace itself (`cargo test`, `check`, `clippy`, `fmt --check`).

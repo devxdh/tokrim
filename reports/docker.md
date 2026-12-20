@@ -26,6 +26,20 @@
 
 ---
 
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### Docker Daemon & Container Runtime Inspection (6 commands) (`docker_runtime_ops`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 6,142 (baseline) | 2 | 0 | 0 | 0 | 0.0% | 1/2 |
+| `rtk` | 6,098 (**0.7%**) | 2 | 0 | 0 | 0 | 3.7% | 1/2 |
+| `tkr` | 3,747 (**39.0%**) | 2 | 0 | 0 | 0 | 60.2% | 1/2 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+
+---
+
 ## Notes
 
 - Skipped automatically when no Docker daemon is reachable.

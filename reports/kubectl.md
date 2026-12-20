@@ -27,6 +27,20 @@
 
 ---
 
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### Kubernetes Cluster Inspection (`kubectl`) (`kubectl_cluster_ops`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 10,708 (baseline) | 2 | 0 | 0 | 0 | 0.0% | — |
+| `rtk` | 10,445 (**2.5%**) | 2 | 0 | 0 | 0 | 2.6% | — |
+| `tkr` | 9,249 (**13.6%**) | 2 | 0 | 0 | 0 | 47.5% | — |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+
+---
+
 ## Notes
 
 - Skipped automatically when no Kubernetes cluster is reachable.

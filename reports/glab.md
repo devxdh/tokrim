@@ -27,6 +27,20 @@
 
 ---
 
+## End-to-End Agent Eval (Real Gemini API Tokens)
+
+### GitLab CLI Public Project Inspection (6 commands) (`glab_public_repo`)
+
+| Mode | API Tokens (vs `raw`) | Turns | Repeated | Failed | Harness Spills | Isolated Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 6,637 (baseline) | 2 | 0 | 0 | 0 | 0.0% | 3/3 |
+| `rtk` | 78,616 (**-1084.5%**) | 16 | 9 | 16 | 0 | 77.4% | 0/3 |
+| `tkr` | 6,326 (**4.7%**) | 2 | 0 | 0 | 0 | 5.9% | 3/3 |
+
+Full trace: [`reports/agent_eval.md`](./agent_eval.md).
+
+---
+
 ## Notes
 
 - Runs against public `gitlab-org/cli` (no auth required for public read/API calls).
