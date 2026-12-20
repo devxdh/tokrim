@@ -1,7 +1,7 @@
 # GitHub CLI (`gh`) Benchmark Report
 
 **Generated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.1.1`, `rtk 1.3.0`  
+**Environment:** Linux (x86_64), `tkr 1.2.0`, `rtk 1.3.0`  
 **Token estimate:** `~4 bytes/token` (`ceil(bytes / 4)`). Every run is piped (`| cat`) to match how AI agents capture `stdout`.
 
 ---
@@ -16,7 +16,7 @@
 | `gh-api` | `gh api repos/asyncapi/generator/pulls/2356` | 25,100 B (~6,275 tok) | 25,100 B (0%) | 5,942 B (**76%**) |
 | `gh-api` | `gh api repos/BurntSushi/ripgrep` | 5,485 B (~1,372 tok) | 5,485 B (0%) | 1,514 B (**72%**) |
 | `gh-diff` | `gh pr diff 2356 -R asyncapi/generator` | 958 B (~240 tok) | 700 B (26%) | 958 B (**0%**) |
-| `gh-list` | `gh pr list -R asyncapi/generator --limit 10` | 1,336 B (~334 tok) | 851 B (36%) | 1,316 B (**1%**) |
+| `gh-list` | `gh pr list -R asyncapi/generator --limit 10` | 1,317 B (~330 tok) | 835 B (36%) | 1,297 B (**1%**) |
 | `gh-checks` | `gh pr checks 2356 -R asyncapi/generator` | 2,333 B (~584 tok) | 86 B (96%) | 29 B (**98%**) |
 | `gh-rel` | `gh release view 14.1.0 -R BurntSushi/ripgrep` | 2,976 B (~744 tok) | 2,976 B (0%) | 2,952 B (**0%**) |
 | `gh-ci` | `gh run view 48542850387 -R asyncapi/generator --log` | 233,466 B (~58,367 tok) | 233,466 B (0%) | 20,655 B (**91%**) |
@@ -25,8 +25,8 @@
 
 ## Totals
 
-- **All 10 targets**: Raw 292,060 B (~73,015 tok) → `tkr` 49,400 B (~12,350 tok) (**83.1%**) | `rtk` 282,522 B (~70,631 tok) (3.3%)
-- **Targets where both succeeded (9)**: Raw 285,452 B (~71,363 tok) → `tkr` 44,828 B (~11,207 tok) (**84.3%**) | `rtk` 282,522 B (~70,631 tok) (1.0%)
+- **All 10 targets**: Raw 292,041 B (~73,011 tok) → `tkr` 49,381 B (~12,346 tok) (**83.1%**) | `rtk` 282,506 B (~70,627 tok) (3.3%)
+- **Targets where both succeeded (9)**: Raw 285,433 B (~71,359 tok) → `tkr` 44,809 B (~11,203 tok) (**84.3%**) | `rtk` 282,506 B (~70,627 tok) (1.0%)
 
 ---
 
