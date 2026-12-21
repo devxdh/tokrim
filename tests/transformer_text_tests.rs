@@ -499,3 +499,47 @@ Date:   2026-12-aø\n\
         "1ecda9e123 | 2026-12-aø | Dev | fix: utf8 date handling"
     );
 }
+
+#[test]
+fn list_compacts_docker_images_and_git_branches_losslessly() {
+    use tokrim::transformer::list::ListTransformer;
+
+    let docker_raw = "\
+IMAGE                                                                                  ID             DISK USAGE   CONTENT SIZE   EXTRA\n\
+alpine:latest                                                                          f59abe656b69         14MB         3.94MB        \n\
+kindest/node@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5   3489c7674813       1.31GB          383MB        \n";
+    let d_res = ListTransformer.transform(
+        docker_raw.as_bytes(),
+        &TransformContext {
+            tool: "docker",
+            args: &s(&["images"]),
+        },
+    );
+    let d_out = String::from_utf8(d_res.output).unwrap();
+    assert!(d_res.compacted);
+    assert!(d_out.len() * 2 < docker_raw.len());
+    assert!(d_out.contains("alpine:latest | f59abe656b69 | 14MB"));
+    assert!(d_out.contains("kindest/node@sha256:3489c7674813"));
+    assert!(!d_out.contains("EXTRA"));
+
+    let git_raw = "\
+* main\n\
+  feat/x\n\
+  remotes/origin/HEAD -> origin/main\n\
+  remotes/origin/main\n\
+  remotes/origin/feat/x\n\
+  remotes/origin/only-remote\n";
+    let g_res = ListTransformer.transform(
+        git_raw.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["branch", "-a"]),
+        },
+    );
+    let g_out = String::from_utf8(g_res.output).unwrap();
+    assert!(g_res.compacted);
+    assert!(g_out.contains("* main"));
+    assert!(g_out.contains("feat/x"));
+    assert!(g_out.contains("remotes/origin/only-remote"));
+    assert!(g_out.contains("(remotes: 2 synced)"));
+}

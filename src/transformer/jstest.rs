@@ -67,8 +67,8 @@ fn compact_jstest(input: &str) -> String {
             continue;
         }
 
-        // Drop runner banners & zero-signal metadata.
-        if is_banner_noise(trimmed) {
+        // Drop runner banners, Bun source-snippet gutters, and zero-signal metadata.
+        if is_banner_noise(trimmed) || is_bun_source_snippet(trimmed) {
             continue;
         }
 
@@ -205,6 +205,22 @@ fn is_banner_noise(trimmed: &str) -> bool {
         || trimmed.starts_with("Starting Vitest")
         || trimmed.contains("expect() calls")
         || trimmed.starts_with("PASS ")
+        || trimmed == "generatedMessage: true,"
+        || trimmed == "generatedMessage: false,"
+}
+
+/// Matches Bun numbered source-context lines (`2 | import ...`) and caret markers (`^`).
+fn is_bun_source_snippet(trimmed: &str) -> bool {
+    if trimmed == "^" {
+        return true;
+    }
+    if let Some((num, _)) = trimmed.split_once(" | ") {
+        return !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit());
+    }
+    if let Some(num) = trimmed.strip_suffix(" |") {
+        return !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit());
+    }
+    false
 }
 
 fn is_bun_file_header(trimmed: &str) -> bool {
@@ -241,6 +257,7 @@ fn is_internal_stack_frame(trimmed: &str) -> bool {
         return false;
     }
     trimmed.contains("(node:internal/test_runner/")
+        || trimmed.contains("(node:test:")
         || trimmed.contains("(node:async_hooks:")
         || trimmed.contains("node_modules/vitest/")
         || trimmed.contains("node_modules/@vitest/")
