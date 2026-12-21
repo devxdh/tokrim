@@ -18,9 +18,9 @@
   <a href="#install">Install</a> &bull;
   <a href="#quick-start">Quick Start</a> &bull;
   <a href="#real-results">Real Results</a> &bull;
+  <a href="#reports">Reports</a> &bull;
   <a href="#what-it-supports">Supported Tools</a> &bull;
-  <a href="#settings">Settings</a> &bull;
-  <a href="./REPORT.md">Full Report</a>
+  <a href="#settings">Settings</a>
 </p>
 
 ---
@@ -57,7 +57,9 @@ We publish **two** sets of numbers in [REPORT.md](./REPORT.md) so you can see bo
 | `rtk 1.3.0` | 385,186 (-16.0%) | 63 | 14 | 35 | 12 | 35/43 |
 | **`tkr`** | **176,106 (47.0% saved)** | **43** | **1** | **21** | **0** | **38/43** |
 
-In the same 16 tasks, `tkr` used **54.3% fewer total API tokens than `rtk`**, led on accuracy (**38/43** vs 36/43 `raw`), and prevented every output from hitting the agent's size limit. You can inspect every single command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
+In the same 16 tasks, `tkr` used **54.3% fewer total API tokens than `rtk`**, led on accuracy (**38/43** vs 36/43 `raw`), and prevented every output from hitting the agent's size limit. Full trace: [`reports/agent_eval.md`](./reports/agent_eval.md).
+
+> **Latest head-to-head (`rtk 1.4.0` vs `tkr 1.7.0`, 36 identical commands):** `tkr` cut **77.9%** of combined `stdout + stderr` vs `rtk` **36.2%** (**65.3% smaller than `rtk`**) and matched `raw` fact recall (**52/55** vs `rtk` **49/55**). See [`reports/agents/GEMINI_HELIUM_TEST.md`](./reports/agents/GEMINI_HELIUM_TEST.md) and [`reports/agents/`](./reports/agents/README.md).
 
 ### Savings by Tool (78 real commands)
 
@@ -82,6 +84,15 @@ Every link below opens a short report with exact command-by-command numbers and 
 | **Combined** | **78** | **3,293 KB** | **6.1%** | **91.5%** | [REPORT.md](./REPORT.md) |
 
 *Note: On `pytest`, `rtk` prints a slightly smaller output on failing tests because it leaves out `print()` lines captured from the failing test. `tkr` keeps those lines so your agent can debug without re-running.*
+
+### Reports
+
+Latest release: **`v1.8.0`**. Each report records the exact `tkr`/`rtk` versions it was measured on:
+
+- **[Benchmark Overview (`REPORT.md`)](./REPORT.md)** — 78 real commands across 13 suites (**91.5%** cut) and links to every per-tool report.
+- **[Full Gemini API Eval (`reports/agent_eval.md`)](./reports/agent_eval.md)** — 16 multi-turn tasks (**47.0%** total API tokens saved vs `raw`, **0** cut-off outputs, **38/43** accuracy).
+- **[Gemini Helium Head-to-Head (`reports/agents/GEMINI_HELIUM_TEST.md`)](./reports/agents/GEMINI_HELIUM_TEST.md)** — 36 identical commands (`rtk 1.4.0` vs `tkr 1.7.0`, **77.9%** vs **36.2%**, **52/55** facts) · [execution log](./reports/agents/GEMINI_HELIUM_LOG.md).
+- **[Community Agent Reports (`reports/agents/`)](./reports/agents/README.md)** — run your own with [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md).
 
 ### What a Shortened Output Looks Like
 
