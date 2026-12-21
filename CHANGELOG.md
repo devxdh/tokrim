@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/devxdh/tokrim/compare/v1.5.0...v1.5.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* delegate non-fixable biome output and fix eval accuracy checks ([#69](https://github.com/devxdh/tokrim/issues/69)) ([5f4292e](https://github.com/devxdh/tokrim/commit/5f4292e4b832f01af06cd1aee5649c3457f98127))
+
 ## [1.5.0](https://github.com/devxdh/tokrim/compare/v1.4.0...v1.5.0) (2026-12-20)
 
 
