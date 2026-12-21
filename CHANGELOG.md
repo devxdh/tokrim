@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/devxdh/tokrim/compare/v1.8.0...v1.9.0) (2026-12-21)
+
+
+### Features
+
+* add android/termux aarch64 release build and installer support ([#82](https://github.com/devxdh/tokrim/issues/82)) ([9f0cdda](https://github.com/devxdh/tokrim/commit/9f0cdda3d62e37e73a84424003f2ca1d6ba3c05e))
+
 ## [1.8.0](https://github.com/devxdh/tokrim/compare/v1.7.0...v1.8.0) (2026-12-21)
 
 
