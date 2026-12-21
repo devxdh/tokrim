@@ -812,3 +812,72 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn stats_since_rate_presets_and_share_card() {
+    use tokrim::stats::{
+        parse_rate, parse_since, read_detailed_since_from_path, record_run_at_to_path,
+        record_to_path, render_share_card,
+    };
+
+    assert_eq!(
+        parse_since("24h").unwrap(),
+        ("24h".to_string(), Some(86_400))
+    );
+    assert_eq!(
+        parse_since("7d").unwrap(),
+        ("7d".to_string(), Some(604_800))
+    );
+    assert_eq!(
+        parse_since("30d").unwrap(),
+        ("30d".to_string(), Some(2_592_000))
+    );
+    assert_eq!(
+        parse_since("60m").unwrap(),
+        ("60m".to_string(), Some(3_600))
+    );
+    assert_eq!(parse_since("all").unwrap(), ("all".to_string(), None));
+    assert!(parse_since("0d").is_err());
+    assert!(parse_since("invalid").is_err());
+
+    let helium = parse_rate("helium").unwrap();
+    assert_eq!(helium.per_m_tokens, 1.50);
+    assert_eq!(helium.label, Some("helium"));
+    assert_eq!(parse_rate("gemini-4-neon").unwrap().per_m_tokens, 3.00);
+    assert_eq!(parse_rate("gemini-carbon").unwrap().per_m_tokens, 4.00);
+    assert_eq!(parse_rate("haiku").unwrap().per_m_tokens, 0.10);
+    assert_eq!(parse_rate("sonnet").unwrap().per_m_tokens, 2.00);
+    assert_eq!(parse_rate("opus").unwrap().per_m_tokens, 4.00);
+    assert_eq!(parse_rate("astra").unwrap().per_m_tokens, 8.00);
+    assert_eq!(parse_rate("2.75").unwrap().per_m_tokens, 2.75);
+    assert_eq!(parse_rate("2.75").unwrap().label, None);
+    assert!(parse_rate("-1").is_err());
+    assert!(parse_rate("unknown-model").is_err());
+
+    let dir = std::env::temp_dir().join(format!("tokrim-stats-since-{}", fastrand::u64(..)));
+    let path = dir.join("stats.tsv");
+
+    // Legacy row without timestamp, old timestamped row, and recent rows.
+    record_to_path(&path, 10_000, 2_000).unwrap();
+    record_run_at_to_path(&path, "gh", 20_000, 2_000, false, 1_000).unwrap();
+    record_run_at_to_path(&path, "rg", 40_000, 4_000, true, 10_000).unwrap();
+    record_run_at_to_path(&path, "cargo", 12_000, 1_000, false, 10_100).unwrap();
+
+    let filtered = read_detailed_since_from_path(&path, Some(5_000)).unwrap();
+    assert_eq!(filtered.total.runs, 2);
+    assert_eq!(filtered.total_spills, 1);
+    assert_eq!(filtered.untimestamped_runs, 1);
+    assert_eq!(filtered.total.raw_bytes, 52_000);
+    assert_eq!(filtered.total.compacted_bytes, 5_000);
+
+    let neon = parse_rate("neon").unwrap();
+    let card = render_share_card(&filtered, None, Some("7d"), &neon);
+    assert!(card.contains("**tokrim (`tkr`) — last 7d**"));
+    assert!(card.contains("2 runs"));
+    assert!(card.contains("`rg`"));
+    assert!(card.contains("`cargo`"));
+    assert!(card.contains("$3.00/1M uncached input, neon"));
+    assert!(card.contains("1 older untimestamped run(s) excluded"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
