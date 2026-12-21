@@ -35,6 +35,7 @@ use tokrim::transformer::logs::LogsTransformer;
 use tokrim::transformer::markdown::MarkdownTransformer;
 use tokrim::transformer::pytest::PytestTransformer;
 use tokrim::transformer::pytool::PyToolTransformer;
+use tokrim::transformer::search::SearchTransformer;
 use tokrim::transformer::{TransformContext, Transformer};
 use tokrim::update;
 
@@ -299,6 +300,7 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
         Pipeline::JsDiag => JsDiagTransformer.transform(&raw, &ctx),
         Pipeline::JsPkg => JsPkgTransformer.transform(&raw, &ctx),
         Pipeline::List => ListTransformer.transform(&raw, &ctx),
+        Pipeline::Search => SearchTransformer.transform(&raw, &ctx),
         Pipeline::Json(profile) => JsonTransformer { profile }.transform(&raw, &ctx),
         Pipeline::Html => HtmlTransformer.transform(&raw, &ctx),
         Pipeline::Passthrough => unreachable!(),
@@ -481,6 +483,7 @@ fn print_help() {
            vite/esbuild Wrap `vite build`, `esbuild`, and `next build/lint/info`\n  \
            curl         Wrap curl HTTP requests (HTML/JSON)\n  \
            wget         Wrap wget stdout requests (-O- / -qO-)\n  \
+           rg/grep      Wrap ripgrep and grep (file-grouped, caps minified lines)\n  \\
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
            init         Add tkr rules to AI agent global or project configs\n  \
            doctor       Verify upstream binaries, rtk coexistence, and agent configs\n  \

@@ -1,7 +1,9 @@
 //! Tool-specific flag parsers and allowlist predicates for `gh`, `glab`, `kubectl`, `curl`, and `wget`.
 
+mod fs;
 mod infra;
 mod js;
+pub(super) use fs::*;
 pub(super) use infra::*;
 pub(super) use js::*;
 

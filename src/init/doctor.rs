@@ -54,6 +54,8 @@ const SUPPORTED_BINARIES: &[&str] = &[
     "next",
     "curl",
     "wget",
+    "rg",
+    "grep",
 ];
 
 /// Runs `tkr doctor` with default flags.

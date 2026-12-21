@@ -1089,3 +1089,79 @@ fn rewrite_command_handles_safe_and_and_semicolon_chains() {
     assert_eq!(rewrite_command("(cd web && npm test)"), None);
     assert_eq!(rewrite_command("echo `git status && git diff`"), None);
 }
+
+#[test]
+fn rg_and_grep_routing_and_bypass() {
+    use tokrim::hook::rewrite_command;
+    use tokrim::router::{Pipeline, TargetTool, parse_invocation, select_pipeline, should_bypass};
+
+    let (tool, args) = parse_invocation(&s(&["tkr", "rg", "-n", "TargetTool", "src/"])).unwrap();
+    assert_eq!(tool, TargetTool::Rg);
+    assert!(!should_bypass(tool, &args));
+    assert_eq!(
+        select_pipeline(tool, &args, b"src/a.rs:1:x\n"),
+        Pipeline::Search
+    );
+
+    let (tool, args) = parse_invocation(&s(&["tkr", "grep", "-rn", "foo", "src/"])).unwrap();
+    assert_eq!(tool, TargetTool::Grep);
+    assert!(!should_bypass(tool, &args));
+    assert_eq!(
+        select_pipeline(tool, &args, b"src/a.rs:1:x\n"),
+        Pipeline::Search
+    );
+
+    // Value-taking flags whose values contain bypass letters must NOT trigger bypass.
+    assert!(!should_bypass(TargetTool::Rg, &s(&["-e", "quiet", "src/"])));
+    assert!(!should_bypass(
+        TargetTool::Grep,
+        &s(&["-g", "*.log", "err"])
+    ));
+    assert!(!should_bypass(TargetTool::Rg, &s(&["-el", "src/"])));
+
+    // Bypass flags: machine output, count/list/quiet, explicit caps, help/version, heading.
+    for bypass_args in [
+        &["--help"][..],
+        &["--version"],
+        &["--json", "foo"],
+        &["-q", "foo"],
+        &["-c", "foo"],
+        &["-l", "foo"],
+        &["-rnq", "foo", "src/"],
+        &["-o", "foo", "src/"],
+        &["-m", "5", "foo"],
+        &["-m5", "foo"],
+        &["--max-count=5", "foo"],
+        &["--files"],
+        &["--heading", "foo"],
+    ] {
+        assert!(
+            should_bypass(TargetTool::Rg, &s(bypass_args)),
+            "expected rg bypass for {:?}",
+            bypass_args
+        );
+    }
+
+    // Never compact searches inside tkr's own spill dir.
+    let spill_file = tokrim::spill::resolve_spill_dir()
+        .join("abc.raw")
+        .to_string_lossy()
+        .into_owned();
+    assert!(should_bypass(TargetTool::Grep, &s(&["error", &spill_file])));
+    assert!(should_bypass(
+        TargetTool::Rg,
+        &s(&["--", "error", &spill_file])
+    ));
+
+    // Hook rewriting (single + chained).
+    assert_eq!(
+        rewrite_command("rg -n TargetTool src/").as_deref(),
+        Some("tkr rg -n TargetTool src/")
+    );
+    assert_eq!(
+        rewrite_command("cd src && grep -rn foo .").as_deref(),
+        Some("cd src && tkr grep -rn foo .")
+    );
+    assert_eq!(rewrite_command("rg --json foo src/"), None);
+    assert_eq!(rewrite_command("grep -rnq foo src/"), None);
+}

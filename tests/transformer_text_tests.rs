@@ -543,3 +543,64 @@ kindest/node@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7
     assert!(g_out.contains("remotes/origin/only-remote"));
     assert!(g_out.contains("(remotes: 2 synced)"));
 }
+
+#[test]
+fn search_transformer_groups_files_and_truncates_minified_utf8_lines() {
+    use tokrim::transformer::search::SearchTransformer;
+
+    let raw = "\
+src/router.rs:12:    use crate::router::{self, TargetTool};\n\
+src/router.rs:15-    // context line\n\
+src/router.rs:28:    pub enum TargetTool {\n\
+src/hook.rs:235:        \"gh\" => TargetTool::Gh,\n\
+C:\\repo\\main.rs:9:    TargetTool::Unknown\n";
+    let res = SearchTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "rg",
+            args: &s(&["-n", "TargetTool", "src/"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(out.contains("5 matches in 3 files:"));
+    assert!(out.contains("src/router.rs (3):"));
+    assert!(out.contains("  12: use crate::router::{self, TargetTool};"));
+    assert!(out.contains("  15- // context line"));
+    assert!(out.contains("src/hook.rs (1):"));
+    assert!(out.contains("C:\\repo\\main.rs (1):"));
+
+    // Giant minified line with multi-byte UTF-8 right around the truncation boundary.
+    let utf8_blob = "é".repeat(1200);
+    let giant = format!("dist/app.min.js:1:{utf8_blob}\n");
+    let g_res = SearchTransformer.transform(
+        giant.as_bytes(),
+        &TransformContext {
+            tool: "rg",
+            args: &s(&["-n", "é", "dist/"]),
+        },
+    );
+    let g_out = String::from_utf8(g_res.output).unwrap();
+    assert!(g_res.compacted);
+    assert!(g_out.contains("dist/app.min.js (1):"));
+    assert!(g_out.contains("... [+1000 chars]"));
+    assert!(g_out.len() < 500);
+
+    // Flood cap: > 80 total matches caps noisy files at 25 shown per file.
+    let mut flood = String::new();
+    for i in 1..=100 {
+        flood.push_str(&format!("src/big.rs:{i}:let x_{i} = TargetTool::Gh;\n"));
+    }
+    let f_res = SearchTransformer.transform(
+        flood.as_bytes(),
+        &TransformContext {
+            tool: "rg",
+            args: &s(&["-n", "TargetTool", "src/"]),
+        },
+    );
+    let f_out = String::from_utf8(f_res.output).unwrap();
+    assert!(f_res.compacted);
+    assert!(f_out.contains("100 matches in 1 file:"));
+    assert!(f_out.contains("... (+75 more in src/big.rs)"));
+    assert!(f_out.contains("... (75 matches hidden; narrow query or grep .raw)"));
+}

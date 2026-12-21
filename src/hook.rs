@@ -272,6 +272,8 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         "next" => TargetTool::Next,
         "curl" => TargetTool::Curl,
         "wget" => TargetTool::Wget,
+        "rg" => TargetTool::Rg,
+        "grep" => TargetTool::Grep,
         _ => return None,
     };
 

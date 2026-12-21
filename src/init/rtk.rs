@@ -55,6 +55,8 @@ pub const TKR_OWNED_TOOLS: &[&str] = &[
     "next",
     "curl",
     "wget",
+    "rg",
+    "grep",
 ];
 
 /// Resolves `rtk`'s `config.toml` path across Linux, macOS, and Windows.
