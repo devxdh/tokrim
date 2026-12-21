@@ -308,7 +308,7 @@ fn split_command_chains(cmd: &str) -> Option<Vec<(&str, &str)>> {
             '\\' if !in_single => escaped = true,
             '\'' if !in_double => in_single = !in_single,
             '"' if !in_single => in_double = !in_double,
-            '|' | '>' | '<' | '\n' if !in_single && !in_double => return None,
+            '|' | '>' | '<' | '\n' | '(' | ')' | '`' if !in_single && !in_double => return None,
             ';' if !in_single && !in_double => {
                 parts.push((&cmd[seg_start..idx], ";"));
                 seg_start = idx + 1;

@@ -1085,4 +1085,7 @@ fn rewrite_command_handles_safe_and_and_semicolon_chains() {
     assert_eq!(rewrite_command("cargo test & echo bg"), None);
     assert_eq!(rewrite_command("git status\ngit diff"), None);
     assert_eq!(rewrite_command("echo \"unclosed && git status"), None);
+    assert_eq!(rewrite_command("echo $(git status && git diff)"), None);
+    assert_eq!(rewrite_command("(cd web && npm test)"), None);
+    assert_eq!(rewrite_command("echo `git status && git diff`"), None);
 }
