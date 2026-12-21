@@ -638,3 +638,52 @@ fn update_check_semver_cache_and_rate_limit() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn stats_tracks_per_tool_breakdown_and_legacy_rows() {
+    let dir = std::env::temp_dir().join(format!("tokrim-stats-tool-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("stats.tsv");
+
+    tokrim::stats::record_to_path(&path, 1_000, 500).unwrap();
+    tokrim::stats::record_tool_to_path(&path, "gh", 10_000, 2_000).unwrap();
+    tokrim::stats::record_tool_to_path(&path, "cargo", 8_000, 500).unwrap();
+    tokrim::stats::record_tool_to_path(&path, "gh", 5_000, 1_000).unwrap();
+
+    let detailed = tokrim::stats::read_detailed_from_path(&path).unwrap();
+    assert_eq!(detailed.total.runs, 4);
+    assert_eq!(detailed.total.raw_bytes, 24_000);
+    assert_eq!(detailed.total.compacted_bytes, 4_000);
+    assert_eq!(detailed.by_tool.len(), 2);
+    // Sorted by bytes saved descending: gh (12,000) before cargo (7,500).
+    assert_eq!(detailed.by_tool[0].tool, "gh");
+    assert_eq!(detailed.by_tool[0].runs, 2);
+    assert_eq!(detailed.by_tool[1].tool, "cargo");
+    assert_eq!(detailed.by_tool[1].runs, 1);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn doctor_and_stats_json_emit_valid_json() {
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    let stats_out = std::process::Command::new(bin)
+        .args(["stats", "--json"])
+        .output()
+        .unwrap();
+    assert!(stats_out.status.success());
+    let stats_json: serde_json::Value = serde_json::from_slice(&stats_out.stdout).unwrap();
+    assert!(stats_json.get("runs").is_some());
+    assert!(stats_json.get("by_tool").is_some());
+
+    let doc_out = std::process::Command::new(bin)
+        .args(["doctor", "--json"])
+        .output()
+        .unwrap();
+    assert!(doc_out.status.success());
+    let doc_json: serde_json::Value = serde_json::from_slice(&doc_out.stdout).unwrap();
+    assert!(doc_json.get("agents").is_some());
+    assert!(doc_json.get("binaries_total").is_some());
+    assert!(doc_json.get("warnings").is_some());
+}

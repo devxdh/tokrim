@@ -46,18 +46,18 @@ Nothing is ever lost for good. Whenever `tkr` shortens a result, it saves the fu
 
 We publish **two** sets of numbers in [REPORT.md](./REPORT.md) so you can see both what gets trimmed from command output and what that saves on a real AI bill:
 
-- **Command output cut (91.3%)** measures how much text `tkr` removes before your agent reads it.
-- **Total API tokens saved (48.6%)** measures the real end-to-end bill across a full chat — including your prompts, the agent's replies, and tool definitions, which `tkr` does not control.
+- **Command output cut (91.5%)** measures how much text `tkr` removes before your agent reads it.
+- **Total API tokens saved (46.9%)** measures the real end-to-end bill across a full chat — including your prompts, the agent's replies, and tool definitions, which `tkr` does not control.
 
 ### Full AI Agent Run (15 real tasks, Gemini API)
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated Calls | Failed Calls | Cut-off Outputs | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 326,932 (baseline) | 46 | 5 | 20 | 14 | 32/40 |
-| `rtk 1.3.0` | 381,179 (-16.6%) | 60 | 14 | 34 | 12 | 29/40 |
-| **`tkr`** | **168,127 (48.6% saved)** | **40** | **1** | **20** | **0** | **32/40** |
+| `raw` (no tool) | 328,683 (baseline) | 46 | 5 | 20 | 14 | 33/40 |
+| `rtk 1.3.0` | 383,129 (-16.6%) | 60 | 14 | 34 | 12 | 32/40 |
+| **`tkr`** | **174,536 (46.9% saved)** | **41** | **1** | **20** | **0** | **35/40** |
 
-In the same 15 tasks, `tkr` used **55.9% fewer total API tokens than `rtk`**, matched `raw` accuracy (32/40), and prevented every output from hitting the agent's size limit. You can inspect every single command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
+In the same 15 tasks, `tkr` used **54.4% fewer total API tokens than `rtk`**, led on accuracy (**35/40** vs 33/40 `raw`), and prevented every output from hitting the agent's size limit. You can inspect every single command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
 
 ### Savings by Tool (76 real commands)
 
@@ -67,7 +67,7 @@ Every link below opens a short report with exact command-by-command numbers and 
 | :--- | ---: | ---: | ---: | ---: | :--- |
 | **GitHub (`gh`)** | 10 | 292 KB | 3.3% | **83.1%** | [reports/gh.md](./reports/gh.md) |
 | **Web (`curl` & `wget`)** | 7 | 2,159 KB | 0.0% | **94.9%** | [reports/curl_wget.md](./reports/curl_wget.md) |
-| **Kubernetes (`kubectl`)** | 8 | 162 KB | 0.6% | **73.7%** | [reports/kubectl.md](./reports/kubectl.md) |
+| **Kubernetes (`kubectl`)** | 8 | 179 KB | 0.7% | **79.7%** | [reports/kubectl.md](./reports/kubectl.md) |
 | **GitLab (`glab`)** | 7 | 67 KB | 5.1% | **43.3%** | [reports/glab.md](./reports/glab.md) |
 | **Docker (`docker`)** | 7 | 15 KB | 3.3% | **53.4%** | [reports/docker.md](./reports/docker.md) |
 | **Git (`git`)** | 6 | 478 KB | 33.9% | **94.4%** | [reports/git.md](./reports/git.md) |
@@ -78,7 +78,7 @@ Every link below opens a short report with exact command-by-command numbers and 
 | **JS/TS Runners & Bundlers (`npm`, `npx`, `pnpm`, `yarn`, `vite`, `esbuild`, `next`)** | 5 | 3 KB | 1.2% | **51.9%** | [reports/jspkg.md](./reports/jspkg.md) |
 | **Go (`go test`, `go vet`, `go build`)** | 5 | 4 KB | 76.6% | **80.7%** | [reports/go.md](./reports/go.md) |
 | **Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`)** | 5 | 8 KB | 50.0% | **69.0%** | [reports/pytool.md](./reports/pytool.md) |
-| **Combined** | **76** | **3,273 KB** | **6.0%** | **91.3%** | [REPORT.md](./REPORT.md) |
+| **Combined** | **76** | **3,290 KB** | **6.0%** | **91.5%** | [REPORT.md](./REPORT.md) |
 
 *Note: On `pytest`, `rtk` prints a slightly smaller output on failing tests because it leaves out `print()` lines captured from the failing test. `tkr` keeps those lines so your agent can debug without re-running.*
 
@@ -241,7 +241,26 @@ No. It is a small compiled Rust program running locally on your machine with no 
 `curl` only downloads the initial HTML page. If a page has no content before JavaScript runs, `tkr` falls back to its title and meta description.
 
 **Can I use `tkr` together with `rtk`?**  
-Yes. Run `tkr init --exclude-rtk` so `rtk` skips the 17 tools that `tkr` handles instead of wrapping them twice.
+Yes. Run `tkr init --exclude-rtk` so `rtk` skips the 29 tools that `tkr` handles instead of wrapping them twice.
+
+**How do I see my savings or health check?**  
+Run `tkr stats` (per-tool breakdown + est. `$` saved, or `tkr stats --json`) and `tkr doctor` (supports `--quiet` and `--json` with exact copy-paste fix commands).
+
+---
+
+## Remote & Container Setup
+
+`tkr` runs wherever your agent executes shell commands and reads config files:
+
+- **SSH / Remote Linux hosts** (Antigravity, Claude Code, Codex, OpenCode, Cursor, Windsurf): install `tkr` **on the remote host** (not your laptop), then run `tkr init --yes --hook`. On Antigravity SSH, hooks write the full binary path into `hooks.json` so they work even with minimal non-interactive `PATH`. If you edited `~/.bashrc` or `~/.zshrc`, reconnect your SSH server.
+- **Antigravity Remote Control** (browser/mobile → your local machine): already works out of the box since execution stays local.
+- **Antigravity Remote Agents** (cloud sandbox / `agy --remote-agent`): each session starts fresh, so put the install command in **Project Settings → Environment → Setup script** or `.agents/environment.json`:
+  ```json
+  {
+    "install": "curl -fsSL https://raw.githubusercontent.com/devxdh/tokrim/main/install.sh | sh && \"$HOME/.local/bin/tkr\" init --agy --hook --yes"
+  }
+  ```
+- **Devcontainers / Codespaces**: add the same command to `postCreateCommand` in `.devcontainer/devcontainer.json` (swap `--agy --hook` for `--claude --hook`, `--codex`, `--opencode`, `--cursor`, or `--windsurf` — or omit it to auto-detect installed agents).
 
 ---
 

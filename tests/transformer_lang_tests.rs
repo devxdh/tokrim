@@ -621,3 +621,30 @@ Installed 6 packages in 484ms\n\
     assert!(uv_out.contains("Installed 6 packages in 484ms"));
     assert!(uv_out.contains("+ mypy==2.5.0"));
 }
+
+#[test]
+fn jspkg_delegates_biome_output_without_fixable_marker() {
+    use tokrim::transformer::jspkg::JsPkgTransformer;
+
+    let raw = "\
+src/noisy.js:2:7 lint/correctness/noUnusedVariables ━━━━━━━━━━━━━━━━━━\n\
+  ! This variable x is unused.\n\
+\n\
+src/noisy.js:5:7 lint/correctness/noUnusedVariables ━━━━━━━━━━━━━━━━━━\n\
+  ! This variable x is unused.\n\
+\n\
+Checked 1 file in 4ms. Found 2 warnings.\n";
+
+    let res = JsPkgTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "npx",
+            args: &s(&["@biomejs/biome", "check", "src/noisy.js"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(out.contains("lint/correctness/noUnusedVariables"));
+    assert!(out.contains("x2"));
+    assert!(out.contains("Checked 1 file"));
+}

@@ -55,15 +55,24 @@ fn main() {
             }
             "init" => exit(init::run_init(&argv[2..])),
             "doctor" => {
-                let code = init::run_doctor();
-                update::check_and_notify(false);
+                let doctor_args = &argv[2..];
+                let code = init::run_doctor_with_args(doctor_args);
+                if !doctor_args
+                    .iter()
+                    .any(|a| matches!(a.as_str(), "--json" | "--quiet" | "-q"))
+                {
+                    update::check_and_notify(false);
+                }
                 exit(code);
             }
             "hook" => exit(hook::run_hook(&argv[2..])),
             "pipe" => exit(run_pipe(&argv[2..])),
             "stats" => {
-                let code = stats::run_stats(&argv[2..]);
-                update::check_and_notify(false);
+                let stats_args = &argv[2..];
+                let code = stats::run_stats(stats_args);
+                if !stats_args.iter().any(|a| a == "--json") {
+                    update::check_and_notify(false);
+                }
                 exit(code);
             }
             "completions" => exit(completions::run_completions(&argv[2..])),
@@ -290,7 +299,8 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
 
     // Never inflate output beyond raw when raw already fits inside the inline budget.
     if transformed.output.len() >= raw.len() && raw.len() <= cfg.max_output_bytes {
-        let _ = stats::record_to_path(&stats::default_stats_path(), raw.len(), raw.len());
+        let _ =
+            stats::record_tool_to_path(&stats::default_stats_path(), tool, raw.len(), raw.len());
         return raw;
     }
 
@@ -306,7 +316,12 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
         Err(_) => transformed.output,
     };
 
-    let _ = stats::record_to_path(&stats::default_stats_path(), raw.len(), out_bytes.len());
+    let _ = stats::record_tool_to_path(
+        &stats::default_stats_path(),
+        tool,
+        raw.len(),
+        out_bytes.len(),
+    );
     out_bytes
 }
 

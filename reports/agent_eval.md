@@ -2,16 +2,16 @@
 
 **Updated:** 2026-12-21  
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
-**Versions:** `1.5.0`, `1.3.0`  
+**Versions:** `tkr 1.5.0`, `rtk 1.3.0`  
 **Size Limit Simulation:** outputs over `24,000` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  
 **Tasks Run:** 15 (0 skipped)  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)
 
 ### Quick Summary
 
-- **Total API tokens:** `tkr` used **168,127** tokens vs `raw` **326,932** (**48.6%** saved) and `rtk` **381,179** (**55.9%** fewer than `rtk`).
+- **Total API tokens:** `tkr` used **174,536** tokens vs `raw` **328,683** (**46.9%** saved) and `rtk` **383,129** (**54.4%** fewer than `rtk`).
 - **Reliability:** `tkr` had **20 failed** and **1 repeated** commands, compared to `rtk`'s **34 failed** and **14 repeated** commands.
-- **Accuracy:** expected facts matched — `raw` 32/40, `rtk` 29/40, `tkr` 32/40.
+- **Accuracy:** expected facts matched — `raw` 33/40, `rtk` 32/40, `tkr` 35/40.
 
 ---
 
@@ -19,9 +19,9 @@
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Lookup Calls (grep / read / recall) | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 326,932 (baseline) | 46 | 87 | 5 | 20 | 14 | 1 / 1 / 0 | 1,894,819 B (0.0%) | 32/40 |
-| `rtk` | 381,179 (**-16.6%**) | 60 | 88 | 14 | 34 | 12 | 1 / 1 / 1 | 1,578,880 B (16.7%) | 29/40 |
-| `tkr` | 168,127 (**48.6%**) | 40 | 80 | 1 | 20 | 0 | 1 / 1 / 0 | 249,189 B (86.8%) | 32/40 |
+| `raw` | 328,683 (baseline) | 46 | 87 | 5 | 20 | 14 | 1 / 1 / 0 | 1,902,899 B (0.0%) | 33/40 |
+| `rtk` | 383,129 (**-16.6%**) | 60 | 88 | 14 | 34 | 12 | 1 / 1 / 1 | 1,587,143 B (16.6%) | 32/40 |
+| `tkr` | 174,536 (**46.9%**) | 41 | 80 | 1 | 20 | 0 | 1 / 2 / 0 | 254,049 B (86.6%) | 35/40 |
 
 ---
 
@@ -29,7 +29,7 @@
 
 - **`raw`:** 20 commands exited non-zero; 14 outputs went over the 24,000-char limit and were cut off; 10 commands used pipes or `--jq` directly; the agent ran 1 `grep_file` and 1 `read_file` lookups.
 - **`rtk`:** 34 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
-- **`tkr`:** 20 commands exited non-zero; 2 file redirects (`>`) skipped compaction; 5 commands used pipes or `--jq` directly; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`tkr`:** 20 commands exited non-zero; 2 file redirects (`>`) skipped compaction; 5 commands used pipes or `--jq` directly; the agent ran 1 `grep_file` and 2 `read_file` lookups.
 
 ---
 
@@ -205,31 +205,31 @@
 
 | Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 10,708 (baseline) | 2 | 5 (0 / 0) | 0 | 0 / 0 / 0 | 39,782 B / 39,782 B (**0.0%**) | 0/0 |
-| `rtk` | 10,445 (2.5%) | 2 | 5 (0 / 0) | 0 | 0 / 0 / 0 | 38,752 B / 39,782 B (**2.6%**) | 0/0 |
-| `tkr` | 9,249 (13.6%) | 2 | 5 (0 / 0) | 0 | 0 / 0 / 0 | 20,890 B / 39,782 B (**47.5%**) | 0/0 |
+| `raw` | 12,417 (baseline) | 2 | 5 (0 / 0) | 0 | 0 / 0 / 0 | 47,726 B / 47,726 B (**0.0%**) | 0/0 |
+| `rtk` | 12,396 (0.2%) | 2 | 5 (0 / 0) | 0 | 0 / 0 / 0 | 47,013 B / 48,178 B (**2.4%**) | 0/0 |
+| `tkr` | 10,858 (12.6%) | 2 | 5 (0 / 0) | 0 | 0 / 0 / 0 | 25,748 B / 48,178 B (**46.6%**) | 0/0 |
 
 <details><summary>Command-by-command trace</summary>
 
 **`raw` shell calls:**
-- `kubectl get pods -A`: 1,040 B -> 1,040 B
-- `kubectl get deployments -A -o json`: 17,943 B -> 17,943 B
-- `kubectl describe node`: 4,985 B -> 4,985 B
-- `kubectl get events -A`: 8,260 B -> 8,260 B
+- `kubectl get pods -A`: 1,287 B -> 1,287 B
+- `kubectl get deployments -A -o json`: 21,226 B -> 21,226 B
+- `kubectl describe node`: 5,189 B -> 5,189 B
+- `kubectl get events -A`: 12,470 B -> 12,470 B
 - `kubectl api-resources`: 7,554 B -> 7,554 B
 
 **`rtk` shell calls:**
-- `kubectl get pods -A`: 1,040 B -> 10 B
-- `kubectl get deployments -A -o json`: 17,943 B -> 17,943 B
-- `kubectl describe node`: 4,985 B -> 4,985 B
-- `kubectl get events -A`: 8,260 B -> 8,260 B
+- `kubectl get pods -A`: 1,177 B -> 12 B
+- `kubectl get deployments -A -o json`: 21,265 B -> 21,265 B
+- `kubectl describe node`: 5,189 B -> 5,189 B
+- `kubectl get events -A`: 12,993 B -> 12,993 B
 - `kubectl api-resources`: 7,554 B -> 7,554 B
 
 **`tkr` shell calls:**
-- `kubectl get pods -A`: 1,040 B -> 694 B
-- `kubectl get deployments -A -o json`: 17,943 B -> 5,477 B
-- `kubectl describe node`: 4,985 B -> 3,917 B
-- `kubectl get events -A`: 8,260 B -> 6,465 B
+- `kubectl get pods -A`: 1,177 B -> 763 B
+- `kubectl get deployments -A -o json`: 21,265 B -> 6,942 B
+- `kubectl describe node`: 5,189 B -> 4,029 B
+- `kubectl get events -A`: 12,993 B -> 9,677 B
 - `kubectl api-resources`: 7,554 B -> 4,337 B
 
 </details>
@@ -313,27 +313,25 @@
 
 | Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 4,758 (baseline) | 2 | 2 (0 / 1) | 0 | 0 / 0 / 0 | 11,017 B / 11,017 B (**0.0%**) | 2/3 |
-| `rtk` | 2,843 (40.2%) | 3 | 3 (0 / 1) | 0 | 0 / 0 / 1 | 426 B / 11,017 B (**96.1%**) | 2/3 |
-| `tkr` | 1,874 (60.6%) | 2 | 2 (0 / 1) | 0 | 0 / 0 / 0 | 751 B / 11,017 B (**93.2%**) | 2/3 |
+| `raw` | 4,726 (baseline) | 2 | 2 (0 / 1) | 0 | 0 / 0 / 0 | 11,089 B / 11,089 B (**0.0%**) | 3/3 |
+| `rtk` | 2,862 (39.4%) | 3 | 3 (0 / 1) | 0 | 0 / 0 / 1 | 428 B / 11,089 B (**96.1%**) | 3/3 |
+| `tkr` | 6,683 (-41.4%) | 3 | 2 (0 / 1) | 0 | 0 / 1 / 0 | 753 B / 11,089 B (**93.2%**) | 3/3 |
 
 <details><summary>Command-by-command trace</summary>
 
 **`raw` shell calls:**
-- `pytest -v /tmp/pytest-sample/test_pass.py`: 9,426 B -> 9,426 B
-- `pytest -v /tmp/pytest-sample/test_fail.py`: 1,591 B -> 1,591 B _(exit 1)_
-- Missing expected facts: 35 passed
+- `pytest -v /tmp/pytest-sample/test_pass.py`: 9,496 B -> 9,496 B
+- `pytest -v /tmp/pytest-sample/test_fail.py`: 1,593 B -> 1,593 B _(exit 1)_
 
 **`rtk` shell calls:**
-- `pytest -v /tmp/pytest-sample/test_pass.py`: 9,426 B -> 27 B
-- `pytest -v /tmp/pytest-sample/test_fail.py`: 1,591 B -> 399 B _(exit 1)_
-- `rtk recall 59deb02ba45634a0`: 987 B -> 987 B _(RECALL)_
-- Missing expected facts: 35 passed
+- `pytest -v /tmp/pytest-sample/test_pass.py`: 9,496 B -> 27 B
+- `pytest -v /tmp/pytest-sample/test_fail.py`: 1,593 B -> 401 B _(exit 1)_
+- `rtk recall 12671d4547276160`: 989 B -> 989 B _(RECALL)_
 
 **`tkr` shell calls:**
-- `pytest -v /tmp/pytest-sample/test_pass.py`: 9,426 B -> 311 B
-- `pytest -v /tmp/pytest-sample/test_fail.py`: 1,591 B -> 440 B _(exit 1)_
-- Missing expected facts: 35 passed
+- `pytest -v /tmp/pytest-sample/test_pass.py`: 9,496 B -> 311 B
+- `pytest -v /tmp/pytest-sample/test_fail.py`: 1,593 B -> 442 B _(exit 1)_
+- Recovery calls: 0 `grep_file`, 1 `read_file`
 
 </details>
 
@@ -341,29 +339,29 @@
 
 | Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 10,962 (baseline) | 2 | 3 (0 / 1) | 1 | 0 / 0 / 0 | 39,952 B / 39,952 B (**0.0%**) | 2/3 |
-| `rtk` | 7,888 (28.0%) | 2 | 3 (0 / 1) | 1 | 0 / 0 / 0 | 32,259 B / 39,952 B (**19.3%**) | 0/3 |
-| `tkr` | 2,933 (73.2%) | 2 | 3 (0 / 1) | 0 | 0 / 0 / 0 | 2,486 B / 39,952 B (**93.8%**) | 0/3 |
+| `raw` | 11,036 (baseline) | 2 | 3 (0 / 1) | 1 | 0 / 0 / 0 | 40,016 B / 40,016 B (**0.0%**) | 2/3 |
+| `rtk` | 7,868 (28.7%) | 2 | 3 (0 / 1) | 1 | 0 / 0 / 0 | 32,259 B / 40,016 B (**19.4%**) | 2/3 |
+| `tkr` | 2,924 (73.5%) | 2 | 3 (0 / 1) | 0 | 0 / 0 / 0 | 2,486 B / 40,016 B (**93.8%**) | 2/3 |
 
 <details><summary>Command-by-command trace</summary>
 
 **`raw` shell calls:**
-- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,775 B -> 7,775 B
+- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,839 B -> 7,839 B
 - `cargo clippy --manifest-path /home/dev/projects/dens/Cargo.toml --all-targets --locked -- -D warnings`: 0 B -> 0 B
 - `cargo fmt --manifest-path /home/dev/projects/dens/Cargo.toml --all -- --check`: 32,177 B -> 32,177 B _(exit 1)_
-- Missing expected facts: 24 passed
+- Missing expected facts: 93
 
 **`rtk` shell calls:**
-- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,775 B -> 52 B
+- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,839 B -> 52 B
 - `cargo clippy --manifest-path /home/dev/projects/dens/Cargo.toml --all-targets --locked -- -D warnings`: 0 B -> 30 B
 - `cargo fmt --manifest-path /home/dev/projects/dens/Cargo.toml --all -- --check`: 32,177 B -> 32,177 B _(exit 1)_
-- Missing expected facts: 20 passed, 24 passed, ok
+- Missing expected facts: 93
 
 **`tkr` shell calls:**
-- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,775 B -> 226 B
+- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,839 B -> 226 B
 - `cargo clippy --manifest-path /home/dev/projects/dens/Cargo.toml --all-targets --locked -- -D warnings`: 0 B -> 0 B
 - `cargo fmt --manifest-path /home/dev/projects/dens/Cargo.toml --all -- --check`: 32,177 B -> 2,260 B _(exit 1)_
-- Missing expected facts: 20 passed, 24 passed, ok
+- Missing expected facts: 93
 
 </details>
 

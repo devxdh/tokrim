@@ -13,7 +13,9 @@ mod doctor;
 mod hooks;
 pub mod rtk;
 mod rules;
-pub use doctor::{is_tkr_in_noninteractive_shell, run_doctor};
+pub use doctor::{
+    detect_environment, is_tkr_in_noninteractive_shell, run_doctor, run_doctor_with_args,
+};
 pub use hooks::{apply_hook, resolve_tkr_hook_command};
 use rules::{
     AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH, AGY_PLUGIN_REL_DIR, CODE_MODE_BLOCK,
@@ -438,6 +440,19 @@ pub fn run_init(args: &[String]) -> i32 {
         }
     }
 
+    if !dry_run && !upgrade_existing {
+        if let Some(env_kind) = detect_environment() {
+            println!(
+                "[info]    detected {env_kind} environment — run `tkr doctor` to verify remote setup"
+            );
+        }
+        if !is_tkr_in_noninteractive_shell() {
+            println!(
+                "[warn]    tkr is not in non-interactive shell PATH — pass `--hook` so hooks store the full path, or add ~/.local/bin to PATH"
+            );
+        }
+    }
+
     0
 }
 
@@ -601,6 +616,7 @@ fn run_project_init(
             }
         }
     }
+
     0
 }
 

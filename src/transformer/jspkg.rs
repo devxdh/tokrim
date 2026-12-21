@@ -77,6 +77,8 @@ fn looks_like_jsdiag_output(text: &str) -> bool {
         || text.contains(" - error TS")
         || text.contains("Checking formatting...")
         || (text.contains("FIXABLE") && text.contains('━'))
+        || (text.contains("lint/") && text.contains('━'))
+        || (text.contains("Checked ") && text.contains(" file"))
         || (text.contains("problems (") && text.contains("errors,"))
         || (text.contains("problem (") && text.contains("error,"))
 }
