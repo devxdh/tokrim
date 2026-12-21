@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/devxdh/tokrim/compare/v1.10.0...v1.11.0) (2026-12-21)
+
+
+### Features
+
+* add chained hooks, rg/grep/find/ls/tree, shareable stats, and binstall ([#87](https://github.com/devxdh/tokrim/issues/87)) ([fc5ed3d](https://github.com/devxdh/tokrim/commit/fc5ed3d3c9e5095e24b0538d7d88995423964a21))
+
 ## [1.10.0](https://github.com/devxdh/tokrim/compare/v1.9.0...v1.10.0) (2026-12-21)
 
 
