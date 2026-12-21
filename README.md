@@ -86,7 +86,7 @@ Run this once after installing:
 
 ```bash
 tkr init          # auto-detects installed agents and adds rules
-tkr init --hook   # also installs auto-rewrite hooks (Antigravity & Claude Code)
+tkr init --hook   # also installs auto-rewrite hooks/plugins (Antigravity, Claude, Cursor, Codex, OpenCode)
 ```
 
 Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`, or `curl`, `tkr` cleans the output automatically.
@@ -95,9 +95,9 @@ Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`
 | :--- | :--- | :--- |
 | **Antigravity (`agy`)** | `--agy` | native plugin + auto-rewrite hook |
 | **Claude Code** | `--claude` | `CLAUDE.md` + auto-rewrite hook |
-| **OpenAI Codex CLI** | `--codex` | `~/.codex/AGENTS.md` |
-| **OpenCode** | `--opencode` | `~/.config/opencode/AGENTS.md` |
-| **Cursor** | `--cursor` | `~/.cursor/rules/tokrim.mdc` |
+| **Cursor** | `--cursor` | `tokrim.mdc` + `beforeShellExecution` hook |
+| **OpenAI Codex CLI** | `--codex` | `AGENTS.md` + `PreToolUse` hook (run `/hooks` once in Codex) |
+| **OpenCode** | `--opencode` | `AGENTS.md` + native TS plugin |
 | **Windsurf** | `--windsurf` | `~/.codeium/windsurf/memories/global_rules.md` |
 
 Using **Aider**, **Cline**, **Groq CLI**, or another project-based tool? Run `tkr init --project` inside your repo to write rules to `./AGENTS.md`.

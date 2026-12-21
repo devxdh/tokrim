@@ -16,10 +16,11 @@ mod rules;
 pub use doctor::{
     detect_environment, is_tkr_in_noninteractive_shell, run_doctor, run_doctor_with_args,
 };
-pub use hooks::{apply_hook, resolve_tkr_hook_command};
+pub use hooks::{apply_hook, remove_hook, resolve_tkr_binary_path, resolve_tkr_hook_command};
 use rules::{
     AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH, AGY_PLUGIN_REL_DIR, CODE_MODE_BLOCK,
-    CODE_MODE_HEADER, HEADER, RULE_BLOCK, apply_agy_plugin_rules, remove_tagged_rules_from_file,
+    CODE_MODE_HEADER, HEADER, RULE_BLOCK, SLIM_RULE_BLOCK, apply_agy_plugin_rules,
+    apply_to_file_with_block, remove_tagged_rules_from_file,
 };
 pub use rules::{
     CODEMODE_TAG, InitOutcome, TOKRIM_TAG, apply_section_to_file, apply_tagged_section_to_file,
@@ -239,6 +240,31 @@ pub fn run_init(args: &[String]) -> i32 {
                     return 1;
                 }
             }
+            if matches!(
+                target,
+                AgentTarget::Claude
+                    | AgentTarget::Cursor
+                    | AgentTarget::Codex
+                    | AgentTarget::OpenCode
+            ) {
+                match remove_hook(&home, target, dry_run) {
+                    Ok(InitOutcome::Removed(hp)) => {
+                        println!("[removed] {} hook ({})", target.name(), hp.display())
+                    }
+                    Ok(InitOutcome::WouldModify(hp)) => {
+                        println!(
+                            "[dry-run] would remove {} hook ({})",
+                            target.name(),
+                            hp.display()
+                        )
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        eprintln!("tkr init: failed to remove {} hook: {}", target.name(), e);
+                        return 1;
+                    }
+                }
+            }
         }
         return 0;
     }
@@ -356,14 +382,23 @@ pub fn run_init(args: &[String]) -> i32 {
     let hook_targets: Vec<AgentTarget> = targets
         .iter()
         .copied()
-        .filter(|t| matches!(t, AgentTarget::Agy | AgentTarget::Claude))
+        .filter(|t| {
+            matches!(
+                t,
+                AgentTarget::Agy
+                    | AgentTarget::Claude
+                    | AgentTarget::Cursor
+                    | AgentTarget::Codex
+                    | AgentTarget::OpenCode
+            )
+        })
         .collect();
 
     if install_hook {
         for &target in &targets {
-            if !matches!(target, AgentTarget::Agy | AgentTarget::Claude) {
+            if target == AgentTarget::Windsurf {
                 println!(
-                    "[info]    {} uses instruction files only (no PreToolUse hook)",
+                    "[info]    {} uses instruction files only (no command-rewrite hook)",
                     target.name()
                 );
             }
@@ -374,7 +409,7 @@ pub fn run_init(args: &[String]) -> i32 {
         true
     } else if !dry_run && !auto_yes && !hook_targets.is_empty() {
         confirm(
-            "Also install PreToolUse hook for automatic tkr rewriting (Antigravity/Claude)? [y/N]: ",
+            "Also install automatic tkr hooks/plugins (Antigravity/Claude/Cursor/Codex/OpenCode)? [y/N]: ",
             false,
         )
     } else {
@@ -387,7 +422,15 @@ pub fn run_init(args: &[String]) -> i32 {
                 Ok(InitOutcome::Created(p))
                 | Ok(InitOutcome::Appended(p))
                 | Ok(InitOutcome::Updated(p)) => {
-                    println!("[hook]    configured {} ({})", target.name(), p.display())
+                    println!("[hook]    configured {} ({})", target.name(), p.display());
+                    if target == AgentTarget::Codex && !dry_run {
+                        println!(
+                            "[info]    open Codex and run `/hooks` once to trust tokrim's hook"
+                        );
+                    }
+                    if !dry_run {
+                        let _ = apply_to_target(&home, target, false);
+                    }
                 }
                 Ok(InitOutcome::AlreadyPresent(p)) => {
                     println!(
@@ -488,6 +531,9 @@ pub fn is_target_tokrim_configured(home: &Path, target: AgentTarget) -> bool {
                     .unwrap_or(false)
             });
     }
+    if target == AgentTarget::OpenCode && home.join(hooks::OPENCODE_PLUGIN_REL_PATH).exists() {
+        return true;
+    }
     fs::read_to_string(home.join(target.rel_path()))
         .map(|c| find_tagged_block(&c, TOKRIM_TAG).is_some())
         .unwrap_or(false)
@@ -495,16 +541,16 @@ pub fn is_target_tokrim_configured(home: &Path, target: AgentTarget) -> bool {
 
 /// Idempotently creates, appends, or upgrades `tkr` rules for `target` under `home`.
 ///
-/// For Antigravity (`AgentTarget::Agy`), writes plain Markdown to the native plugin location
-/// `~/.gemini/config/plugins/tokrim/rules/AGENTS.md` (alongside `plugin.json`) and cleans up
-/// any legacy HTML-tagged `tokrim` blocks from `~/.gemini/GEMINI.md` and
-/// `~/.gemini/antigravity/GEMINI.md`.
+/// Uses the slim `.raw`-first rule block automatically when a native hook or plugin is
+/// already installed for `target`, saving prompt tokens on every turn.
 pub fn apply_to_target(home: &Path, target: AgentTarget, dry_run: bool) -> io::Result<InitOutcome> {
+    let slim = hooks::is_hook_installed(home, target);
     if target == AgentTarget::Agy {
-        return apply_agy_plugin_rules(home, false, dry_run);
+        return apply_agy_plugin_rules(home, false, slim, dry_run);
     }
     let path = home.join(target.rel_path());
-    apply_to_file(&path, target == AgentTarget::Cursor, dry_run)
+    let block = if slim { SLIM_RULE_BLOCK } else { RULE_BLOCK };
+    apply_to_file_with_block(&path, block, target == AgentTarget::Cursor, dry_run)
 }
 
 /// Idempotently creates, appends, or upgrades `Code Mode` rules for `target` under `home`.
@@ -514,7 +560,8 @@ pub fn apply_code_mode_to_target(
     dry_run: bool,
 ) -> io::Result<InitOutcome> {
     if target == AgentTarget::Agy {
-        return apply_agy_plugin_rules(home, true, dry_run);
+        let slim = hooks::is_hook_installed(home, AgentTarget::Agy);
+        return apply_agy_plugin_rules(home, true, slim, dry_run);
     }
     let path = home.join(target.rel_path());
     apply_tagged_section_to_file(
