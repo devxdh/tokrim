@@ -31,9 +31,9 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 4,758 (baseline) | 2 | 0 | 1 | 0 | 0.0% | 2/3 |
-| `rtk` | 2,843 (**40.2%**) | 3 | 0 | 1 | 0 | 96.1% | 2/3 |
-| `tkr` | 1,874 (**60.6%**) | 2 | 0 | 1 | 0 | 93.2% | 2/3 |
+| `raw` | 4,726 (baseline) | 2 | 0 | 1 | 0 | 0.0% | 3/3 |
+| `rtk` | 2,862 (**39.4%**) | 3 | 0 | 1 | 0 | 96.1% | 3/3 |
+| `tkr` | 6,683 (**-41.4%**) | 3 | 0 | 1 | 0 | 93.2% | 3/3 |
 
 Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 

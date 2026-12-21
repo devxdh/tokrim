@@ -453,7 +453,7 @@ def _rewrite_single_segment(seg: str, mode: str, tkr_bin: Path, rtk_bin: str) ->
         return bare_cmd, bare_cmd
     if mode == "tkr":
         if tool in SUPPORTED_TOOLS:
-            return f"{shlex.quote(str(tkr_bin))} {bare_cmd}", bare_cmd
+            return f"{shlex.quote(tkr_bin.name)} {bare_cmd}", bare_cmd
         return stripped, bare_cmd
     if mode == "rtk":
         if first == "rtk" and bare_tokens[0] == "recall":
@@ -809,15 +809,15 @@ def run_task_in_mode(
                     if rc != 0:
                         failed_shell_calls += 1
 
-                    out_bytes = len(out.encode("utf-8"))
-                    # Measure isolated baseline stdout on the same bare command when not in raw mode
+                    out_bytes = len(out.encode("utf-8")) + len(err.encode("utf-8"))
+                    # Measure isolated baseline stdout+stderr on the same bare command when not in raw mode
                     if mode == "raw":
                         raw_bytes = out_bytes
                     elif is_recall:
                         raw_bytes = out_bytes
                     else:
-                        _, base_out, _ = exec_shell(bare_cmd, workdir)
-                        raw_bytes = len(base_out.encode("utf-8"))
+                        _, base_out, base_err = exec_shell(bare_cmd, workdir)
+                        raw_bytes = len(base_out.encode("utf-8")) + len(base_err.encode("utf-8"))
 
                     shell_calls.append(
                         {
@@ -1203,6 +1203,8 @@ def main() -> int:
     if not args.tkr_bin.is_file():
         print(f"error: tkr binary not found at {args.tkr_bin}", file=sys.stderr)
         return 2
+    tkr_dir = str(args.tkr_bin.parent)
+    os.environ["PATH"] = tkr_dir + os.pathsep + os.environ.get("PATH", "")
     if shutil.which(args.rtk_bin) is None:
         print(f"error: rtk binary '{args.rtk_bin}' not found in PATH", file=sys.stderr)
         return 2
