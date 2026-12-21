@@ -88,11 +88,43 @@ fn is_noise_dir(seg: &str) -> bool {
 }
 
 /// Collects explicit search root arguments passed to `find` before the first flag.
-fn explicit_roots(args: &[String]) -> Vec<&str> {
+fn explicit_find_roots(args: &[String]) -> Vec<&str> {
     let mut roots = Vec::new();
     for arg in args {
         if arg.starts_with('-') || arg == "!" || arg == "(" {
             break;
+        }
+        roots.push(arg.as_str());
+    }
+    roots
+}
+
+/// Collects explicit directory arguments passed to `tree`, skipping value-taking flags
+/// like `-L 2`, `-P pattern`, `-I ignore`, or `-o file`.
+fn explicit_tree_roots(args: &[String]) -> Vec<&str> {
+    let mut roots = Vec::new();
+    let mut skip_next = false;
+    let mut after_double_dash = false;
+    for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if !after_double_dash {
+            if arg == "--" {
+                after_double_dash = true;
+                continue;
+            }
+            if matches!(
+                arg.as_str(),
+                "-L" | "-P" | "-I" | "-o" | "--charset" | "--sort" | "--timefmt"
+            ) {
+                skip_next = true;
+                continue;
+            }
+            if arg.starts_with('-') {
+                continue;
+            }
         }
         roots.push(arg.as_str());
     }
@@ -113,7 +145,7 @@ struct DirBucket<'a> {
 
 /// Groups `find` output paths by parent directory while filtering unrequested noise dirs.
 fn compact_find(text: &str, args: &[String]) -> String {
-    let roots = explicit_roots(args);
+    let roots = explicit_find_roots(args);
     let mut buckets: Vec<DirBucket<'_>> = Vec::new();
     let mut bucket_idx: HashMap<&str, usize> = HashMap::new();
     let mut hidden_counts: HashMap<&str, usize> = HashMap::new();
@@ -134,7 +166,6 @@ fn compact_find(text: &str, args: &[String]) -> String {
             continue;
         }
 
-        total_kept += 1;
         let (dir, name) = match normalized.rfind(['/', '\\']) {
             Some(pos) => (&normalized[..=pos], &normalized[pos + 1..]),
             None => (".", normalized),
@@ -142,6 +173,7 @@ fn compact_find(text: &str, args: &[String]) -> String {
         if name.is_empty() {
             continue;
         }
+        total_kept += 1;
 
         let idx = *bucket_idx.entry(dir).or_insert_with(|| {
             let next = buckets.len();
@@ -226,8 +258,10 @@ fn compact_ls(text: &str, args: &[String]) -> String {
             continue;
         }
         if let Some(compact) = compact_ls_long_line(line) {
-            out.push_str(&compact);
-            out.push('\n');
+            if !compact.is_empty() {
+                out.push_str(&compact);
+                out.push('\n');
+            }
         } else {
             out.push_str(line);
             out.push('\n');
@@ -263,11 +297,41 @@ fn compact_ls_long_line(line: &str) -> Option<String> {
     }
 
     if first_ch == 'd' {
+        if name == "." || name == ".." {
+            return Some(String::new());
+        }
         let slash = if name.ends_with('/') { "" } else { "/" };
-        Some(format!("{mode} {name}{slash}"))
+        let short_mode = mode_to_octal(mode);
+        Some(format!("{short_mode} {name}{slash}"))
     } else {
-        Some(format!("{mode} {size} {name}"))
+        let short_mode = mode_to_octal(mode);
+        Some(format!("{short_mode} {size} {name}"))
     }
+}
+
+/// Converts a POSIX permission string (e.g. `drwxr-xr-x.` or `-rw-r--r--`) to compact
+/// 3-digit octal (`755`, `644`), falling back to the original string if malformed.
+fn mode_to_octal(mode: &str) -> Cow<'_, str> {
+    let bytes = mode.as_bytes();
+    if bytes.len() < 10 {
+        return Cow::Borrowed(mode);
+    }
+    let mut digits = [0u8; 3];
+    for (i, digit) in digits.iter_mut().enumerate() {
+        let base = 1 + i * 3;
+        let mut val = 0u8;
+        if bytes[base] == b'r' {
+            val += 4;
+        }
+        if bytes[base + 1] == b'w' {
+            val += 2;
+        }
+        if matches!(bytes[base + 2], b'x' | b's' | b't') {
+            val += 1;
+        }
+        *digit = b'0' + val;
+    }
+    Cow::Owned(String::from_utf8_lossy(&digits).into_owned())
 }
 
 /// Returns the byte offset where the 0-indexed `target_idx` whitespace-separated token starts.
@@ -290,7 +354,7 @@ fn find_nth_token_offset(line: &str, target_idx: usize) -> Option<usize> {
 
 /// Prunes `NOISE_DIRS` subtrees from `tree` output unless explicitly requested in `args`.
 fn compact_tree(text: &str, args: &[String]) -> String {
-    let roots = explicit_roots(args);
+    let roots = explicit_tree_roots(args);
     let mut out = String::with_capacity(text.len());
     let mut pruned_depth: Option<usize> = None;
     let mut pruned_lines = 0usize;

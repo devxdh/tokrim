@@ -603,6 +603,19 @@ C:\\repo\\main.rs:9:    TargetTool::Unknown\n";
     assert!(f_out.contains("100 matches in 1 file:"));
     assert!(f_out.contains("... (+75 more in src/big.rs)"));
     assert!(f_out.contains("... (75 matches hidden; narrow query or grep .raw)"));
+
+    // Single-file `rg -n` / `grep -n` output (no filename prefix) must NOT treat line numbers as files.
+    let single = "17:use tokrim::router;\n42:fn main() {}\n";
+    let s_res = SearchTransformer.transform(
+        single.as_bytes(),
+        &TransformContext {
+            tool: "grep",
+            args: &s(&["-n", "tokrim", "src/main.rs"]),
+        },
+    );
+    let s_out = String::from_utf8(s_res.output).unwrap();
+    assert!(!s_out.contains("17 (1):"));
+    assert!(s_out.contains("17:use tokrim::router;"));
 }
 
 #[test]
@@ -644,6 +657,8 @@ fn fs_transformer_compacts_find_ls_and_tree() {
     // 2. `ls -la` drops owner/group/links/timestamps, preserves permissions, sizes, symlinks, and dirs.
     let ls_raw = "\
 total 48\n\
+drwxr-xr-x 2 dev dev  4096 Dec 21 20:30 .\n\
+drwxr-xr-x 2 dev dev  4096 Dec 21 20:30 ..\n\
 drwxr-xr-x 2 dev dev  4096 Dec 21 20:30 src\n\
 drwxr-xr-x 2 dev dev  4096 Dec 21 20:30 .git\n\
 -rw-r--r-- 1 dev dev 15300 Dec 21 20:30 README.md\n\
@@ -659,10 +674,12 @@ lrwxrwxrwx 1 dev dev     9 Dec 21 20:30 link -> README.md\n";
     assert!(l_res.compacted);
     assert!(!l_out.contains("total 48"));
     assert!(!l_out.contains("Dec 21"));
-    assert!(l_out.contains("drwxr-xr-x src/"));
-    assert!(l_out.contains("drwxr-xr-x .git/"));
-    assert!(l_out.contains("-rw-r--r-- 15300 README.md"));
-    assert!(l_out.contains("lrwxrwxrwx 9 link -> README.md"));
+    assert!(!l_out.contains(" ./\n"));
+    assert!(!l_out.contains(" ../\n"));
+    assert!(l_out.contains("755 src/"));
+    assert!(l_out.contains("755 .git/"));
+    assert!(l_out.contains("644 15300 README.md"));
+    assert!(l_out.contains("777 9 link -> README.md"));
 
     // 3. `tree` prunes noise subtrees with an explicit marker and footer count.
     let tree_raw = "\
@@ -690,4 +707,27 @@ lrwxrwxrwx 1 dev dev     9 Dec 21 20:30 link -> README.md\n";
     assert!(!t_out.contains("lodash"));
     assert!(t_out.contains("└── Cargo.toml"));
     assert!(t_out.contains("... (3 lines pruned; inspect .raw)"));
+
+    // Explicit noise root after `-L 2` must NOT be pruned.
+    let te_res = FsTransformer.transform(
+        ".\n├── node_modules\n│   └── lodash\n".as_bytes(),
+        &TransformContext {
+            tool: "tree",
+            args: &s(&["-L", "2", "node_modules"]),
+        },
+    );
+    let te_out = String::from_utf8(te_res.output).unwrap();
+    assert!(!te_out.contains("(pruned)"));
+    assert!(te_out.contains("├── node_modules\n│   └── lodash"));
+
+    // `find` trailing slash must not inflate entry count.
+    let ts_res = FsTransformer.transform(
+        "./src/\n./src/main.rs\n".as_bytes(),
+        &TransformContext {
+            tool: "find",
+            args: &s(&["."]),
+        },
+    );
+    let ts_out = String::from_utf8(ts_res.output).unwrap();
+    assert!(ts_out.starts_with("1 entries:"));
 }

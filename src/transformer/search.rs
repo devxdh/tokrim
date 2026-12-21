@@ -185,8 +185,13 @@ fn parse_search_line(line: &str) -> Option<(&str, Option<&str>, &str)> {
     let sep_offset = bytes[search_start..].iter().position(|&b| b == b':')?;
     let sep_idx = search_start + sep_offset;
     let path = &line[..sep_idx];
-    // Reject empty paths or paths with leading whitespace (likely prose, not a file path).
-    if path.is_empty() || path.starts_with(char::is_whitespace) || path.contains("://") {
+    // Reject empty paths, pure line-number prefixes (single-file `rg -n` / `grep -n`),
+    // leading whitespace (prose), or URLs.
+    if path.is_empty()
+        || path.bytes().all(|b| b.is_ascii_digit())
+        || path.starts_with(char::is_whitespace)
+        || path.contains("://")
+    {
         return None;
     }
 
@@ -219,6 +224,15 @@ fn split_line_number(s: &str) -> Option<(&str, &str)> {
 fn truncate_giant_line(line: &str) -> Cow<'_, str> {
     if line.len() <= MAX_LINE_CHARS {
         return Cow::Borrowed(line);
+    }
+    if line.is_ascii() {
+        let limit = if line.len() > MINIFIED_THRESHOLD_CHARS {
+            MINIFIED_LINE_CHARS
+        } else {
+            MAX_LINE_CHARS
+        };
+        let omitted = line.len() - limit;
+        return Cow::Owned(format!("{}... [+{} chars]", &line[..limit], omitted));
     }
     let char_count = line.chars().count();
     let limit = if char_count > MINIFIED_THRESHOLD_CHARS {
