@@ -894,3 +894,45 @@ fn real_lab_fixtures_compact_without_dropping_errors() {
     let mypy_out = String::from_utf8(mypy_res.output).unwrap();
     assert!(mypy_out.contains("error:"));
 }
+
+#[test]
+fn jstest_strips_bun_source_snippets_and_internal_frames_keeping_errors() {
+    use tokrim::transformer::jstest::JsTestTransformer;
+
+    let raw = "\
+bun test v1.3.14 (0d9b296a)\n\
+debug before assert\n\
+\n\
+fail.test.mjs:\n\
+(pass) ok case [0.84ms]\n\
+2 | import assert from \"node:assert/strict\";\n\
+3 | \n\
+4 | test(\"ok case\", () => { assert.equal(1, 1); });\n\
+             ^\n\
+AssertionError: Expected values to be strictly equal:\n\
+4 !== 5\n\
+ generatedMessage: true,\n\
+      at /tmp/jstest-sample/fail.test.mjs:7:10\n\
+      at fn (node:test:215:18)\n\
+(fail) failing add [0.85ms]\n\
+ 1 pass\n\
+ 1 fail\n\
+Ran 2 tests across 1 file. [27.00ms]\n";
+
+    let res = JsTestTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "bun",
+            args: &s(&["test", "fail.test.mjs"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(!out.contains("import assert from"));
+    assert!(!out.contains("generatedMessage:"));
+    assert!(!out.contains("node:test:215:18"));
+    assert!(out.contains("debug before assert"));
+    assert!(out.contains("AssertionError: Expected values to be strictly equal:"));
+    assert!(out.contains("4 !== 5"));
+    assert!(out.contains("(fail) failing add"));
+}

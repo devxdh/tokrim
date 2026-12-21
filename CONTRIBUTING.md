@@ -78,6 +78,8 @@ docker run --rm -v "$PWD/tests/fixtures:/out" tokrim-lab tokrim-capture /out
 
 *(Cloud CLIs like `aws`, `gcloud`, and `az` are intentionally excluded — add small redacted JSON fixtures under `tests/fixtures/` instead.)*
 
+To benchmark `raw` vs `rtk` vs `tkr` end-to-end with your own AI agent (Claude Code, Codex, Antigravity, Cursor, OpenCode) and contribute a report under [`reports/agents/`](./reports/agents/README.md), follow [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md).
+
 ---
 
 ## 4. Pull Request Workflow

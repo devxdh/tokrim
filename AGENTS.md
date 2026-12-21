@@ -14,6 +14,7 @@ This document is the source of truth for contributors, code reviewers, and AI co
 - [release-please.yml](.github/workflows/release-please.yml) — automated Release PRs, version bumps, `CHANGELOG.md`, and `v*` tag creation
 - [lint-pr-title.yml](.github/workflows/lint-pr-title.yml) — enforces Conventional Commit PR titles with lowercase subjects
 - [.agents/skills/add-tool/SKILL.md](.agents/skills/add-tool/SKILL.md) — contributor and AI agent workflow for adding a new CLI tool or subcommand
+- [.agents/skills/agent-benchmark/SKILL.md](.agents/skills/agent-benchmark/SKILL.md) — end-to-end 3-pass `raw` vs `rtk` vs `tkr` comparison workflow and report template (`reports/agents/`)
 
 ---
 

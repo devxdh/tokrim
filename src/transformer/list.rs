@@ -30,6 +30,10 @@ impl Transformer for ListTransformer {
             compact_pr_checks(text)
         } else if ctx.tool == "kubectl" {
             compact_whitespace_table(text)
+        } else if ctx.tool == "docker" {
+            compact_docker_table(text)
+        } else if ctx.tool == "git" && ctx.args.iter().any(|a| a == "branch") {
+            compact_git_branches(text)
         } else if ctx.tool == "glab" {
             compact_glab_table(text)
         } else {
@@ -156,6 +160,85 @@ fn compact_whitespace_table(text: &str) -> String {
             out.push_str(&cols.join(" | "));
             out.push('\n');
         }
+    }
+    out
+}
+
+/// Formats `docker images` / `docker ps` / `docker network ls` tables by collapsing
+/// huge column padding and shortening 64-hex `@sha256:` digests to 12 hex chars.
+fn compact_docker_table(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() / 2);
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let cols = split_multi_space(trimmed);
+        if cols.is_empty() {
+            continue;
+        }
+        let cleaned: Vec<String> = cols
+            .into_iter()
+            .filter(|c| *c != "EXTRA" && !c.is_empty())
+            .map(shorten_sha256_ref)
+            .collect();
+        out.push_str(&cleaned.join(" | "));
+        out.push('\n');
+    }
+    out
+}
+
+fn shorten_sha256_ref(cell: &str) -> String {
+    if let Some((repo, hex)) = cell.split_once("@sha256:")
+        && hex.len() > 12
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return format!("{repo}@sha256:{}", &hex[..12]);
+    }
+    cell.to_string()
+}
+
+/// Keeps all local branches (preserving `*` current marker) and omits `remotes/<r>/<name>`
+/// rows whose `<name>` is already listed locally, appending a single synced count instead.
+fn compact_git_branches(text: &str) -> String {
+    let mut locals: Vec<String> = Vec::new();
+    let mut local_names: Vec<String> = Vec::new();
+    let mut remote_only: Vec<String> = Vec::new();
+    let mut synced_remotes = 0usize;
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("remotes/") {
+            if rest.contains(" -> ") {
+                continue;
+            }
+            let short = rest.split_once('/').map(|(_, b)| b).unwrap_or(rest);
+            if local_names.iter().any(|l| l == short) {
+                synced_remotes += 1;
+            } else {
+                remote_only.push(trimmed.to_string());
+            }
+        } else {
+            let name = trimmed.trim_start_matches("* ").trim();
+            local_names.push(name.to_string());
+            locals.push(trimmed.to_string());
+        }
+    }
+
+    let mut out = String::with_capacity(text.len());
+    for b in &locals {
+        out.push_str(b);
+        out.push('\n');
+    }
+    for r in &remote_only {
+        out.push_str(r);
+        out.push('\n');
+    }
+    if synced_remotes > 0 {
+        out.push_str(&format!("(remotes: {synced_remotes} synced)\n"));
     }
     out
 }

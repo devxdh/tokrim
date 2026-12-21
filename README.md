@@ -271,6 +271,6 @@ Run `tkr stats` (per-tool table, `.raw` spills, visual bars, and est. `$` saved;
 
 Want to report a bug, improve a rule, or add a new tool? Read [CONTRIBUTING.md](./CONTRIBUTING.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and the step-by-step guide in [.agents/skills/add-tool/SKILL.md](./.agents/skills/add-tool/SKILL.md).
 
-You can also reproduce our benchmarks anytime using [`scripts/bench/run.py`](./scripts/bench/run.py) and [`scripts/bench/agent_eval.py`](./scripts/bench/agent_eval.py).
+You can also reproduce our benchmarks anytime using [`scripts/bench/run.py`](./scripts/bench/run.py), [`scripts/bench/agent_eval.py`](./scripts/bench/agent_eval.py), or run a head-to-head comparison with your own AI agent using [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md) (see [`reports/agents/`](./reports/agents/README.md)).
 
 Licensed under [MIT](./LICENSE).
