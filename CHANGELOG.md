@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/devxdh/tokrim/compare/v1.7.0...v1.8.0) (2026-12-21)
+
+
+### Features
+
+* optimize docker/git/bun outputs and add agent-benchmark skill ([#78](https://github.com/devxdh/tokrim/issues/78)) ([699995c](https://github.com/devxdh/tokrim/commit/699995cc75c716ce94872307b406f4cde041efd1))
+
 ## [1.7.0](https://github.com/devxdh/tokrim/compare/v1.6.0...v1.7.0) (2026-12-21)
 
 
