@@ -22,6 +22,7 @@ use tokrim::transformer::build::BuildTransformer;
 use tokrim::transformer::cargo::CargoTransformer;
 use tokrim::transformer::describe::DescribeTransformer;
 use tokrim::transformer::diff::DiffTransformer;
+use tokrim::transformer::fs::FsTransformer;
 use tokrim::transformer::git::GitTransformer;
 use tokrim::transformer::go::GoTransformer;
 use tokrim::transformer::html::HtmlTransformer;
@@ -301,6 +302,7 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
         Pipeline::JsPkg => JsPkgTransformer.transform(&raw, &ctx),
         Pipeline::List => ListTransformer.transform(&raw, &ctx),
         Pipeline::Search => SearchTransformer.transform(&raw, &ctx),
+        Pipeline::Fs => FsTransformer.transform(&raw, &ctx),
         Pipeline::Json(profile) => JsonTransformer { profile }.transform(&raw, &ctx),
         Pipeline::Html => HtmlTransformer.transform(&raw, &ctx),
         Pipeline::Passthrough => unreachable!(),
@@ -483,7 +485,8 @@ fn print_help() {
            vite/esbuild Wrap `vite build`, `esbuild`, and `next build/lint/info`\n  \
            curl         Wrap curl HTTP requests (HTML/JSON)\n  \
            wget         Wrap wget stdout requests (-O- / -qO-)\n  \
-           rg/grep      Wrap ripgrep and grep (file-grouped, caps minified lines)\n  \\
+           rg/grep      Wrap ripgrep and grep (file-grouped, caps minified lines)\n  \
+           find/ls/tree Wrap find, ls -l, and tree (hides noise dirs, compacts rows)\n  \\
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
            init         Add tkr rules to AI agent global or project configs\n  \
            doctor       Verify upstream binaries, rtk coexistence, and agent configs\n  \

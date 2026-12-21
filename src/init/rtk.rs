@@ -57,6 +57,9 @@ pub const TKR_OWNED_TOOLS: &[&str] = &[
     "wget",
     "rg",
     "grep",
+    "find",
+    "ls",
+    "tree",
 ];
 
 /// Resolves `rtk`'s `config.toml` path across Linux, macOS, and Windows.

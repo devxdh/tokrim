@@ -604,3 +604,90 @@ C:\\repo\\main.rs:9:    TargetTool::Unknown\n";
     assert!(f_out.contains("... (+75 more in src/big.rs)"));
     assert!(f_out.contains("... (75 matches hidden; narrow query or grep .raw)"));
 }
+
+#[test]
+fn fs_transformer_compacts_find_ls_and_tree() {
+    use tokrim::transformer::fs::FsTransformer;
+
+    // 1. `find` hides noise dirs by default and groups by parent dir.
+    let find_raw = "\
+.\n\
+./src/main.rs\n\
+./src/router.rs\n\
+./node_modules/pkg/index.js\n\
+./node_modules/pkg/util.js\n\
+./target/debug/tkr\n";
+    let f_res = FsTransformer.transform(
+        find_raw.as_bytes(),
+        &TransformContext {
+            tool: "find",
+            args: &s(&[".", "-type", "f"]),
+        },
+    );
+    let f_out = String::from_utf8(f_res.output).unwrap();
+    assert!(f_res.compacted);
+    assert!(f_out.contains("2 entries | hidden: node_modules(2), target(1):"));
+    assert!(f_out.contains("src/ main.rs router.rs"));
+    assert!(!f_out.contains("pkg/index.js"));
+
+    // Explicit noise root must NOT be hidden.
+    let f_explicit = FsTransformer.transform(
+        "node_modules/pkg/index.js\n".as_bytes(),
+        &TransformContext {
+            tool: "find",
+            args: &s(&["node_modules", "-name", "*.js"]),
+        },
+    );
+    let fe_out = String::from_utf8(f_explicit.output).unwrap();
+    assert!(fe_out.contains("node_modules/pkg/ index.js"));
+
+    // 2. `ls -la` drops owner/group/links/timestamps, preserves permissions, sizes, symlinks, and dirs.
+    let ls_raw = "\
+total 48\n\
+drwxr-xr-x 2 dev dev  4096 Dec 21 20:30 src\n\
+drwxr-xr-x 2 dev dev  4096 Dec 21 20:30 .git\n\
+-rw-r--r-- 1 dev dev 15300 Dec 21 20:30 README.md\n\
+lrwxrwxrwx 1 dev dev     9 Dec 21 20:30 link -> README.md\n";
+    let l_res = FsTransformer.transform(
+        ls_raw.as_bytes(),
+        &TransformContext {
+            tool: "ls",
+            args: &s(&["-la"]),
+        },
+    );
+    let l_out = String::from_utf8(l_res.output).unwrap();
+    assert!(l_res.compacted);
+    assert!(!l_out.contains("total 48"));
+    assert!(!l_out.contains("Dec 21"));
+    assert!(l_out.contains("drwxr-xr-x src/"));
+    assert!(l_out.contains("drwxr-xr-x .git/"));
+    assert!(l_out.contains("-rw-r--r-- 15300 README.md"));
+    assert!(l_out.contains("lrwxrwxrwx 9 link -> README.md"));
+
+    // 3. `tree` prunes noise subtrees with an explicit marker and footer count.
+    let tree_raw = "\
+.\n\
+├── src\n\
+│   └── main.rs\n\
+├── node_modules\n\
+│   ├── lodash\n\
+│   │   └── index.js\n\
+│   └── react\n\
+└── Cargo.toml\n\
+\n\
+4 directories, 3 files\n";
+    let t_res = FsTransformer.transform(
+        tree_raw.as_bytes(),
+        &TransformContext {
+            tool: "tree",
+            args: &s(&["-L", "3"]),
+        },
+    );
+    let t_out = String::from_utf8(t_res.output).unwrap();
+    assert!(t_res.compacted);
+    assert!(t_out.contains("├── src\n│   └── main.rs"));
+    assert!(t_out.contains("├── node_modules/ (pruned)"));
+    assert!(!t_out.contains("lodash"));
+    assert!(t_out.contains("└── Cargo.toml"));
+    assert!(t_out.contains("... (3 lines pruned; inspect .raw)"));
+}

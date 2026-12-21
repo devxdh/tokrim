@@ -274,6 +274,9 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         "wget" => TargetTool::Wget,
         "rg" => TargetTool::Rg,
         "grep" => TargetTool::Grep,
+        "find" => TargetTool::Find,
+        "ls" => TargetTool::Ls,
+        "tree" => TargetTool::Tree,
         _ => return None,
     };
 

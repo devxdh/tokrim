@@ -1,0 +1,367 @@
+//! Compactor for filesystem listing tools (`find`, `ls`, and `tree`).
+//!
+//! - `find`: omits common build/vendor noise directories (`node_modules`, `.git`,
+//!   `target`, `dist`, etc.) unless explicitly targeted in args, groups paths by
+//!   parent directory, and caps oversized directory buckets.
+//! - `ls`: compacts `-l` / `-la` / `-lh` rows by dropping link counts, owner/group,
+//!   and timestamp columns while preserving permissions, sizes, names, and symlinks.
+//!   Always respects `-a`/`-A` and keeps top-level directory names visible.
+//! - `tree`: prunes noise subtrees (`node_modules/`, `.git/`, `target/`, `dist/`, etc.)
+//!   with an explicit `(pruned)` marker and footer count.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+use crate::transformer::logs::strip_ansi;
+use crate::transformer::{TransformContext, TransformResult, Transformer};
+
+/// Directories pruned by default in `find` and `tree` when not explicitly targeted.
+const NOISE_DIRS: &[&str] = &[
+    "node_modules",
+    ".git",
+    "target",
+    "dist",
+    "build",
+    "__pycache__",
+    ".venv",
+    ".next",
+    ".cache",
+    ".mypy_cache",
+    ".pytest_cache",
+    "coverage",
+    ".turbo",
+];
+
+/// Adaptive per-directory cap applied by `find` only when total entries exceed this threshold.
+const FIND_FLOOD_THRESHOLD: usize = 120;
+const FIND_MAX_PER_DIR: usize = 20;
+
+/// Compacts `find`, `ls`, and `tree` stdout.
+pub struct FsTransformer;
+
+impl Transformer for FsTransformer {
+    fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult {
+        let Ok(raw_text) = std::str::from_utf8(input) else {
+            return TransformResult {
+                output: input.to_vec(),
+                compacted: false,
+            };
+        };
+
+        if raw_text.is_empty() {
+            return TransformResult {
+                output: Vec::new(),
+                compacted: false,
+            };
+        }
+
+        let text: Cow<'_, str> = if raw_text.as_bytes().contains(&b'\x1b') {
+            Cow::Owned(strip_ansi(raw_text))
+        } else {
+            Cow::Borrowed(raw_text)
+        };
+
+        let out = match ctx.tool {
+            "find" => compact_find(&text, ctx.args),
+            "ls" => compact_ls(&text, ctx.args),
+            "tree" => compact_tree(&text, ctx.args),
+            _ => {
+                return TransformResult {
+                    output: input.to_vec(),
+                    compacted: false,
+                };
+            }
+        };
+
+        let compacted = out.len() != input.len() || out.as_bytes() != input;
+        TransformResult {
+            output: out.into_bytes(),
+            compacted,
+        }
+    }
+}
+
+/// Returns true when a path segment matches a default noise directory.
+fn is_noise_dir(seg: &str) -> bool {
+    NOISE_DIRS.contains(&seg)
+}
+
+/// Collects explicit search root arguments passed to `find` before the first flag.
+fn explicit_roots(args: &[String]) -> Vec<&str> {
+    let mut roots = Vec::new();
+    for arg in args {
+        if arg.starts_with('-') || arg == "!" || arg == "(" {
+            break;
+        }
+        roots.push(arg.as_str());
+    }
+    roots
+}
+
+/// Returns true when any explicit search root already names `noise_name`.
+fn root_targets_noise(roots: &[&str], noise_name: &str) -> bool {
+    roots
+        .iter()
+        .any(|root| root.split(['/', '\\']).any(|seg| seg == noise_name))
+}
+
+struct DirBucket<'a> {
+    dir: &'a str,
+    names: Vec<&'a str>,
+}
+
+/// Groups `find` output paths by parent directory while filtering unrequested noise dirs.
+fn compact_find(text: &str, args: &[String]) -> String {
+    let roots = explicit_roots(args);
+    let mut buckets: Vec<DirBucket<'_>> = Vec::new();
+    let mut bucket_idx: HashMap<&str, usize> = HashMap::new();
+    let mut hidden_counts: HashMap<&str, usize> = HashMap::new();
+    let mut total_kept = 0usize;
+
+    for raw_line in text.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line).trim();
+        if line.is_empty() || line == "." {
+            continue;
+        }
+
+        let normalized = line.strip_prefix("./").unwrap_or(line);
+        if let Some(noise) = normalized
+            .split(['/', '\\'])
+            .find(|seg| is_noise_dir(seg) && !root_targets_noise(&roots, seg))
+        {
+            *hidden_counts.entry(noise).or_insert(0) += 1;
+            continue;
+        }
+
+        total_kept += 1;
+        let (dir, name) = match normalized.rfind(['/', '\\']) {
+            Some(pos) => (&normalized[..=pos], &normalized[pos + 1..]),
+            None => (".", normalized),
+        };
+        if name.is_empty() {
+            continue;
+        }
+
+        let idx = *bucket_idx.entry(dir).or_insert_with(|| {
+            let next = buckets.len();
+            buckets.push(DirBucket {
+                dir,
+                names: Vec::new(),
+            });
+            next
+        });
+        buckets[idx].names.push(name);
+    }
+
+    let apply_cap = total_kept > FIND_FLOOD_THRESHOLD;
+    let mut out = String::with_capacity(text.len().min(64 * 1024));
+
+    if !hidden_counts.is_empty() || total_kept > 0 {
+        let _ = write!(out, "{} entries", total_kept);
+        if !hidden_counts.is_empty() {
+            let mut pairs: Vec<(&str, usize)> = hidden_counts.into_iter().collect();
+            pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+            let summary: Vec<String> = pairs
+                .into_iter()
+                .map(|(k, v)| format!("{k}({v})"))
+                .collect();
+            let _ = write!(out, " | hidden: {}", summary.join(", "));
+        }
+        out.push_str(":\n");
+    }
+
+    let mut capped_total = 0usize;
+    for bucket in &buckets {
+        let limit = if apply_cap {
+            FIND_MAX_PER_DIR
+        } else {
+            bucket.names.len()
+        };
+        let shown = bucket.names.len().min(limit);
+        let dir_label = if bucket.dir == "." { "./" } else { bucket.dir };
+        let _ = write!(out, "{dir_label} {}", bucket.names[..shown].join(" "));
+        if bucket.names.len() > shown {
+            let hidden = bucket.names.len() - shown;
+            capped_total += hidden;
+            let _ = write!(out, " (+{hidden} more)");
+        }
+        out.push('\n');
+    }
+
+    if capped_total > 0 {
+        let _ = writeln!(out, "... ({capped_total} entries capped; inspect .raw)");
+    }
+
+    out
+}
+
+/// Returns true when `args` asks `ls` for long format (`-l`, `-la`, `-lh`, etc.).
+fn ls_has_long_flag(args: &[String]) -> bool {
+    for arg in args {
+        if arg == "--" {
+            break;
+        }
+        if arg == "--long" {
+            return true;
+        }
+        if arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('l') {
+            return true;
+        }
+    }
+    false
+}
+
+/// Compacts `ls -l` output by dropping link counts, owner/group, and timestamps.
+/// Non-long `ls` listings pass through untouched.
+fn compact_ls(text: &str, args: &[String]) -> String {
+    if !ls_has_long_flag(args) {
+        return text.to_string();
+    }
+
+    let mut out = String::with_capacity(text.len());
+    for raw_line in text.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if line.is_empty() || line.starts_with("total ") {
+            continue;
+        }
+        if let Some(compact) = compact_ls_long_line(line) {
+            out.push_str(&compact);
+            out.push('\n');
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Parses a single POSIX `ls -l` row:
+/// `drwxr-xr-x 2 user group 4096 Dec 21 20:30 src` -> `drwxr-xr-x src/`
+/// `-rw-r--r-- 1 user group 15300 Dec 21 20:30 README.md` -> `-rw-r--r-- 15300 README.md`
+fn compact_ls_long_line(line: &str) -> Option<String> {
+    let mut parts = line.split_whitespace();
+    let mode = parts.next()?;
+    let first_ch = mode.chars().next()?;
+    if mode.len() < 10 || !matches!(first_ch, '-' | 'd' | 'l' | 'c' | 'b' | 'p' | 's') {
+        return None;
+    }
+
+    let _links = parts.next()?;
+    let _owner = parts.next()?;
+    let _group = parts.next()?;
+    let size = parts.next()?;
+    let _date1 = parts.next()?;
+    let _date2 = parts.next()?;
+    let _date3 = parts.next()?;
+
+    // Extract remainder from `line` preserving spaces inside filenames and `-> target`.
+    let name_start = find_nth_token_offset(line, 8)?;
+    let name = line[name_start..].trim_end();
+    if name.is_empty() {
+        return None;
+    }
+
+    if first_ch == 'd' {
+        let slash = if name.ends_with('/') { "" } else { "/" };
+        Some(format!("{mode} {name}{slash}"))
+    } else {
+        Some(format!("{mode} {size} {name}"))
+    }
+}
+
+/// Returns the byte offset where the 0-indexed `target_idx` whitespace-separated token starts.
+fn find_nth_token_offset(line: &str, target_idx: usize) -> Option<usize> {
+    let mut in_token = false;
+    let mut count = 0usize;
+    for (idx, ch) in line.char_indices() {
+        if ch.is_whitespace() {
+            in_token = false;
+        } else if !in_token {
+            if count == target_idx {
+                return Some(idx);
+            }
+            count += 1;
+            in_token = true;
+        }
+    }
+    None
+}
+
+/// Prunes `NOISE_DIRS` subtrees from `tree` output unless explicitly requested in `args`.
+fn compact_tree(text: &str, args: &[String]) -> String {
+    let roots = explicit_roots(args);
+    let mut out = String::with_capacity(text.len());
+    let mut pruned_depth: Option<usize> = None;
+    let mut pruned_lines = 0usize;
+
+    for raw_line in text.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if let Some((depth, prefix, name)) = parse_tree_line(line) {
+            if let Some(pd) = pruned_depth {
+                if depth > pd {
+                    pruned_lines += 1;
+                    continue;
+                }
+                pruned_depth = None;
+            }
+
+            let base = name
+                .split(" -> ")
+                .next()
+                .unwrap_or(name)
+                .trim_end_matches('/');
+            if is_noise_dir(base) && !root_targets_noise(&roots, base) {
+                pruned_depth = Some(depth);
+                let _ = writeln!(out, "{prefix}{base}/ (pruned)");
+                continue;
+            }
+
+            out.push_str(line);
+            out.push('\n');
+        } else {
+            // Reset pruning on summary footer or blank line.
+            pruned_depth = None;
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+
+    if pruned_lines > 0 {
+        let _ = writeln!(out, "... ({pruned_lines} lines pruned; inspect .raw)");
+    }
+
+    out
+}
+
+/// Parses a `tree` entry line into `(depth, connector_prefix, entry_name)`.
+/// Supports both Unicode box-drawing (`├── `, `└── `, `│   `) and ASCII (`|-- `, `` `-- ``).
+fn parse_tree_line(line: &str) -> Option<(usize, &str, &str)> {
+    let mut pos = 0usize;
+    let mut depth = 0usize;
+
+    loop {
+        let rest = &line[pos..];
+        if let Some(after) = rest
+            .strip_prefix("├── ")
+            .or_else(|| rest.strip_prefix("└── "))
+            .or_else(|| rest.strip_prefix("|-- "))
+            .or_else(|| rest.strip_prefix("`-- "))
+        {
+            let prefix_len = line.len() - after.len();
+            return Some((depth, &line[..prefix_len], after));
+        }
+        if let Some(after) = rest
+            .strip_prefix("│   ")
+            .or_else(|| rest.strip_prefix("│\u{a0}\u{a0} "))
+            .or_else(|| rest.strip_prefix("│\u{a0}\u{a0}\u{a0}"))
+            .or_else(|| rest.strip_prefix("|   "))
+            .or_else(|| rest.strip_prefix("    "))
+        {
+            pos = line.len() - after.len();
+            depth += 1;
+            continue;
+        }
+        return None;
+    }
+}

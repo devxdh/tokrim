@@ -12,6 +12,7 @@ pub mod build;
 pub mod cargo;
 pub mod describe;
 pub mod diff;
+pub mod fs;
 pub mod git;
 pub mod go;
 pub mod html;

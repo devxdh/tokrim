@@ -111,3 +111,95 @@ fn search_should_bypass(args: &[String], is_rg: bool) -> bool {
 
     false
 }
+
+/// Returns true when `find` should bypass compaction — strictly excludes mutating,
+/// execution, print0/ls/formatted, and help/version invocations.
+pub(in crate::router) fn find_should_bypass(args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "-delete"
+                | "-exec"
+                | "-execdir"
+                | "-ok"
+                | "-okdir"
+                | "-fprint"
+                | "-fprint0"
+                | "-fprintf"
+                | "-fls"
+                | "-print0"
+                | "-printf"
+                | "-ls"
+                | "-quit"
+                | "--help"
+                | "-help"
+                | "--version"
+                | "-version"
+        )
+    })
+}
+
+/// Returns true when `ls` should bypass compaction (scripted `-1`, quoting, full-time,
+/// recursive, directory-only, help/version).
+pub(in crate::router) fn ls_should_bypass(args: &[String]) -> bool {
+    for arg in args {
+        if arg == "--" {
+            break;
+        }
+        if matches!(
+            arg.as_str(),
+            "--help"
+                | "--version"
+                | "--zero"
+                | "--full-time"
+                | "--dired"
+                | "-1"
+                | "-b"
+                | "-Q"
+                | "-d"
+                | "-i"
+                | "-Z"
+                | "-R"
+        ) || arg.starts_with("--quoting-style")
+            || arg.starts_with("--time-style")
+            || arg.starts_with("--format")
+        {
+            return true;
+        }
+        if arg.starts_with('-')
+            && !arg.starts_with("--")
+            && arg.len() > 1
+            && arg[1..]
+                .chars()
+                .any(|ch| matches!(ch, '1' | 'b' | 'Q' | 'd' | 'i' | 'Z' | 'R'))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns true when `tree` should bypass compaction (JSON/XML/HTML, full paths, `-a`, help/version).
+pub(in crate::router) fn tree_should_bypass(args: &[String]) -> bool {
+    for arg in args {
+        if arg == "--" {
+            break;
+        }
+        if matches!(
+            arg.as_str(),
+            "--help" | "--version" | "-J" | "-X" | "-H" | "-f" | "-a"
+        ) {
+            return true;
+        }
+        if arg.starts_with('-')
+            && !arg.starts_with("--")
+            && arg.len() > 1
+            && arg[1..]
+                .chars()
+                .any(|ch| matches!(ch, 'J' | 'X' | 'H' | 'f' | 'a'))
+        {
+            return true;
+        }
+    }
+    false
+}

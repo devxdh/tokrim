@@ -1165,3 +1165,87 @@ fn rg_and_grep_routing_and_bypass() {
     assert_eq!(rewrite_command("rg --json foo src/"), None);
     assert_eq!(rewrite_command("grep -rnq foo src/"), None);
 }
+
+#[test]
+fn find_ls_and_tree_routing_and_bypass() {
+    use tokrim::hook::rewrite_command;
+    use tokrim::router::{Pipeline, TargetTool, parse_invocation, select_pipeline, should_bypass};
+
+    let (tool, args) = parse_invocation(&s(&["tkr", "find", ".", "-name", "*.rs"])).unwrap();
+    assert_eq!(tool, TargetTool::Find);
+    assert!(!should_bypass(tool, &args));
+    assert_eq!(
+        select_pipeline(tool, &args, b"./src/main.rs\n"),
+        Pipeline::Fs
+    );
+
+    let (tool, args) = parse_invocation(&s(&["tkr", "ls", "-la"])).unwrap();
+    assert_eq!(tool, TargetTool::Ls);
+    assert!(!should_bypass(tool, &args));
+    assert_eq!(select_pipeline(tool, &args, b"total 0\n"), Pipeline::Fs);
+
+    let (tool, args) = parse_invocation(&s(&["tkr", "tree", "-L", "2"])).unwrap();
+    assert_eq!(tool, TargetTool::Tree);
+    assert!(!should_bypass(tool, &args));
+    assert_eq!(select_pipeline(tool, &args, b".\n"), Pipeline::Fs);
+
+    // Mutating / exec / scripted find forms must ALWAYS bypass.
+    for bypass_args in [
+        &[".", "-delete"][..],
+        &[".", "-exec", "rm", "{}", ";"],
+        &[".", "-execdir", "echo", "{}", "+"],
+        &[".", "-ok", "rm", "{}", ";"],
+        &[".", "-print0"],
+        &[".", "-ls"],
+        &["--help"],
+    ] {
+        assert!(
+            should_bypass(TargetTool::Find, &s(bypass_args)),
+            "expected find bypass for {:?}",
+            bypass_args
+        );
+    }
+
+    // ls scripted / quoting / recursive bypasses.
+    for bypass_args in [
+        &["-1"][..],
+        &["-lR"],
+        &["-d", "src"],
+        &["--full-time"],
+        &["--quoting-style=escape"],
+        &["--help"],
+    ] {
+        assert!(
+            should_bypass(TargetTool::Ls, &s(bypass_args)),
+            "expected ls bypass for {:?}",
+            bypass_args
+        );
+    }
+
+    // tree machine output and `-a` bypasses.
+    for bypass_args in [
+        &["-J"][..],
+        &["-X"],
+        &["-H", "."],
+        &["-f"],
+        &["-a"],
+        &["--help"],
+    ] {
+        assert!(
+            should_bypass(TargetTool::Tree, &s(bypass_args)),
+            "expected tree bypass for {:?}",
+            bypass_args
+        );
+    }
+
+    assert_eq!(
+        rewrite_command("find . -name '*.rs' && ls -la").as_deref(),
+        Some("tkr find . -name '*.rs' && tkr ls -la")
+    );
+    assert_eq!(rewrite_command("find . -name '*.tmp' -delete"), None);
+    assert_eq!(
+        rewrite_command("tree -L 2").as_deref(),
+        Some("tkr tree -L 2")
+    );
+    assert_eq!(rewrite_command("tree -J"), None);
+}
