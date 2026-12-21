@@ -105,9 +105,58 @@ jobs:
           name: tkr-macos
           path: dist/*
 
+  build_android:
+    name: Build (aarch64-linux-android)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag_name || github.ref }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: aarch64-linux-android
+
+      - name: Build and package Android binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK:-}}}"
+          if [ -z "${ndk:-}" ] || [ ! -d "$ndk" ]; then
+            for base in "$sdk/ndk" /usr/local/lib/android/sdk/ndk; do
+              if [ -d "$base" ]; then
+                ndk="$(find "$base" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+                break
+              fi
+            done
+          fi
+          test -n "${ndk:-}" && test -d "$ndk"
+          linker="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          test -x "$linker"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$linker"
+          export CC_aarch64_linux_android="$linker"
+          export AR_aarch64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          cargo build --release --locked --target aarch64-linux-android
+          mkdir -p dist
+          tar -C target/aarch64-linux-android/release -czf dist/tkr-aarch64-linux-android.tar.gz tkr
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tkr-aarch64-linux-android
+          path: dist/*
+
   release:
     name: Publish GitHub Release
-    needs: [build, build_macos]
+    needs: [build, build_macos, build_android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
