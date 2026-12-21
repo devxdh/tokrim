@@ -28,3 +28,8 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 ## Browse by Tool
 
 {{REPORT_LINKS}}
+
+## Agent Head-to-Head Reports (`raw` vs `rtk` vs `tkr`)
+
+- [Gemini Helium (`rtk 1.4.0` vs `tkr 1.7.0`, 36 commands)](./reports/agents/GEMINI_HELIUM_TEST.md) — **77.9%** vs **36.2%**, **52/55** facts · [log](./reports/agents/GEMINI_HELIUM_LOG.md)
+- [All community & agent reports](./reports/agents/README.md) · run your own with [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md)

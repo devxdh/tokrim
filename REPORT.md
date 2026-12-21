@@ -69,3 +69,8 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 - [Go (`go test`, `go vet`, `go build`) Benchmark Report](./reports/go.md) — 5 targets, **80.7%** saved
 - [Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`) Benchmark Report](./reports/pytool.md) — 5 targets, **69.0%** saved
 - [C/C++ Build & Test (`ninja`, `ctest`) Benchmark Report](./reports/cpp.md) — 2 targets, **95.9%** saved
+
+## Agent Head-to-Head Reports (`raw` vs `rtk` vs `tkr`)
+
+- [Gemini Helium (`rtk 1.4.0` vs `tkr 1.7.0`, 36 commands)](./reports/agents/GEMINI_HELIUM_TEST.md) — **77.9%** vs **36.2%**, **52/55** facts · [log](./reports/agents/GEMINI_HELIUM_LOG.md)
+- [All community & agent reports](./reports/agents/README.md) · run your own with [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md)
