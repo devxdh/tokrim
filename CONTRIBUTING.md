@@ -67,6 +67,17 @@ cargo build --release --locked
 4. **Cross-platform builds**: Keep `libc` and `std::os::unix::*` gated behind `#[cfg(unix)]` with `#[cfg(not(unix))]` fallbacks so Windows and macOS build cleanly.
 5. **No fake CLI mock scripts in tests**: Test offline logic directly against fixtures in `tests/fixtures/`, and put live network tests behind `#[ignore = "requires live gh auth and network"]`.
 
+### Optional: Testing Upstream CLIs with `tokrim-lab`
+
+Docker is **not** required to contribute (`cargo test --locked` runs offline in `<1s`). If you want to capture real outputs from `golangci-lint`, `tofu`, `mvn`, `cmake`/`ninja`/`ctest`, `ruff`, `mypy`, or `pytest` without installing them locally, use the optional container in [`scripts/bench/lab/`](./scripts/bench/lab/README.md):
+
+```bash
+docker build -t tokrim-lab scripts/bench/lab
+docker run --rm -v "$PWD/tests/fixtures:/out" tokrim-lab tokrim-capture /out
+```
+
+*(Cloud CLIs like `aws`, `gcloud`, and `az` are intentionally excluded — add small redacted JSON fixtures under `tests/fixtures/` instead.)*
+
 ---
 
 ## 4. Pull Request Workflow

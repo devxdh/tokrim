@@ -133,6 +133,8 @@ fn compact_terraform(input: &str) -> String {
     let mut in_resource_block = false;
     let mut in_diag_block = false;
     let mut hidden_unchanged = 0usize;
+    let mut known_after_apply = 0usize;
+    let mut skip_note_line = false;
 
     for raw in input.lines() {
         let line = raw
@@ -142,6 +144,15 @@ fn compact_terraform(input: &str) -> String {
             .unwrap_or("")
             .trim_end();
         let trimmed = line.trim();
+
+        if skip_note_line {
+            skip_note_line = false;
+            continue;
+        }
+        if trimmed.starts_with("Note: You didn't use the -out option") {
+            skip_note_line = true;
+            continue;
+        }
 
         // Always keep box-drawing diagnostic blocks (`╷`, `│ Error:`, `│ Warning:`, `╵`).
         if trimmed.starts_with('╷') {
@@ -237,6 +248,10 @@ fn compact_terraform(input: &str) -> String {
             {
                 in_resource_block = false;
             } else if is_diff_line || is_block_edge {
+                if trimmed.starts_with("+ ") && trimmed.ends_with("= (known after apply)") {
+                    known_after_apply += 1;
+                    continue;
+                }
                 out.push_str(line);
                 out.push('\n');
                 continue;
@@ -260,13 +275,18 @@ fn compact_terraform(input: &str) -> String {
         }
     }
 
-    if refreshed_count > 0 || hidden_unchanged > 0 {
+    if refreshed_count > 0 || hidden_unchanged > 0 || known_after_apply > 0 {
         let mut notes = Vec::new();
         if refreshed_count > 0 {
             notes.push(format!("{refreshed_count} refresh/read lines omitted"));
         }
         if hidden_unchanged > 0 {
             notes.push(format!("{hidden_unchanged} unchanged attrs omitted"));
+        }
+        if known_after_apply > 0 {
+            notes.push(format!(
+                "{known_after_apply} known-after-apply attrs omitted"
+            ));
         }
         out.push_str(&format!("({})\n", notes.join(", ")));
     }

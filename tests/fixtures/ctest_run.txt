@@ -1,0 +1,64 @@
+Internal ctest changing into directory: /lab/cpp/build
+Test project /lab/cpp/build
+      Start  1: pass_1
+ 1/26 Test  #1: pass_1 ...........................   Passed    0.00 sec
+      Start  2: pass_2
+ 2/26 Test  #2: pass_2 ...........................   Passed    0.00 sec
+      Start  3: pass_3
+ 3/26 Test  #3: pass_3 ...........................   Passed    0.00 sec
+      Start  4: pass_4
+ 4/26 Test  #4: pass_4 ...........................   Passed    0.00 sec
+      Start  5: pass_5
+ 5/26 Test  #5: pass_5 ...........................   Passed    0.00 sec
+      Start  6: pass_6
+ 6/26 Test  #6: pass_6 ...........................   Passed    0.00 sec
+      Start  7: pass_7
+ 7/26 Test  #7: pass_7 ...........................   Passed    0.00 sec
+      Start  8: pass_8
+ 8/26 Test  #8: pass_8 ...........................   Passed    0.00 sec
+      Start  9: pass_9
+ 9/26 Test  #9: pass_9 ...........................   Passed    0.00 sec
+      Start 10: pass_10
+10/26 Test #10: pass_10 ..........................   Passed    0.00 sec
+      Start 11: pass_11
+11/26 Test #11: pass_11 ..........................   Passed    0.00 sec
+      Start 12: pass_12
+12/26 Test #12: pass_12 ..........................   Passed    0.00 sec
+      Start 13: pass_13
+13/26 Test #13: pass_13 ..........................   Passed    0.00 sec
+      Start 14: pass_14
+14/26 Test #14: pass_14 ..........................   Passed    0.00 sec
+      Start 15: pass_15
+15/26 Test #15: pass_15 ..........................   Passed    0.00 sec
+      Start 16: pass_16
+16/26 Test #16: pass_16 ..........................   Passed    0.00 sec
+      Start 17: pass_17
+17/26 Test #17: pass_17 ..........................   Passed    0.00 sec
+      Start 18: pass_18
+18/26 Test #18: pass_18 ..........................   Passed    0.00 sec
+      Start 19: pass_19
+19/26 Test #19: pass_19 ..........................   Passed    0.00 sec
+      Start 20: pass_20
+20/26 Test #20: pass_20 ..........................   Passed    0.00 sec
+      Start 21: pass_21
+21/26 Test #21: pass_21 ..........................   Passed    0.00 sec
+      Start 22: pass_22
+22/26 Test #22: pass_22 ..........................   Passed    0.00 sec
+      Start 23: pass_23
+23/26 Test #23: pass_23 ..........................   Passed    0.00 sec
+      Start 24: pass_24
+24/26 Test #24: pass_24 ..........................   Passed    0.00 sec
+      Start 25: pass_25
+25/26 Test #25: pass_25 ..........................   Passed    0.00 sec
+      Start 26: fail_case
+26/26 Test #26: fail_case ........................***Failed    0.00 sec
+assertion failed: expected 42 got 7
+
+
+96% tests passed, 1 tests failed out of 26
+
+Total Test time (real) =   0.07 sec
+
+The following tests FAILED:
+	 26 - fail_case (Failed)
+Errors while running CTest

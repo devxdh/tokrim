@@ -1,0 +1,15 @@
+ninja: Entering directory `build'
+[1/4] Building C object CMakeFiles/fail_bin.dir/fail.c.o
+[2/4] Building C object CMakeFiles/ok_bin.dir/ok.c.o
+/lab/cpp/ok.c: In function 'main':
+/lab/cpp/ok.c:2:34: warning: unused variable 'u3' [-Wunused-variable]
+    2 | int main(void) { int u1=1, u2=2, u3=3; printf("ok\n"); return 0; }
+      |                                  ^~
+/lab/cpp/ok.c:2:28: warning: unused variable 'u2' [-Wunused-variable]
+    2 | int main(void) { int u1=1, u2=2, u3=3; printf("ok\n"); return 0; }
+      |                            ^~
+/lab/cpp/ok.c:2:22: warning: unused variable 'u1' [-Wunused-variable]
+    2 | int main(void) { int u1=1, u2=2, u3=3; printf("ok\n"); return 0; }
+      |                      ^~
+[3/4] Linking C executable ok_bin
+[4/4] Linking C executable fail_bin
