@@ -26,7 +26,7 @@ src/
   main.rs                   # CLI entrypoint, built-in commands, `run_proxy`, `run_pipe`, `apply_pipeline`
   runner.rs                 # `$PATH` upstream lookup, `fstat` redirect check, 32 MB streaming capture
   router.rs                 # Core routing (`parse_invocation`, `should_bypass`, `select_pipeline`, `sniff_pipe_pipeline`)
-  router/tools.rs           # Tool-specific flag parsers and allowlists (29 tools incl. go, ruff/mypy/pip/uv, JS/TS ecosystem)
+  router/tools.rs           # Tool-specific flag parsers and allowlists (40 tools incl. go, infra, cloud, JVM, C/C++, Python, JS/TS)
   spill.rs                  # 0700/0600 raw log persistence, 24h TTL cleanup, error-focused Tier-2 cap
   stats.rs                  # Append-only savings log (`stats.tsv`) and `tkr stats` summary
   init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`) orchestration
@@ -49,6 +49,8 @@ src/
     pytool.rs               # `ruff`, `mypy`, `pip`/`pip3`, and `uv` dual-stream cleaner (groups codes, strips download noise)
     cargo.rs                # `cargo` dual-stream cleaner (aggregates passes, dedups warnings, preserves all errors/failures)
     go.rs                   # `go` dual-stream cleaner (`test`/`build`/`vet`/`doc`, drops passing `t.Log`, keeps failures)
+    infra.rs                # `golangci-lint` and `terraform`/`tofu` dual-stream cleaner (drops refresh/unchanged attrs)
+    build.rs                # `mvn`/`gradle`, `ctest`, `make`, and `ninja` dual-stream cleaner (drops downloads/steps, groups warnings)
     jstest.rs               # `vitest`/`jest`/`bun test`/`node --test` dual-stream cleaner (strips passes & internal frames)
     jsdiag.rs               # `tsc`/`eslint`/`biome`/`prettier --check` dual-stream cleaner (keeps locations, codes, hints)
     jspkg.rs                # `npm`/`npx`/`pnpm`/`yarn`/`bun` runner, pkg ops, and `vite`/`esbuild`/`next` build cleaner

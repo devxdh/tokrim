@@ -2,16 +2,16 @@
 
 **Updated:** 2026-12-21  
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
-**Versions:** `tkr 1.5.0`, `rtk 1.3.0`  
+**Versions:** `tkr 1.5.1`, `rtk 1.3.0`  
 **Size Limit Simulation:** outputs over `24,000` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  
-**Tasks Run:** 15 (0 skipped)  
+**Tasks Run:** 16 (0 skipped)  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)
 
 ### Quick Summary
 
-- **Total API tokens:** `tkr` used **174,536** tokens vs `raw` **328,683** (**46.9%** saved) and `rtk` **383,129** (**54.4%** fewer than `rtk`).
-- **Reliability:** `tkr` had **20 failed** and **1 repeated** commands, compared to `rtk`'s **34 failed** and **14 repeated** commands.
-- **Accuracy:** expected facts matched — `raw` 33/40, `rtk` 32/40, `tkr` 35/40.
+- **Total API tokens:** `tkr` used **176,106** tokens vs `raw` **332,179** (**47.0%** saved) and `rtk` **385,186** (**54.3%** fewer than `rtk`).
+- **Reliability:** `tkr` had **21 failed** and **1 repeated** commands, compared to `rtk`'s **35 failed** and **14 repeated** commands.
+- **Accuracy:** expected facts matched — `raw` 36/43, `rtk` 35/43, `tkr` 38/43.
 
 ---
 
@@ -19,17 +19,17 @@
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Lookup Calls (grep / read / recall) | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 328,683 (baseline) | 46 | 87 | 5 | 20 | 14 | 1 / 1 / 0 | 1,902,899 B (0.0%) | 33/40 |
-| `rtk` | 383,129 (**-16.6%**) | 60 | 88 | 14 | 34 | 12 | 1 / 1 / 1 | 1,587,143 B (16.6%) | 32/40 |
-| `tkr` | 174,536 (**46.9%**) | 41 | 80 | 1 | 20 | 0 | 1 / 2 / 0 | 254,049 B (86.6%) | 35/40 |
+| `raw` | 332,179 (baseline) | 49 | 89 | 5 | 21 | 14 | 1 / 1 / 0 | 1,906,460 B (0.0%) | 36/43 |
+| `rtk` | 385,186 (**-16.0%**) | 63 | 90 | 14 | 35 | 12 | 1 / 1 / 1 | 1,587,394 B (16.7%) | 35/43 |
+| `tkr` | 176,106 (**47.0%**) | 43 | 82 | 1 | 21 | 0 | 1 / 2 / 0 | 254,408 B (86.7%) | 38/43 |
 
 ---
 
 ## 2. What Happened in Each Mode
 
-- **`raw`:** 20 commands exited non-zero; 14 outputs went over the 24,000-char limit and were cut off; 10 commands used pipes or `--jq` directly; the agent ran 1 `grep_file` and 1 `read_file` lookups.
-- **`rtk`:** 34 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
-- **`tkr`:** 20 commands exited non-zero; 2 file redirects (`>`) skipped compaction; 5 commands used pipes or `--jq` directly; the agent ran 1 `grep_file` and 2 `read_file` lookups.
+- **`raw`:** 21 commands exited non-zero; 14 outputs went over the 24,000-char limit and were cut off; 10 commands used pipes or `--jq` directly; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`rtk`:** 35 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`tkr`:** 21 commands exited non-zero; 2 file redirects (`>`) skipped compaction; 5 commands used pipes or `--jq` directly; the agent ran 1 `grep_file` and 2 `read_file` lookups.
 
 ---
 
@@ -553,6 +553,30 @@
 - `ruff format --check .`: 370 B -> 40 B _(exit 1)_
 - `pip list`: 3,320 B -> 1,762 B
 - `uv pip install --python /tmp/py-bench/.venv/bin/python --dry-run ruff`: 0 B -> 0 B
+
+</details>
+
+### C/C++ Build & Test (`ninja`, `ctest`, 2 commands) (`cpp_build_ops`)
+
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 3,496 (baseline) | 3 | 2 (0 / 1) | 0 | 0 / 0 / 0 | 3,561 B / 3,561 B (**0.0%**) | 3/3 |
+| `rtk` | 2,057 (41.2%) | 3 | 2 (0 / 1) | 0 | 0 / 0 / 0 | 251 B / 2,779 B (**91.0%**) | 3/3 |
+| `tkr` | 1,570 (55.1%) | 2 | 2 (0 / 1) | 0 | 0 / 0 / 0 | 359 B / 2,779 B (**87.1%**) | 3/3 |
+
+<details><summary>Command-by-command trace</summary>
+
+**`raw` shell calls:**
+- `ninja -C build`: 838 B -> 838 B
+- `ctest --test-dir build --output-on-failure`: 2,723 B -> 2,723 B _(exit 8)_
+
+**`rtk` shell calls:**
+- `ninja -C build`: 56 B -> 56 B
+- `ctest --test-dir build --output-on-failure`: 2,723 B -> 195 B _(exit 8)_
+
+**`tkr` shell calls:**
+- `ninja -C build`: 56 B -> 22 B
+- `ctest --test-dir build --output-on-failure`: 2,723 B -> 337 B _(exit 8)_
 
 </details>
 

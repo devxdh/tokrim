@@ -434,3 +434,95 @@ fn pytool_allowlists_bypasses_and_hook_rewriting() {
     );
     assert_eq!(tokrim::hook::rewrite_command("uv run python app.py"), None);
 }
+
+#[test]
+fn infra_cloud_and_build_allowlists_bypasses_and_hooks() {
+    // golangci-lint
+    assert!(!should_bypass(TargetTool::GolangciLint, &s(&["run"])));
+    assert!(!should_bypass(TargetTool::GolangciLint, &s(&[])));
+    assert!(should_bypass(
+        TargetTool::GolangciLint,
+        &s(&["run", "--fix"])
+    ));
+    assert!(should_bypass(
+        TargetTool::GolangciLint,
+        &s(&["run", "--out-format=json"])
+    ));
+    assert_eq!(
+        select_pipeline(TargetTool::GolangciLint, &s(&["run"]), b""),
+        Pipeline::Infra
+    );
+    assert_eq!(
+        tokrim::hook::rewrite_command("golangci-lint run ./..."),
+        Some("tkr golangci-lint run ./...".to_string())
+    );
+
+    // terraform / tofu
+    assert!(!should_bypass(TargetTool::Terraform, &s(&["plan"])));
+    assert!(!should_bypass(TargetTool::Tofu, &s(&["validate"])));
+    assert!(should_bypass(TargetTool::Terraform, &s(&["apply"])));
+    assert!(should_bypass(TargetTool::Terraform, &s(&["plan", "-json"])));
+    assert!(should_bypass(
+        TargetTool::Terraform,
+        &s(&["plan", "-out=tfplan"])
+    ));
+    assert_eq!(
+        tokrim::hook::rewrite_command("terraform plan"),
+        Some("tkr terraform plan".to_string())
+    );
+    assert_eq!(tokrim::hook::rewrite_command("terraform apply"), None);
+
+    // aws / gcloud / az (read-only JSON)
+    assert!(!should_bypass(
+        TargetTool::Aws,
+        &s(&["ec2", "describe-instances"])
+    ));
+    assert!(!should_bypass(TargetTool::Aws, &s(&["s3", "ls"])));
+    assert!(should_bypass(
+        TargetTool::Aws,
+        &s(&["ec2", "terminate-instances"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Aws,
+        &s(&["ec2", "describe-instances", "--query", "x"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Gcloud,
+        &s(&["compute", "instances", "list", "--format=json"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Gcloud,
+        &s(&["compute", "instances", "list"])
+    ));
+    assert!(!should_bypass(TargetTool::Az, &s(&["vm", "list"])));
+    assert!(should_bypass(TargetTool::Az, &s(&["vm", "delete"])));
+    assert!(should_bypass(
+        TargetTool::Az,
+        &s(&["vm", "list", "-o", "table"])
+    ));
+
+    // mvn / gradle / ctest / make / ninja
+    assert!(!should_bypass(TargetTool::Mvn, &s(&["test"])));
+    assert!(should_bypass(TargetTool::Mvn, &s(&["deploy"])));
+    assert!(!should_bypass(TargetTool::Gradle, &s(&["check"])));
+    assert!(should_bypass(TargetTool::Gradle, &s(&["publish"])));
+    assert!(!should_bypass(
+        TargetTool::Ctest,
+        &s(&["--output-on-failure"])
+    ));
+    assert!(!should_bypass(TargetTool::Ctest, &s(&["-V"])));
+    assert!(should_bypass(TargetTool::Ctest, &s(&["-N"])));
+    assert!(should_bypass(TargetTool::Ctest, &s(&["--version"])));
+    assert!(!should_bypass(TargetTool::Make, &s(&["-j8"])));
+    assert!(should_bypass(TargetTool::Make, &s(&["install"])));
+    assert!(!should_bypass(TargetTool::Ninja, &s(&["-C", "build"])));
+    assert!(should_bypass(TargetTool::Ninja, &s(&["install"])));
+    assert_eq!(
+        select_pipeline(TargetTool::Ctest, &s(&["--output-on-failure"]), b""),
+        Pipeline::Build
+    );
+    assert_eq!(
+        tokrim::hook::rewrite_command("ninja -C build"),
+        Some("tkr ninja -C build".to_string())
+    );
+}

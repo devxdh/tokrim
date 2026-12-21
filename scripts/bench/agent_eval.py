@@ -38,7 +38,7 @@ DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
 
-SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "ruff", "mypy", "pip", "pip3", "uv", "cargo", "go", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "npm", "npx", "pnpm", "yarn", "vite", "esbuild", "next", "curl", "wget")
+SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "ruff", "mypy", "pip", "pip3", "uv", "cargo", "go", "golangci-lint", "terraform", "tofu", "aws", "gcloud", "az", "mvn", "mvnw", "gradle", "gradlew", "ctest", "make", "ninja", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "npm", "npx", "pnpm", "yarn", "vite", "esbuild", "next", "curl", "wget")
 # Realistic agent harness stdout cap (similar to Claude Code / Antigravity):
 # when stdout exceeds this, the harness spills it to a temp file and returns head+tail.
 HARNESS_SPILL_CHARS = 24_000
@@ -299,6 +299,21 @@ TASKS: list[dict[str, Any]] = [
             "3. `pip list`\n"
             "4. `uv pip install --python /tmp/py-bench/.venv/bin/python --dry-run ruff`\n"
             "Return a concise structured summary: rule codes and counts per file for `ruff check`, unformatted files from `ruff format`, whether `httpx` is installed from `pip list`, and what `uv` would install."
+        ),
+    },
+    {
+        "id": "cpp_build_ops",
+        "tool_group": "cpp",
+        "title": "C/C++ Build & Test (`ninja`, `ctest`, 2 commands)",
+        "requires": ["ninja", "ctest"],
+        "cwd": "/tmp/cpp-bench",
+        "preflight": ["test", "-d", "/tmp/cpp-bench/build"],
+        "expected_facts": ["25", "fail_case", "expected 42 got 7"],
+        "prompt": (
+            "Run these 2 C/C++ commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `ninja -C build`\n"
+            "2. `ctest --test-dir build --output-on-failure`\n"
+            "Return a concise structured summary: build status/warnings from `ninja`, pass/fail counts from `ctest`, failing test name, and its failure output."
         ),
     },
     {
