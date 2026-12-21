@@ -1,22 +1,61 @@
 //! Persistent byte, token, and `.raw` spill tracker with clean terminal UI (`tkr stats`).
 //!
-//! Each run appends one TSV line (`raw_bytes\tcompacted_bytes\ttool\tspilled`) to `stats.tsv`
-//! (legacy 2- and 3-column rows remain fully readable) so concurrent runs stay safe and zero
-//! extra dependencies or daemons are needed.
+//! Each run appends one TSV line (`raw_bytes\tcompacted_bytes\ttool\tspilled\tunix_secs`)
+//! to `stats.tsv` (legacy 2-, 3-, and 4-column rows remain fully readable) so concurrent runs
+//! stay safe and zero extra dependencies or daemons are needed.
 //!
 //! Only locally verified metrics are displayed here (bytes, `.raw` spills, rough `bytes / 4`
-//! token estimates). End-to-end provider API tokens and agent retry/grep counts live strictly
-//! in `scripts/bench/agent_eval.py`.
+//! token estimates). Cost figures are uncached input-token estimates based on `--rate`.
+//! End-to-end provider API tokens and agent retry/grep counts live strictly in
+//! `scripts/bench/agent_eval.py`.
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 
-/// Reference input-token price ($ per 1M tokens) for rough cost-saved estimates.
+/// Default reference input-token price ($ per 1M tokens) for rough cost-saved estimates.
 const EST_DOLLARS_PER_M_TOKENS: f64 = 1.00;
+
+/// Built-in uncached input-token pricing presets ($ per 1M tokens).
+/// Rates are approximate global standard tier prices and can be overridden with `--rate <$/1M>`.
+const MODEL_RATES: &[(&str, f64)] = &[
+    // Google Gemini
+    ("helium", 1.50),
+    ("hydrogen", 1.50),
+    ("neon", 3.00),
+    ("carbon", 4.00),
+    // Anthropic Claude
+    ("haiku", 0.10),
+    ("sonnet", 2.00),
+    ("opus", 4.00),
+    ("fable", 8.00),
+    // OpenAI GPT
+    ("luna", 0.10),
+    ("sol", 2.00),
+    ("astra", 8.00),
+];
+
+/// Resolved `--rate` configuration for cost-saved estimates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RateSpec {
+    /// Price in USD per 1M uncached input tokens.
+    pub per_m_tokens: f64,
+    /// Optional preset name when a named model preset was selected.
+    pub label: Option<&'static str>,
+}
+
+impl Default for RateSpec {
+    fn default() -> Self {
+        Self {
+            per_m_tokens: EST_DOLLARS_PER_M_TOKENS,
+            label: None,
+        }
+    }
+}
 
 /// Aggregated savings across all recorded `tkr` runs.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -45,6 +84,7 @@ pub struct DetailedStats {
     pub total: StatsSummary,
     pub total_spills: u64,
     pub legacy_runs: u64,
+    pub untimestamped_runs: u64,
     pub by_tool: Vec<ToolStats>,
 }
 
@@ -88,13 +128,29 @@ pub fn record_tool_to_path(
     record_run_to_path(path, tool, raw_bytes, compacted_bytes, false)
 }
 
-/// Appends one `(raw_bytes, compacted_bytes, tool, spilled)` entry to `path` (4-column format).
+/// Appends one `(raw_bytes, compacted_bytes, tool, spilled, unix_secs)` entry to `path`.
 pub fn record_run_to_path(
     path: &Path,
     tool: &str,
     raw_bytes: usize,
     compacted_bytes: usize,
     spilled: bool,
+) -> io::Result<()> {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    record_run_at_to_path(path, tool, raw_bytes, compacted_bytes, spilled, ts)
+}
+
+/// Appends one entry with an explicit Unix epoch timestamp (seconds) to `path`.
+pub fn record_run_at_to_path(
+    path: &Path,
+    tool: &str,
+    raw_bytes: usize,
+    compacted_bytes: usize,
+    spilled: bool,
+    unix_secs: u64,
 ) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -104,8 +160,8 @@ pub fn record_run_to_path(
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
     writeln!(
         file,
-        "{}\t{}\t{}\t{}",
-        raw_bytes, compacted_bytes, safe_tool, spill_flag
+        "{}\t{}\t{}\t{}\t{}",
+        raw_bytes, compacted_bytes, safe_tool, spill_flag, unix_secs
     )
 }
 
@@ -115,9 +171,18 @@ pub fn read_from_path(path: &Path) -> io::Result<StatsSummary> {
 }
 
 /// Reads totals, `.raw` spills, and per-tool breakdown from `path`.
-/// Supports 2-column (`raw\tout`), 3-column (`raw\tout\ttool`), and 4-column
-/// (`raw\tout\ttool\tspilled`) TSV rows.
+/// Supports 2-column (`raw\tout`), 3-column (`raw\tout\ttool`), 4-column
+/// (`raw\tout\ttool\tspilled`), and 5-column (`raw\tout\ttool\tspilled\tunix_secs`) TSV rows.
 pub fn read_detailed_from_path(path: &Path) -> io::Result<DetailedStats> {
+    read_detailed_since_from_path(path, None)
+}
+
+/// Reads stats optionally filtered to rows with `unix_secs >= cutoff_epoch`.
+/// Rows without a timestamp are counted in `untimestamped_runs` and skipped when filtering.
+pub fn read_detailed_since_from_path(
+    path: &Path,
+    cutoff_epoch: Option<u64>,
+) -> io::Result<DetailedStats> {
     if !path.exists() {
         return Ok(DetailedStats::default());
     }
@@ -125,6 +190,7 @@ pub fn read_detailed_from_path(path: &Path) -> io::Result<DetailedStats> {
     let mut total = StatsSummary::default();
     let mut total_spills = 0u64;
     let mut legacy_runs = 0u64;
+    let mut untimestamped_runs = 0u64;
     let mut map: BTreeMap<String, (u64, u64, u64, u64)> = BTreeMap::new();
 
     for line in content.lines() {
@@ -137,6 +203,18 @@ pub fn read_detailed_from_path(path: &Path) -> io::Result<DetailedStats> {
         };
         let tool_opt = parts.next().filter(|t| !t.is_empty());
         let spilled = parts.next().is_some_and(|v| v == "1");
+        let ts_opt = parts.next().and_then(|v| v.parse::<u64>().ok());
+
+        if let Some(cutoff) = cutoff_epoch {
+            match ts_opt {
+                Some(ts) if ts >= cutoff => {}
+                Some(_) => continue,
+                None => {
+                    untimestamped_runs += 1;
+                    continue;
+                }
+            }
+        }
 
         total.runs += 1;
         total.raw_bytes += r;
@@ -179,29 +257,36 @@ pub fn read_detailed_from_path(path: &Path) -> io::Result<DetailedStats> {
         total,
         total_spills,
         legacy_runs,
+        untimestamped_runs,
         by_tool,
     })
 }
 
-/// Runs `tkr stats [--reset] [--json] [--tool <name>] [--no-color]`.
+/// Runs `tkr stats [--reset] [--json] [--tool <name>] [--since <24h|7d|30d>] [--rate <$/1M|model>] [--share|--markdown] [--no-color]`.
 pub fn run_stats(args: &[String]) -> i32 {
     if args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
         println!(
             "Usage: tkr stats [OPTIONS]\n\n\
              Shows locally recorded byte, token, and .raw spill savings.\n\n\
              Options:\n  \
-               --tool <name>  Show stats for a single tool\n  \
-               --json         Emit structured JSON output\n  \
-               --no-color     Disable ANSI colors\n  \
-               --reset        Clear recorded stats"
+               --tool <name>     Show stats for a single tool\n  \
+               --since <window>  Filter recent runs (e.g. 24h, 7d, 30d, 60m, all)\n  \
+               --rate <val>      Uncached $/1M input tokens or preset (helium, hydrogen, neon,\n  \
+                                 carbon, haiku, sonnet, opus, fable, luna, sol, astra)\n  \
+               --share           Print a compact shareable Markdown summary card\n  \
+               --markdown        Alias for --share\n  \
+               --json            Emit structured JSON output\n  \
+               --no-color        Disable ANSI colors\n  \
+               --reset           Clear recorded stats"
         );
         return 0;
     }
 
     let path = default_stats_path();
     let as_json = args.iter().any(|a| a == "--json");
+    let as_share = args.iter().any(|a| a == "--share" || a == "--markdown");
     let no_color = args.iter().any(|a| a == "--no-color");
-    let tool_filter = parse_tool_filter(args);
+    let tool_filter = parse_flag_value(args, "--tool");
 
     if args.iter().any(|a| a == "--reset") {
         if path.exists()
@@ -221,7 +306,36 @@ pub fn run_stats(args: &[String]) -> i32 {
         return 0;
     }
 
-    let mut stats = match read_detailed_from_path(&path) {
+    let since_arg = parse_flag_value(args, "--since");
+    let (since_label, cutoff_epoch) = match since_arg.as_deref() {
+        Some(raw) => match parse_since(raw) {
+            Ok((label, secs)) => {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                (Some(label), secs.map(|d| now.saturating_sub(d)))
+            }
+            Err(msg) => {
+                eprintln!("tkr stats: {msg}");
+                return 2;
+            }
+        },
+        None => (None, None),
+    };
+
+    let rate = match parse_flag_value(args, "--rate") {
+        Some(ref raw) => match parse_rate(raw) {
+            Ok(spec) => spec,
+            Err(msg) => {
+                eprintln!("tkr stats: {msg}");
+                return 2;
+            }
+        },
+        None => RateSpec::default(),
+    };
+
+    let mut stats = match read_detailed_since_from_path(&path, cutoff_epoch) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("tkr stats: failed to read {}: {}", path.display(), e);
@@ -248,7 +362,26 @@ pub fn run_stats(args: &[String]) -> i32 {
     }
 
     if as_json {
-        print_json(&path, &stats, tool_filter.as_deref());
+        print_json(
+            &path,
+            &stats,
+            tool_filter.as_deref(),
+            since_label.as_deref(),
+            &rate,
+        );
+        return 0;
+    }
+
+    if as_share {
+        print!(
+            "{}",
+            render_share_card(
+                &stats,
+                tool_filter.as_deref(),
+                since_label.as_deref(),
+                &rate
+            )
+        );
         return 0;
     }
 
@@ -256,13 +389,30 @@ pub fn run_stats(args: &[String]) -> i32 {
         !no_color && std::env::var_os("NO_COLOR").is_none() && io::stdout().is_terminal();
     print!(
         "{}",
-        render_stats_card(&stats, tool_filter.as_deref(), use_color)
+        render_stats_card_with_opts(
+            &stats,
+            tool_filter.as_deref(),
+            since_label.as_deref(),
+            &rate,
+            use_color
+        )
     );
     0
 }
 
-/// Renders the aesthetic, dependency-free terminal savings card.
+/// Renders the aesthetic, dependency-free terminal savings card with default options.
 pub fn render_stats_card(stats: &DetailedStats, tool_filter: Option<&str>, color: bool) -> String {
+    render_stats_card_with_opts(stats, tool_filter, None, &RateSpec::default(), color)
+}
+
+/// Renders the terminal savings card with optional `--since` window and `--rate` pricing.
+pub fn render_stats_card_with_opts(
+    stats: &DetailedStats,
+    tool_filter: Option<&str>,
+    since_label: Option<&str>,
+    rate: &RateSpec,
+    color: bool,
+) -> String {
     let bold = if color { "\x1b[1m" } else { "" };
     let dim = if color { "\x1b[2m" } else { "" };
     let cyan = if color { "\x1b[36m" } else { "" };
@@ -274,7 +424,7 @@ pub fn render_stats_card(stats: &DetailedStats, tool_filter: Option<&str>, color
     let saved = s.raw_bytes.saturating_sub(s.compacted_bytes);
     let pct = (saved * 100).checked_div(s.raw_bytes).unwrap_or(0);
     let est_tokens = saved / 4;
-    let est_usd = (est_tokens as f64 / 1_000_000.0) * EST_DOLLARS_PER_M_TOKENS;
+    let est_usd = (est_tokens as f64 / 1_000_000.0) * rate.per_m_tokens;
     let pct_color = if pct >= 70 {
         green
     } else if pct >= 35 {
@@ -283,10 +433,13 @@ pub fn render_stats_card(stats: &DetailedStats, tool_filter: Option<&str>, color
         dim
     };
 
-    let title = match tool_filter {
-        Some(t) => format!("tokrim v{} · stats ({t})", env!("CARGO_PKG_VERSION")),
-        None => format!("tokrim v{} · savings summary", env!("CARGO_PKG_VERSION")),
+    let scope = match (tool_filter, since_label) {
+        (Some(t), Some(w)) => format!("stats ({t}, last {w})"),
+        (Some(t), None) => format!("stats ({t})"),
+        (None, Some(w)) => format!("savings summary (last {w})"),
+        (None, None) => "savings summary".to_string(),
     };
+    let title = format!("tokrim v{} · {scope}", env!("CARGO_PKG_VERSION"));
     let rule = "──────────────────────────────────────────────────────────────────";
 
     let mut out = String::new();
@@ -349,11 +502,18 @@ pub fn render_stats_card(stats: &DetailedStats, tool_filter: Option<&str>, color
     }
 
     out.push_str(&format!("{dim}{rule}{reset}\n"));
-    let mut foot = format!("{dim}Est. tokens = saved bytes / 4 · Est. $ = @$1/1M input tokens");
+    let rate_desc = fmt_rate(rate);
+    let mut foot = format!("{dim}Est. tokens = saved bytes / 4 · Est. $ = @{rate_desc}");
     if stats.legacy_runs > 0 {
         foot.push_str(&format!(
             " · {} legacy run(s) without tool tag",
             fmt_count(stats.legacy_runs)
+        ));
+    }
+    if stats.untimestamped_runs > 0 {
+        foot.push_str(&format!(
+            " · {} older untimestamped run(s) excluded",
+            fmt_count(stats.untimestamped_runs)
         ));
     }
     foot.push_str(&format!("{reset}\n"));
@@ -361,12 +521,75 @@ pub fn render_stats_card(stats: &DetailedStats, tool_filter: Option<&str>, color
     out
 }
 
-fn print_json(path: &Path, stats: &DetailedStats, tool_filter: Option<&str>) {
+/// Renders a compact, copy-paste-ready Markdown card for sharing (`--share` / `--markdown`).
+pub fn render_share_card(
+    stats: &DetailedStats,
+    tool_filter: Option<&str>,
+    since_label: Option<&str>,
+    rate: &RateSpec,
+) -> String {
+    let s = &stats.total;
+    let saved = s.raw_bytes.saturating_sub(s.compacted_bytes);
+    let pct = (saved * 100).checked_div(s.raw_bytes).unwrap_or(0);
+    let est_tokens = saved / 4;
+    let est_usd = (est_tokens as f64 / 1_000_000.0) * rate.per_m_tokens;
+
+    let heading = match (tool_filter, since_label) {
+        (Some(t), Some(w)) => format!("**tokrim (`tkr`) — `{t}`, last {w}**"),
+        (Some(t), None) => format!("**tokrim (`tkr`) — `{t}`**"),
+        (None, Some(w)) => format!("**tokrim (`tkr`) — last {w}**"),
+        (None, None) => "**tokrim (`tkr`) — lifetime savings**".to_string(),
+    };
+
+    let mut out = format!(
+        "{heading}\n\
+         {} runs · {} → {} (**{pct}% cut**, ~{} tokens saved)\n",
+        fmt_count(s.runs),
+        fmt_bytes(s.raw_bytes),
+        fmt_bytes(s.compacted_bytes),
+        fmt_tokens(est_tokens)
+    );
+
+    if tool_filter.is_none() && !stats.by_tool.is_empty() && saved > 0 {
+        let top: Vec<String> = stats
+            .by_tool
+            .iter()
+            .take(3)
+            .map(|t| {
+                let ts = t.raw_bytes.saturating_sub(t.compacted_bytes);
+                let share = (ts * 100).checked_div(saved).unwrap_or(0);
+                format!("`{}` ({share}%)", t.tool)
+            })
+            .collect();
+        out.push_str(&format!("Top tools: {}\n", top.join(", ")));
+    }
+
+    let rate_desc = fmt_rate(rate);
+    out.push_str(&format!(
+        "Est. saved: ~${est_usd:.2} (@ {rate_desc}) · `.raw` spills: {}\n",
+        fmt_count(stats.total_spills)
+    ));
+    if stats.untimestamped_runs > 0 {
+        out.push_str(&format!(
+            "_({} older untimestamped run(s) excluded)_\n",
+            fmt_count(stats.untimestamped_runs)
+        ));
+    }
+    out
+}
+
+fn print_json(
+    path: &Path,
+    stats: &DetailedStats,
+    tool_filter: Option<&str>,
+    since_label: Option<&str>,
+    rate: &RateSpec,
+) {
     let s = &stats.total;
     let saved = s.raw_bytes.saturating_sub(s.compacted_bytes);
     let pct = (saved * 100).checked_div(s.raw_bytes).unwrap_or(0);
     let est_tokens_saved = saved / 4;
-    let est_usd = (est_tokens_saved as f64 / 1_000_000.0) * EST_DOLLARS_PER_M_TOKENS;
+    let est_usd = (est_tokens_saved as f64 / 1_000_000.0) * rate.per_m_tokens;
 
     let tools: Vec<_> = stats
         .by_tool
@@ -391,9 +614,13 @@ fn print_json(path: &Path, stats: &DetailedStats, tool_filter: Option<&str>) {
         "version": env!("CARGO_PKG_VERSION"),
         "path": path.to_string_lossy(),
         "tool_filter": tool_filter,
+        "since": since_label,
+        "rate_per_m_tokens": rate.per_m_tokens,
+        "rate_label": rate.label,
         "runs": s.runs,
         "spills": stats.total_spills,
         "legacy_runs": stats.legacy_runs,
+        "untimestamped_runs": stats.untimestamped_runs,
         "raw_bytes": s.raw_bytes,
         "compacted_bytes": s.compacted_bytes,
         "saved_bytes": saved,
@@ -405,13 +632,95 @@ fn print_json(path: &Path, stats: &DetailedStats, tool_filter: Option<&str>) {
     println!("{}", serde_json::to_string_pretty(&payload).unwrap());
 }
 
-fn parse_tool_filter(args: &[String]) -> Option<String> {
+/// Parses `--since <Nh|Nd|Nm|all>` into `(canonical_label, optional_duration_secs)`.
+pub fn parse_since(raw: &str) -> Result<(String, Option<u64>), String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed == "all" {
+        return Ok(("all".to_string(), None));
+    }
+    if trimmed.len() < 2 {
+        return Err(format!(
+            "invalid --since value '{raw}' (expected e.g. 24h, 7d, 30d, 60m, or all)"
+        ));
+    }
+    let (num_str, unit) = trimmed.split_at(trimmed.len() - 1);
+    let n: u64 = num_str.parse().map_err(|_| {
+        format!("invalid --since value '{raw}' (expected e.g. 24h, 7d, 30d, 60m, or all)")
+    })?;
+    if n == 0 {
+        return Err(format!(
+            "invalid --since value '{raw}' (duration must be > 0)"
+        ));
+    }
+    let mult = match unit {
+        "m" => 60,
+        "h" => 3_600,
+        "d" => 86_400,
+        _ => {
+            return Err(format!(
+                "invalid --since unit in '{raw}' (expected m, h, or d)"
+            ));
+        }
+    };
+    Ok((format!("{n}{unit}"), Some(n.saturating_mul(mult))))
+}
+
+/// Parses `--rate <$/1M or preset name>` into a [`RateSpec`].
+pub fn parse_rate(raw: &str) -> Result<RateSpec, String> {
+    let lower = raw.trim().to_ascii_lowercase();
+    if let Ok(price) = lower.parse::<f64>() {
+        if price.is_finite() && price >= 0.0 {
+            return Ok(RateSpec {
+                per_m_tokens: price,
+                label: None,
+            });
+        }
+        return Err(format!("invalid --rate value '{raw}' (must be >= 0)"));
+    }
+
+    let normalized = lower
+        .strip_prefix("gemini-")
+        .or_else(|| lower.strip_prefix("gemini-4-"))
+        .or_else(|| lower.strip_prefix("claude-"))
+        .or_else(|| lower.strip_prefix("gpt-"))
+        .unwrap_or(&lower);
+    let normalized = normalized
+        .strip_prefix("4-")
+        .or_else(|| normalized.strip_prefix("5-5-"))
+        .or_else(|| normalized.strip_prefix("6-"))
+        .unwrap_or(normalized);
+
+    for &(preset, price) in MODEL_RATES {
+        if normalized == preset {
+            return Ok(RateSpec {
+                per_m_tokens: price,
+                label: Some(preset),
+            });
+        }
+    }
+
+    let names: Vec<&str> = MODEL_RATES.iter().map(|(n, _)| *n).collect();
+    Err(format!(
+        "unknown --rate '{raw}' (pass a $/1M number or preset: {})",
+        names.join(", ")
+    ))
+}
+
+fn fmt_rate(rate: &RateSpec) -> String {
+    match rate.label {
+        Some(name) => format!("${:.2}/1M uncached input, {name}", rate.per_m_tokens),
+        None => format!("${:.2}/1M uncached input", rate.per_m_tokens),
+    }
+}
+
+fn parse_flag_value(args: &[String], flag: &str) -> Option<String> {
+    let prefix = format!("{flag}=");
     let mut i = 0;
     while i < args.len() {
-        if args[i] == "--tool" && i + 1 < args.len() {
+        if args[i] == flag && i + 1 < args.len() {
             return Some(args[i + 1].clone());
         }
-        if let Some(val) = args[i].strip_prefix("--tool=") {
+        if let Some(val) = args[i].strip_prefix(&prefix) {
             return Some(val.to_string());
         }
         i += 1;

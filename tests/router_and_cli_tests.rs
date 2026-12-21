@@ -1044,3 +1044,208 @@ fn hook_cursor_codex_and_rewrite_cli() {
     assert_eq!(rw_skip.status.code(), Some(1));
     assert!(rw_skip.stdout.is_empty());
 }
+
+#[test]
+fn rewrite_command_handles_safe_and_and_semicolon_chains() {
+    use tokrim::hook::rewrite_command;
+
+    assert_eq!(
+        rewrite_command("cd web && npm test").as_deref(),
+        Some("cd web && tkr npm test")
+    );
+    assert_eq!(
+        rewrite_command("git status && git diff").as_deref(),
+        Some("tkr git status && tkr git diff")
+    );
+    assert_eq!(
+        rewrite_command("cargo check; cargo test --locked").as_deref(),
+        Some("tkr cargo check; tkr cargo test --locked")
+    );
+    assert_eq!(
+        rewrite_command("git status && git commit -m \"a && b\"").as_deref(),
+        Some("tkr git status && git commit -m \"a && b\"")
+    );
+    assert_eq!(
+        rewrite_command("echo \"a; b\" && git status").as_deref(),
+        Some("echo \"a; b\" && tkr git status")
+    );
+    assert_eq!(
+        rewrite_command("git status && tkr git diff").as_deref(),
+        Some("tkr git status && tkr git diff")
+    );
+
+    // No eligible segments changed -> None.
+    assert_eq!(rewrite_command("cd web && echo done"), None);
+    assert_eq!(rewrite_command("tkr git status && tkr git diff"), None);
+
+    // Unsafe operators anywhere in the chain -> untouched.
+    assert_eq!(rewrite_command("cd web && cargo test | tail -n 5"), None);
+    assert_eq!(rewrite_command("cd web && cargo test > out.txt"), None);
+    assert_eq!(rewrite_command("cargo test || echo failed"), None);
+    assert_eq!(rewrite_command("cargo test & echo bg"), None);
+    assert_eq!(rewrite_command("git status\ngit diff"), None);
+    assert_eq!(rewrite_command("echo \"unclosed && git status"), None);
+    assert_eq!(rewrite_command("echo $(git status && git diff)"), None);
+    assert_eq!(rewrite_command("(cd web && npm test)"), None);
+    assert_eq!(rewrite_command("echo `git status && git diff`"), None);
+}
+
+#[test]
+fn rg_and_grep_routing_and_bypass() {
+    use tokrim::hook::rewrite_command;
+    use tokrim::router::{Pipeline, TargetTool, parse_invocation, select_pipeline, should_bypass};
+
+    let (tool, args) = parse_invocation(&s(&["tkr", "rg", "-n", "TargetTool", "src/"])).unwrap();
+    assert_eq!(tool, TargetTool::Rg);
+    assert!(!should_bypass(tool, &args));
+    assert_eq!(
+        select_pipeline(tool, &args, b"src/a.rs:1:x\n"),
+        Pipeline::Search
+    );
+
+    let (tool, args) = parse_invocation(&s(&["tkr", "grep", "-rn", "foo", "src/"])).unwrap();
+    assert_eq!(tool, TargetTool::Grep);
+    assert!(!should_bypass(tool, &args));
+    assert_eq!(
+        select_pipeline(tool, &args, b"src/a.rs:1:x\n"),
+        Pipeline::Search
+    );
+
+    // Value-taking flags whose values contain bypass letters must NOT trigger bypass.
+    assert!(!should_bypass(TargetTool::Rg, &s(&["-e", "quiet", "src/"])));
+    assert!(!should_bypass(
+        TargetTool::Grep,
+        &s(&["-g", "*.log", "err"])
+    ));
+    assert!(!should_bypass(TargetTool::Rg, &s(&["-el", "src/"])));
+
+    // Bypass flags: machine output, count/list/quiet, explicit caps, help/version, heading.
+    for bypass_args in [
+        &["--help"][..],
+        &["--version"],
+        &["--json", "foo"],
+        &["-q", "foo"],
+        &["-c", "foo"],
+        &["-l", "foo"],
+        &["-rnq", "foo", "src/"],
+        &["-o", "foo", "src/"],
+        &["-m", "5", "foo"],
+        &["-m5", "foo"],
+        &["--max-count=5", "foo"],
+        &["--files"],
+        &["--heading", "foo"],
+    ] {
+        assert!(
+            should_bypass(TargetTool::Rg, &s(bypass_args)),
+            "expected rg bypass for {:?}",
+            bypass_args
+        );
+    }
+
+    // Never compact searches inside tkr's own spill dir.
+    let spill_file = tokrim::spill::resolve_spill_dir()
+        .join("abc.raw")
+        .to_string_lossy()
+        .into_owned();
+    assert!(should_bypass(TargetTool::Grep, &s(&["error", &spill_file])));
+    assert!(should_bypass(
+        TargetTool::Rg,
+        &s(&["--", "error", &spill_file])
+    ));
+
+    // Hook rewriting (single + chained).
+    assert_eq!(
+        rewrite_command("rg -n TargetTool src/").as_deref(),
+        Some("tkr rg -n TargetTool src/")
+    );
+    assert_eq!(
+        rewrite_command("cd src && grep -rn foo .").as_deref(),
+        Some("cd src && tkr grep -rn foo .")
+    );
+    assert_eq!(rewrite_command("rg --json foo src/"), None);
+    assert_eq!(rewrite_command("grep -rnq foo src/"), None);
+}
+
+#[test]
+fn find_ls_and_tree_routing_and_bypass() {
+    use tokrim::hook::rewrite_command;
+    use tokrim::router::{Pipeline, TargetTool, parse_invocation, select_pipeline, should_bypass};
+
+    let (tool, args) = parse_invocation(&s(&["tkr", "find", ".", "-name", "*.rs"])).unwrap();
+    assert_eq!(tool, TargetTool::Find);
+    assert!(!should_bypass(tool, &args));
+    assert_eq!(
+        select_pipeline(tool, &args, b"./src/main.rs\n"),
+        Pipeline::Fs
+    );
+
+    let (tool, args) = parse_invocation(&s(&["tkr", "ls", "-la"])).unwrap();
+    assert_eq!(tool, TargetTool::Ls);
+    assert!(!should_bypass(tool, &args));
+    assert_eq!(select_pipeline(tool, &args, b"total 0\n"), Pipeline::Fs);
+
+    let (tool, args) = parse_invocation(&s(&["tkr", "tree", "-L", "2"])).unwrap();
+    assert_eq!(tool, TargetTool::Tree);
+    assert!(!should_bypass(tool, &args));
+    assert_eq!(select_pipeline(tool, &args, b".\n"), Pipeline::Fs);
+
+    // Mutating / exec / scripted find forms must ALWAYS bypass.
+    for bypass_args in [
+        &[".", "-delete"][..],
+        &[".", "-exec", "rm", "{}", ";"],
+        &[".", "-execdir", "echo", "{}", "+"],
+        &[".", "-ok", "rm", "{}", ";"],
+        &[".", "-print0"],
+        &[".", "-ls"],
+        &["--help"],
+    ] {
+        assert!(
+            should_bypass(TargetTool::Find, &s(bypass_args)),
+            "expected find bypass for {:?}",
+            bypass_args
+        );
+    }
+
+    // ls scripted / quoting / recursive bypasses.
+    for bypass_args in [
+        &["-1"][..],
+        &["-lR"],
+        &["-d", "src"],
+        &["--full-time"],
+        &["--quoting-style=escape"],
+        &["--help"],
+    ] {
+        assert!(
+            should_bypass(TargetTool::Ls, &s(bypass_args)),
+            "expected ls bypass for {:?}",
+            bypass_args
+        );
+    }
+
+    // tree machine output and `-a` bypasses.
+    for bypass_args in [
+        &["-J"][..],
+        &["-X"],
+        &["-H", "."],
+        &["-f"],
+        &["-a"],
+        &["--help"],
+    ] {
+        assert!(
+            should_bypass(TargetTool::Tree, &s(bypass_args)),
+            "expected tree bypass for {:?}",
+            bypass_args
+        );
+    }
+
+    assert_eq!(
+        rewrite_command("find . -name '*.rs' && ls -la").as_deref(),
+        Some("tkr find . -name '*.rs' && tkr ls -la")
+    );
+    assert_eq!(rewrite_command("find . -name '*.tmp' -delete"), None);
+    assert_eq!(
+        rewrite_command("tree -L 2").as_deref(),
+        Some("tkr tree -L 2")
+    );
+    assert_eq!(rewrite_command("tree -J"), None);
+}

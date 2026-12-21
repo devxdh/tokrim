@@ -11,16 +11,17 @@ pub(crate) use tools::gh_positional_subcommands;
 use tools::{
     aws_should_bypass, az_should_bypass, biome_should_bypass, bun_should_bypass,
     cargo_should_bypass, cpp_build_should_bypass, curl_has_bypass_flag, docker_format_value,
-    docker_positional_subcommands, esbuild_should_bypass, eslint_should_bypass,
+    docker_positional_subcommands, esbuild_should_bypass, eslint_should_bypass, find_should_bypass,
     gcloud_should_bypass, git_positional_subcommands, glab_positional_subcommands,
-    go_should_bypass, golangci_lint_should_bypass, gradle_should_bypass, is_docker_allowlisted,
-    is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted, is_kubectl_allowlisted,
-    jest_should_bypass, kubectl_output_format, kubectl_positional_subcommands, mvn_should_bypass,
-    mypy_should_bypass, next_should_bypass, node_should_bypass, npm_should_bypass,
-    npx_should_bypass, pip_should_bypass, pnpm_should_bypass, prettier_should_bypass,
-    pytest_should_bypass, ruff_should_bypass, terraform_should_bypass, tsc_should_bypass,
-    uv_should_bypass, vite_should_bypass, vitest_should_bypass, wget_should_bypass,
-    yarn_should_bypass,
+    go_should_bypass, golangci_lint_should_bypass, gradle_should_bypass, grep_should_bypass,
+    is_docker_allowlisted, is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted,
+    is_kubectl_allowlisted, jest_should_bypass, kubectl_output_format,
+    kubectl_positional_subcommands, ls_should_bypass, mvn_should_bypass, mypy_should_bypass,
+    next_should_bypass, node_should_bypass, npm_should_bypass, npx_should_bypass,
+    pip_should_bypass, pnpm_should_bypass, prettier_should_bypass, pytest_should_bypass,
+    rg_should_bypass, ruff_should_bypass, terraform_should_bypass, tree_should_bypass,
+    tsc_should_bypass, uv_should_bypass, vite_should_bypass, vitest_should_bypass,
+    wget_should_bypass, yarn_should_bypass,
 };
 
 /// Upstream CLI tool recognized by `tkr`.
@@ -66,6 +67,11 @@ pub enum TargetTool {
     Next,
     Curl,
     Wget,
+    Rg,
+    Grep,
+    Find,
+    Ls,
+    Tree,
     Unknown,
 }
 
@@ -113,6 +119,11 @@ impl TargetTool {
             TargetTool::Next => "next",
             TargetTool::Curl => "curl",
             TargetTool::Wget => "wget",
+            TargetTool::Rg => "rg",
+            TargetTool::Grep => "grep",
+            TargetTool::Find => "find",
+            TargetTool::Ls => "ls",
+            TargetTool::Tree => "tree",
             TargetTool::Unknown => "unknown",
         }
     }
@@ -159,6 +170,11 @@ impl TargetTool {
             "next" => TargetTool::Next,
             "curl" => TargetTool::Curl,
             "wget" => TargetTool::Wget,
+            "rg" => TargetTool::Rg,
+            "grep" => TargetTool::Grep,
+            "find" => TargetTool::Find,
+            "ls" => TargetTool::Ls,
+            "tree" => TargetTool::Tree,
             _ => TargetTool::Unknown,
         }
     }
@@ -198,6 +214,8 @@ pub enum Pipeline {
     JsDiag,
     JsPkg,
     List,
+    Search,
+    Fs,
     Json(JsonProfile),
     Html,
     Passthrough,
@@ -414,6 +432,11 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
         TargetTool::Next => next_should_bypass(args),
         TargetTool::Curl => curl_has_bypass_flag(args),
         TargetTool::Wget => wget_should_bypass(args),
+        TargetTool::Rg => rg_should_bypass(args),
+        TargetTool::Grep => grep_should_bypass(args),
+        TargetTool::Find => find_should_bypass(args),
+        TargetTool::Ls => ls_should_bypass(args),
+        TargetTool::Tree => tree_should_bypass(args),
         TargetTool::Unknown => true,
     }
 }
@@ -605,6 +628,8 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
             }
             Pipeline::Passthrough
         }
+        TargetTool::Rg | TargetTool::Grep => Pipeline::Search,
+        TargetTool::Find | TargetTool::Ls | TargetTool::Tree => Pipeline::Fs,
         TargetTool::Unknown => Pipeline::Passthrough,
     }
 }
