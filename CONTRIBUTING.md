@@ -32,7 +32,7 @@ cargo build --release --locked
 | :--- | :--- |
 | `src/main.rs` | CLI entrypoint, built-in subcommands, `run_pipe`, `run_proxy` |
 | `src/runner.rs` | `$PATH` lookup, `fstat` redirect check, 32 MB stdout & dual-stream (`stdout` + `stderr`) capture |
-| `src/router.rs` & `src/router/tools.rs` | Allowlist routing & flag parsers (29 tools: `gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `ruff`, `mypy`, `pip`/`pip3`, `uv`, `cargo`, `go`, `vitest`, `jest`, `bun`, `node`, `tsc`, `eslint`, `biome`, `prettier`, `npm`, `npx`, `pnpm`, `yarn`, `vite`, `esbuild`, `next`, `curl`, `wget`) |
+| `src/router.rs` & `src/router/tools.rs` | Allowlist routing & flag parsers (40 tools: adds `golangci-lint`, `terraform`, `tofu`, `aws`, `gcloud`, `az`, `mvn`, `gradle`, `ctest`, `make`, `ninja`) |
 | `src/transformer.rs` | `Transformer` trait, `TransformContext`, `TransformResult`, shared line/whitespace helpers |
 | `src/transformer/describe.rs` | `kubectl describe` & `docker info` cleaner |
 | `src/transformer/markdown.rs` | GitHub/GitLab PR, MR, issue, and release Markdown cleaner (keeps fenced code blocks intact) |
@@ -45,6 +45,8 @@ cargo build --release --locked
 | `src/transformer/pytool.rs` | `ruff`, `mypy`, `pip`/`pip3`, and `uv` dual-stream cleaner (groups codes, strips download noise) |
 | `src/transformer/cargo.rs` | `cargo` dual-stream cleaner (per-suite summaries, `fmt --check` hunks, warning dedup) |
 | `src/transformer/go.rs` | `go` dual-stream cleaner (`test`/`build`/`vet`/`doc`, drops passing `t.Log`, keeps failures) |
+| `src/transformer/infra.rs` | `golangci-lint` and `terraform`/`tofu` dual-stream cleaner (groups diagnostics, drops refresh/unchanged attrs) |
+| `src/transformer/build.rs` | `mvn`/`gradle`, `ctest`, `make`, and `ninja` dual-stream cleaner (drops downloads/steps, groups warnings) |
 | `src/transformer/jstest.rs` | `vitest`/`jest`/`bun test`/`node --test` dual-stream cleaner (strips passes & internal frames) |
 | `src/transformer/jsdiag.rs` | `tsc`/`eslint`/`biome`/`prettier --check` dual-stream cleaner (groups repeated errors/rules) |
 | `src/transformer/jspkg.rs` | `npm`/`npx`/`pnpm`/`yarn`/`bun` scripts (delegating to `jstest`/`jsdiag`), pkg ops, and `vite`/`esbuild`/`next` builds |

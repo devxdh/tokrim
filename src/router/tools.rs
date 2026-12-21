@@ -1,6 +1,8 @@
 //! Tool-specific flag parsers and allowlist predicates for `gh`, `glab`, `kubectl`, `curl`, and `wget`.
 
+mod infra;
 mod js;
+pub(super) use infra::*;
 pub(super) use js::*;
 
 /// Extracts the first two positional subcommands from `args`, skipping flags and

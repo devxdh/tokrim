@@ -9,14 +9,16 @@ use std::path::Path;
 mod tools;
 pub(crate) use tools::gh_positional_subcommands;
 use tools::{
-    biome_should_bypass, bun_should_bypass, cargo_should_bypass, curl_has_bypass_flag,
-    docker_format_value, docker_positional_subcommands, esbuild_should_bypass,
-    eslint_should_bypass, git_positional_subcommands, glab_positional_subcommands,
-    go_should_bypass, is_docker_allowlisted, is_gh_allowlisted, is_git_allowlisted,
-    is_glab_allowlisted, is_kubectl_allowlisted, jest_should_bypass, kubectl_output_format,
-    kubectl_positional_subcommands, mypy_should_bypass, next_should_bypass, node_should_bypass,
-    npm_should_bypass, npx_should_bypass, pip_should_bypass, pnpm_should_bypass,
-    prettier_should_bypass, pytest_should_bypass, ruff_should_bypass, tsc_should_bypass,
+    aws_should_bypass, az_should_bypass, biome_should_bypass, bun_should_bypass,
+    cargo_should_bypass, cpp_build_should_bypass, curl_has_bypass_flag, docker_format_value,
+    docker_positional_subcommands, esbuild_should_bypass, eslint_should_bypass,
+    gcloud_should_bypass, git_positional_subcommands, glab_positional_subcommands,
+    go_should_bypass, golangci_lint_should_bypass, gradle_should_bypass, is_docker_allowlisted,
+    is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted, is_kubectl_allowlisted,
+    jest_should_bypass, kubectl_output_format, kubectl_positional_subcommands, mvn_should_bypass,
+    mypy_should_bypass, next_should_bypass, node_should_bypass, npm_should_bypass,
+    npx_should_bypass, pip_should_bypass, pnpm_should_bypass, prettier_should_bypass,
+    pytest_should_bypass, ruff_should_bypass, terraform_should_bypass, tsc_should_bypass,
     uv_should_bypass, vite_should_bypass, vitest_should_bypass, wget_should_bypass,
     yarn_should_bypass,
 };
@@ -36,6 +38,17 @@ pub enum TargetTool {
     Uv,
     Cargo,
     Go,
+    GolangciLint,
+    Terraform,
+    Tofu,
+    Aws,
+    Gcloud,
+    Az,
+    Mvn,
+    Gradle,
+    Ctest,
+    Make,
+    Ninja,
     Vitest,
     Jest,
     Bun,
@@ -72,6 +85,17 @@ impl TargetTool {
             TargetTool::Uv => "uv",
             TargetTool::Cargo => "cargo",
             TargetTool::Go => "go",
+            TargetTool::GolangciLint => "golangci-lint",
+            TargetTool::Terraform => "terraform",
+            TargetTool::Tofu => "tofu",
+            TargetTool::Aws => "aws",
+            TargetTool::Gcloud => "gcloud",
+            TargetTool::Az => "az",
+            TargetTool::Mvn => "mvn",
+            TargetTool::Gradle => "gradle",
+            TargetTool::Ctest => "ctest",
+            TargetTool::Make => "make",
+            TargetTool::Ninja => "ninja",
             TargetTool::Vitest => "vitest",
             TargetTool::Jest => "jest",
             TargetTool::Bun => "bun",
@@ -107,6 +131,17 @@ impl TargetTool {
             "uv" => TargetTool::Uv,
             "cargo" => TargetTool::Cargo,
             "go" => TargetTool::Go,
+            "golangci-lint" => TargetTool::GolangciLint,
+            "terraform" => TargetTool::Terraform,
+            "tofu" => TargetTool::Tofu,
+            "aws" => TargetTool::Aws,
+            "gcloud" => TargetTool::Gcloud,
+            "az" => TargetTool::Az,
+            "mvn" | "mvnw" => TargetTool::Mvn,
+            "gradle" | "gradlew" => TargetTool::Gradle,
+            "ctest" => TargetTool::Ctest,
+            "make" => TargetTool::Make,
+            "ninja" => TargetTool::Ninja,
             "vitest" => TargetTool::Vitest,
             "jest" => TargetTool::Jest,
             "bun" => TargetTool::Bun,
@@ -157,6 +192,8 @@ pub enum Pipeline {
     PyTool,
     Cargo,
     Go,
+    Infra,
+    Build,
     JsTest,
     JsDiag,
     JsPkg,
@@ -350,6 +387,16 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
         TargetTool::Uv => uv_should_bypass(args),
         TargetTool::Cargo => cargo_should_bypass(args),
         TargetTool::Go => go_should_bypass(args),
+        TargetTool::GolangciLint => golangci_lint_should_bypass(args),
+        TargetTool::Terraform | TargetTool::Tofu => terraform_should_bypass(args),
+        TargetTool::Aws => aws_should_bypass(args),
+        TargetTool::Gcloud => gcloud_should_bypass(args),
+        TargetTool::Az => az_should_bypass(args),
+        TargetTool::Mvn => mvn_should_bypass(args),
+        TargetTool::Gradle => gradle_should_bypass(args),
+        TargetTool::Ctest | TargetTool::Make | TargetTool::Ninja => {
+            cpp_build_should_bypass(tool.as_str(), args)
+        }
         TargetTool::Vitest => vitest_should_bypass(args),
         TargetTool::Jest => jest_should_bypass(args),
         TargetTool::Bun => bun_should_bypass(args),
@@ -516,6 +563,15 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
         TargetTool::Ruff | TargetTool::Mypy | TargetTool::Pip | TargetTool::Uv => Pipeline::PyTool,
         TargetTool::Cargo => Pipeline::Cargo,
         TargetTool::Go => Pipeline::Go,
+        TargetTool::GolangciLint | TargetTool::Terraform | TargetTool::Tofu => Pipeline::Infra,
+        TargetTool::Aws | TargetTool::Gcloud | TargetTool::Az => {
+            Pipeline::Json(JsonProfile::Generic)
+        }
+        TargetTool::Mvn
+        | TargetTool::Gradle
+        | TargetTool::Ctest
+        | TargetTool::Make
+        | TargetTool::Ninja => Pipeline::Build,
         TargetTool::Tsc | TargetTool::Eslint | TargetTool::Biome | TargetTool::Prettier => {
             Pipeline::JsDiag
         }

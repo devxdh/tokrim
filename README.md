@@ -27,7 +27,7 @@
 
 AI coding agents burn through your token limit quickly when commands print long logs, passing test lists, repeated errors, or huge web pages.
 
-**Tokrim** (`tkr`) runs on your computer before your agent reads that output. It removes the repetitive parts and keeps what matters — real errors, file paths, line numbers, code, and exit codes — so your sessions last longer and cost less. It works with **29 common tools** (`gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `ruff`, `mypy`, `pip`/`pip3`, `uv`, `cargo`, `go`, `vitest`, `jest`, `bun`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `npm`, `npx`, `pnpm`, `yarn`, `vite build`, `esbuild`, `next`, `curl`, `wget`) plus any piped script output (`| tkr pipe`).
+**Tokrim** (`tkr`) runs on your computer before your agent reads that output. It removes the repetitive parts and keeps what matters — real errors, file paths, line numbers, code, and exit codes — so your sessions last longer and cost less. It works with **40 common tools** (`gh`, `glab`, `kubectl`, `docker`, `git`, `pytest`, `ruff`, `mypy`, `pip`/`pip3`, `uv`, `cargo`, `go`, `golangci-lint`, `terraform`, `tofu`, `aws`, `gcloud`, `az`, `mvn`, `gradle`, `ctest`, `make`, `ninja`, `vitest`, `jest`, `bun`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `npm`, `npx`, `pnpm`, `yarn`, `vite build`, `esbuild`, `next`, `curl`, `wget`) plus any piped script output (`| tkr pipe`).
 
 Nothing is ever lost for good. Whenever `tkr` shortens a result, it saves the full original text to a local file on your computer and prints the path. If your agent ever needs a missing line, it reads that file instead of running the command again.
 
@@ -47,19 +47,19 @@ Nothing is ever lost for good. Whenever `tkr` shortens a result, it saves the fu
 We publish **two** sets of numbers in [REPORT.md](./REPORT.md) so you can see both what gets trimmed from command output and what that saves on a real AI bill:
 
 - **Command output cut (91.5%)** measures how much text `tkr` removes before your agent reads it.
-- **Total API tokens saved (46.9%)** measures the real end-to-end bill across a full chat — including your prompts, the agent's replies, and tool definitions, which `tkr` does not control.
+- **Total API tokens saved (47.0%)** measures the real end-to-end bill across a full chat — including your prompts, the agent's replies, and tool definitions, which `tkr` does not control.
 
-### Full AI Agent Run (15 real tasks, Gemini API)
+### Full AI Agent Run (16 real tasks, Gemini API)
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated Calls | Failed Calls | Cut-off Outputs | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 328,683 (baseline) | 46 | 5 | 20 | 14 | 33/40 |
-| `rtk 1.3.0` | 383,129 (-16.6%) | 60 | 14 | 34 | 12 | 32/40 |
-| **`tkr`** | **174,536 (46.9% saved)** | **41** | **1** | **20** | **0** | **35/40** |
+| `raw` (no tool) | 332,179 (baseline) | 49 | 5 | 21 | 14 | 36/43 |
+| `rtk 1.3.0` | 385,186 (-16.0%) | 63 | 14 | 35 | 12 | 35/43 |
+| **`tkr`** | **176,106 (47.0% saved)** | **43** | **1** | **21** | **0** | **38/43** |
 
-In the same 15 tasks, `tkr` used **54.4% fewer total API tokens than `rtk`**, led on accuracy (**35/40** vs 33/40 `raw`), and prevented every output from hitting the agent's size limit. You can inspect every single command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
+In the same 16 tasks, `tkr` used **54.3% fewer total API tokens than `rtk`**, led on accuracy (**38/43** vs 36/43 `raw`), and prevented every output from hitting the agent's size limit. You can inspect every single command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
 
-### Savings by Tool (76 real commands)
+### Savings by Tool (78 real commands)
 
 Every link below opens a short report with exact command-by-command numbers and that tool's Gemini API summary:
 
@@ -78,7 +78,8 @@ Every link below opens a short report with exact command-by-command numbers and 
 | **JS/TS Runners & Bundlers (`npm`, `npx`, `pnpm`, `yarn`, `vite`, `esbuild`, `next`)** | 5 | 3 KB | 1.2% | **51.9%** | [reports/jspkg.md](./reports/jspkg.md) |
 | **Go (`go test`, `go vet`, `go build`)** | 5 | 4 KB | 76.6% | **80.7%** | [reports/go.md](./reports/go.md) |
 | **Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`)** | 5 | 8 KB | 50.0% | **69.0%** | [reports/pytool.md](./reports/pytool.md) |
-| **Combined** | **76** | **3,290 KB** | **6.0%** | **91.5%** | [REPORT.md](./REPORT.md) |
+| **C/C++ Build & Test (`ninja`, `ctest`)** | 2 | 3 KB | 91.0% | **95.9%** | [reports/cpp.md](./reports/cpp.md) |
+| **Combined** | **78** | **3,293 KB** | **6.1%** | **91.5%** | [REPORT.md](./REPORT.md) |
 
 *Note: On `pytest`, `rtk` prints a slightly smaller output on failing tests because it leaves out `print()` lines captured from the failing test. `tkr` keeps those lines so your agent can debug without re-running.*
 
@@ -190,7 +191,9 @@ You can also run `tkr` directly in front of any supported command:
 | **GitHub & GitLab** | `gh` and `glab` (PRs/MRs, issues, CI logs, checks, lists, releases, API) | Removes bot comments, HTML badges, empty API fields, and passing CI steps while keeping failing checks, links, and code blocks. |
 | **Web & APIs** | `curl`, `wget -O-` | Turns long web pages into clean text/Markdown (skipping navbars, scripts, and footers) and trims empty fields from JSON responses. |
 | **Rust** | `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`) | Hides long crate compile lists, keeps test counts per suite, lists only files needing `cargo fmt`, and keeps all errors and warnings. |
-| **Go** | `go` (`test`, `build`, `vet`, `doc`) | Drops passing verbose logs/`t.Log` and no-test packages; puts `FAIL <TestName>` above its logs, keeps exact `file:line:col`, and groups repeated errors. |
+| **Go** | `go` (`test`, `build`, `vet`, `doc`), `golangci-lint` | Drops passing verbose logs/`t.Log` and no-test packages; puts `FAIL <TestName>` above its logs, keeps exact `file:line:col`, and groups repeated errors. |
+| **Infra & Cloud** | `terraform`/`tofu` (`plan`, `validate`, `show`, `output`), `aws`, `gcloud`, `az` (read-only JSON) | Strips `Refreshing state...` and unchanged resource attributes while keeping `+`/`~`/`-` diffs, errors, and warnings; trims cloud JSON responses. |
+| **Java/Kotlin & C/C++** | `mvn`/`mvnw`, `gradle`/`gradlew`, `ctest`, `make`, `ninja` | Drops Maven/Gradle download and `UP-TO-DATE` noise, passing `ctest` rows, and `ninja` build steps; groups compiler warnings and keeps all failures/errors. |
 | **Python** | `pytest`, `ruff` (`check`, `format --check`), `mypy`, `pip`/`pip3` (`list`, `install`), `uv` (`sync`, `pip list/install/check`) | Hides passing tests, source gutters, and download bars; groups repeated `ruff`/`mypy` codes per file and keeps failures, captured `print()`, conflicts, and fix hints. |
 | **JavaScript & TypeScript** | `vitest`, `jest`, `bun`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `npm`, `npx`, `pnpm`, `yarn`, `vite build`, `esbuild`, `next` | Hides passing tests, funding notices, and internal frames; groups repeated linter/TypeScript errors and collapses bundler asset output. |
 | **Git** | `git` (`status`, `log`, `diff`, `show`, `branch`, `stash list/show`) | Removes beginner hint lines, turns `git log` entries into one line per commit, and replaces giant lockfile diffs with a short note. |
@@ -241,7 +244,7 @@ No. It is a small compiled Rust program running locally on your machine with no 
 `curl` only downloads the initial HTML page. If a page has no content before JavaScript runs, `tkr` falls back to its title and meta description.
 
 **Can I use `tkr` together with `rtk`?**  
-Yes. Run `tkr init --exclude-rtk` so `rtk` skips the 29 tools that `tkr` handles instead of wrapping them twice.
+Yes. Run `tkr init --exclude-rtk` so `rtk` skips the 40 tools that `tkr` handles instead of wrapping them twice.
 
 **How do I see my savings or health check?**  
 Run `tkr stats` (per-tool breakdown + est. `$` saved, or `tkr stats --json`) and `tkr doctor` (supports `--quiet` and `--json` with exact copy-paste fix commands).

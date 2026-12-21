@@ -18,12 +18,14 @@ use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
 use tokrim::spill::{self, SpillConfig};
 use tokrim::stats;
+use tokrim::transformer::build::BuildTransformer;
 use tokrim::transformer::cargo::CargoTransformer;
 use tokrim::transformer::describe::DescribeTransformer;
 use tokrim::transformer::diff::DiffTransformer;
 use tokrim::transformer::git::GitTransformer;
 use tokrim::transformer::go::GoTransformer;
 use tokrim::transformer::html::HtmlTransformer;
+use tokrim::transformer::infra::InfraTransformer;
 use tokrim::transformer::jsdiag::JsDiagTransformer;
 use tokrim::transformer::json::JsonTransformer;
 use tokrim::transformer::jspkg::JsPkgTransformer;
@@ -176,6 +178,14 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
     let dual_pipeline = match tool {
         TargetTool::Cargo => Some(Pipeline::Cargo),
         TargetTool::Go => Some(Pipeline::Go),
+        TargetTool::GolangciLint | TargetTool::Terraform | TargetTool::Tofu => {
+            Some(Pipeline::Infra)
+        }
+        TargetTool::Mvn
+        | TargetTool::Gradle
+        | TargetTool::Ctest
+        | TargetTool::Make
+        | TargetTool::Ninja => Some(Pipeline::Build),
         TargetTool::Ruff | TargetTool::Mypy | TargetTool::Pip | TargetTool::Uv => {
             Some(Pipeline::PyTool)
         }
@@ -282,6 +292,8 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
         Pipeline::PyTool => PyToolTransformer.transform(&raw, &ctx),
         Pipeline::Cargo => CargoTransformer.transform(&raw, &ctx),
         Pipeline::Go => GoTransformer.transform(&raw, &ctx),
+        Pipeline::Infra => InfraTransformer.transform(&raw, &ctx),
+        Pipeline::Build => BuildTransformer.transform(&raw, &ctx),
         Pipeline::JsTest => JsTestTransformer.transform(&raw, &ctx),
         Pipeline::JsDiag => JsDiagTransformer.transform(&raw, &ctx),
         Pipeline::JsPkg => JsPkgTransformer.transform(&raw, &ctx),

@@ -8,12 +8,14 @@
 //! - [`diff`] replaces lockfile hunks in `gh pr diff` with one-line summaries.
 //! - [`list`] turns tab-padded `gh pr/issue/run list` tables into ` | `-separated rows.
 
+pub mod build;
 pub mod cargo;
 pub mod describe;
 pub mod diff;
 pub mod git;
 pub mod go;
 pub mod html;
+pub mod infra;
 pub mod jsdiag;
 pub mod json;
 pub mod jspkg;

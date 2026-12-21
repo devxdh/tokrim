@@ -648,3 +648,132 @@ Checked 1 file in 4ms. Found 2 warnings.\n";
     assert!(out.contains("x2"));
     assert!(out.contains("Checked 1 file"));
 }
+
+#[test]
+fn infra_transformer_compacts_golangci_lint_and_terraform_plan() {
+    use tokrim::transformer::infra::InfraTransformer;
+
+    let lint_raw = "\
+pkg/a.go:10:5: Error return value is not checked (errcheck)\n\
+pkg/a.go:22:5: Error return value is not checked (errcheck)\n\
+pkg/b.go:4:2: unused variable foo (unused)\n";
+    let lint_res = InfraTransformer.transform(
+        lint_raw.as_bytes(),
+        &TransformContext {
+            tool: "golangci-lint",
+            args: &s(&["run"]),
+        },
+    );
+    let lint_out = String::from_utf8(lint_res.output).unwrap();
+    assert!(lint_res.compacted);
+    assert!(
+        lint_out
+            .contains("pkg/a.go (x2, lines 10, 22): Error return value is not checked (errcheck)")
+    );
+    assert!(lint_out.contains("pkg/b.go:4:2: unused variable foo (unused)"));
+
+    let tf_raw = "\
+aws_vpc.main: Refreshing state... [id=vpc-123]\n\
+aws_subnet.a: Refreshing state... [id=subnet-456]\n\
+Terraform used the selected providers to generate the following execution plan.\n\
+Resource actions are indicated with the following symbols:\n\
+  ~ update in-place\n\
+  # aws_instance.web will be updated in-place\n\
+  ~ resource \"aws_instance\" \"web\" {\n\
+        id            = \"i-abc\"\n\
+        ami           = \"ami-123\"\n\
+      ~ instance_type = \"t3.small\" -> \"t3.medium\"\n\
+        # (10 unchanged attributes hidden)\n\
+    }\n\
+Plan: 0 to add, 1 to change, 0 to destroy.\n\
+╷\n\
+│ Warning: Deprecated attribute\n\
+╵\n";
+    let tf_res = InfraTransformer.transform(
+        tf_raw.as_bytes(),
+        &TransformContext {
+            tool: "terraform",
+            args: &s(&["plan"]),
+        },
+    );
+    let tf_out = String::from_utf8(tf_res.output).unwrap();
+    assert!(tf_res.compacted);
+    assert!(!tf_out.contains("Refreshing state"));
+    assert!(!tf_out.contains("ami-123"));
+    assert!(tf_out.contains("# aws_instance.web will be updated in-place"));
+    assert!(tf_out.contains("~ instance_type = \"t3.small\" -> \"t3.medium\""));
+    assert!(tf_out.contains("Plan: 0 to add, 1 to change, 0 to destroy."));
+    assert!(tf_out.contains("Warning: Deprecated attribute"));
+}
+
+#[test]
+fn build_transformer_compacts_ctest_ninja_and_jvm_output() {
+    use tokrim::transformer::build::BuildTransformer;
+
+    let ctest_raw = "\
+Test project /tmp/cpp-bench/build\n\
+      Start  1: pass_1\n\
+ 1/2 Test  #1: pass_1 ...........................   Passed    0.00 sec\n\
+      Start  2: fail_case\n\
+ 2/2 Test  #2: fail_case ........................***Failed    0.00 sec\n\
+assertion failed: expected 42 got 7\n\
+50% tests passed, 1 tests failed out of 2\n";
+    let ct_res = BuildTransformer.transform(
+        ctest_raw.as_bytes(),
+        &TransformContext {
+            tool: "ctest",
+            args: &s(&["--output-on-failure"]),
+        },
+    );
+    let ct_out = String::from_utf8(ct_res.output).unwrap();
+    assert!(ct_res.compacted);
+    assert!(!ct_out.contains("pass_1"));
+    assert!(ct_out.contains("FAIL #26 fail_case") || ct_out.contains("FAIL #2 fail_case"));
+    assert!(ct_out.contains("assertion failed: expected 42 got 7"));
+    assert!(ct_out.contains("ctest: 1 passed, 1 failed"));
+
+    let ninja_raw = "\
+ninja: Entering directory `build'\n\
+[1/4] Building C object ok.c.o\n\
+ok.c: In function ‘main’:\n\
+ok.c:2:34: warning: unused variable ‘u’ [-Wunused-variable]\n\
+    2 | int main(void) { int u=1; }\n\
+      |                      ^\n\
+ok.c:5:34: warning: unused variable ‘u’ [-Wunused-variable]\n\
+[2/4] Linking C executable app\n\
+ok.c:9:1: error: expected ';' before '}' token\n";
+    let n_res = BuildTransformer.transform(
+        ninja_raw.as_bytes(),
+        &TransformContext {
+            tool: "ninja",
+            args: &s(&["-C", "build"]),
+        },
+    );
+    let n_out = String::from_utf8(n_res.output).unwrap();
+    assert!(n_res.compacted);
+    assert!(!n_out.contains("Entering directory"));
+    assert!(n_out.contains("ok.c (x2, lines 2, 5): warning: unused variable"));
+    assert!(n_out.contains("error: expected ';' before '}' token"));
+    assert!(n_out.contains("(2 build steps)"));
+
+    let mvn_raw = "\
+[INFO] ------------------------------------------------------------------------\n\
+Downloading from central: https://repo.maven.apache.org/foo.jar\n\
+Downloaded from central: https://repo.maven.apache.org/foo.jar (12 KB)\n\
+> Task :compileJava UP-TO-DATE\n\
+[ERROR] Tests run: 10, Failures: 1, Errors: 0, Skipped: 0\n\
+[INFO] BUILD FAILURE\n";
+    let m_res = BuildTransformer.transform(
+        mvn_raw.as_bytes(),
+        &TransformContext {
+            tool: "mvn",
+            args: &s(&["test"]),
+        },
+    );
+    let m_out = String::from_utf8(m_res.output).unwrap();
+    assert!(m_res.compacted);
+    assert!(!m_out.contains("Downloading from central"));
+    assert!(!m_out.contains("UP-TO-DATE"));
+    assert!(m_out.contains("[ERROR] Tests run: 10, Failures: 1"));
+    assert!(m_out.contains("BUILD FAILURE"));
+}

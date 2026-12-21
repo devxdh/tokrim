@@ -1,0 +1,398 @@
+//! Compactor for Java/Kotlin and C/C++ build and test runners:
+//! - `mvn`/`mvnw` & `gradle`/`gradlew`: strips `Downloading from ...`, `Progress`, and
+//!   `UP-TO-DATE` / `NO-SOURCE` / `FROM-CACHE` noise while preserving 100% of errors, failures,
+//!   and `Tests run:` / `BUILD` summaries.
+//! - `ctest`: drops `Start  N:` and passing rows while keeping 100% of failed tests, failure
+//!   output blocks, and the `% tests passed` summary.
+//! - `make` / `ninja`: drops `[N/M] Building/Linking ...` progress and compiler code gutters,
+//!   groups repeated compiler warnings per `(file, message)`, and keeps 100% of errors/linker fails.
+
+use crate::transformer::logs::strip_ansi;
+use crate::transformer::{TransformContext, TransformResult, Transformer, collapse_blank_lines};
+
+/// Compacts `mvn`, `gradle`, `ctest`, `make`, and `ninja` output.
+pub struct BuildTransformer;
+
+impl Transformer for BuildTransformer {
+    fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult {
+        let Ok(raw_text) = std::str::from_utf8(input) else {
+            return TransformResult {
+                output: input.to_vec(),
+                compacted: false,
+            };
+        };
+
+        let text = strip_ansi(raw_text);
+        let cleaned = match ctx.tool {
+            "ctest" => compact_ctest(&text),
+            "make" | "ninja" => compact_make_ninja(&text),
+            "mvn" | "mvnw" | "gradle" | "gradlew" => compact_jvm(&text),
+            _ => text,
+        };
+        let out = cleaned.into_bytes();
+        let compacted = out.len() != input.len() || out.as_slice() != input;
+        TransformResult {
+            output: out,
+            compacted,
+        }
+    }
+}
+
+fn compact_ctest(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() / 4);
+    let mut test_buf: Vec<String> = Vec::new();
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+    let mut saw_ctest = false;
+    let mut in_failed_list = false;
+    let mut saw_fail_summary = false;
+
+    for raw in input.lines() {
+        let line = raw
+            .trim_end_matches('\r')
+            .rsplit('\r')
+            .next()
+            .unwrap_or("")
+            .trim_end();
+        let trimmed = line.trim();
+
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        // Skip redundant `The following tests FAILED:` list when we already printed each failure.
+        if trimmed == "The following tests FAILED:" {
+            saw_ctest = true;
+            in_failed_list = true;
+            continue;
+        }
+        if in_failed_list {
+            if trimmed.starts_with("Errors while running CTest") {
+                in_failed_list = false;
+            }
+            continue;
+        }
+
+        // Skip verbose CTest preamble boilerplate.
+        if trimmed.starts_with("UpdateCTestConfiguration")
+            || trimmed.starts_with("Test project ")
+            || trimmed.starts_with("Constructing a list of tests")
+            || trimmed.starts_with("Done constructing a list of tests")
+            || trimmed.starts_with("Updating test list for fixtures")
+            || trimmed.starts_with("Added ") && trimmed.contains("to meet fixture requirements")
+            || trimmed.starts_with("Checking test dependency graph")
+            || trimmed.starts_with("Total Test time ")
+            || trimmed.starts_with("Errors while running CTest")
+        {
+            saw_ctest = true;
+            continue;
+        }
+
+        // Drop duplicate native `% tests passed` summary line (replaced by compact `ctest:` footer).
+        if trimmed.contains("% tests passed,") {
+            saw_ctest = true;
+            saw_fail_summary = true;
+            continue;
+        }
+
+        // Start a new test block (verbose `test N` or standard `Start  N: name`).
+        if (trimmed.starts_with("test ") && trimmed[5..].chars().all(|c| c.is_ascii_digit()))
+            || (trimmed.starts_with("Start ") && trimmed.contains(':'))
+        {
+            saw_ctest = true;
+            test_buf.clear();
+            continue;
+        }
+
+        // Result line: ` 1/26 Test  #1: pass_1 ......   Passed    0.00 sec`
+        if trimmed.contains(" Test ") && trimmed.contains(" Passed ") && trimmed.ends_with(" sec") {
+            saw_ctest = true;
+            passed += 1;
+            test_buf.clear();
+            continue;
+        }
+        if trimmed.contains(" Test ") && trimmed.contains("Failed") {
+            saw_ctest = true;
+            failed += 1;
+            out.push_str(&format_ctest_fail_header(trimmed));
+            out.push('\n');
+            for b in test_buf.drain(..) {
+                let bt = b.trim();
+                // Drop verbose per-test metadata noise while preserving actual failure output.
+                if bt.contains(": Test command:")
+                    || bt.contains(": Working Directory:")
+                    || bt.contains(": Test timeout computed to be:")
+                {
+                    continue;
+                }
+                out.push_str(&b);
+                out.push('\n');
+            }
+            continue;
+        }
+
+        // Buffer per-test lines during verbose `-V` runs so passing test logs can be dropped.
+        if is_ctest_verbose_line(trimmed) {
+            saw_ctest = true;
+            test_buf.push(line.to_string());
+            continue;
+        }
+
+        // Preserve any failure output lines emitted after `***Failed` (standard `--output-on-failure`).
+        out.push_str(line);
+        out.push('\n');
+    }
+
+    if !saw_ctest {
+        return input.to_string();
+    }
+
+    if passed > 0 || failed > 0 || saw_fail_summary {
+        out.push_str(&format!("ctest: {passed} passed, {failed} failed\n"));
+    }
+    collapse_blank_lines(&out)
+}
+
+fn is_ctest_verbose_line(trimmed: &str) -> bool {
+    if let Some((prefix, _)) = trimmed.split_once(": ") {
+        return !prefix.is_empty() && prefix.bytes().all(|b| b.is_ascii_digit());
+    }
+    false
+}
+
+/// Converts `26/26 Test #26: fail_case ........................***Failed    0.00 sec`
+/// into `FAIL #26 fail_case (0.00 sec)`.
+fn format_ctest_fail_header(trimmed: &str) -> String {
+    if let Some((_, rest)) = trimmed.split_once("Test ")
+        && let Some((id_part, after_id)) = rest.split_once(':')
+    {
+        let id = id_part.trim();
+        let after_trim = after_id.trim();
+        let name = after_trim
+            .split("...")
+            .next()
+            .unwrap_or(after_trim)
+            .split_whitespace()
+            .next()
+            .unwrap_or(after_trim);
+        if let Some((_, tail)) = after_trim.split_once("Failed") {
+            let dur = tail.trim();
+            if !dur.is_empty() {
+                return format!("FAIL {id} {name} ({dur})");
+            }
+        }
+        return format!("FAIL {id} {name}");
+    }
+    trimmed.to_string()
+}
+
+struct CompilerWarn {
+    file: String,
+    msg: String,
+    raw_single: String,
+    lines: Vec<String>,
+}
+
+fn compact_make_ninja(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() / 2);
+    let mut warns: Vec<CompilerWarn> = Vec::new();
+    let mut steps = 0usize;
+    let mut skip_snippet = false;
+
+    for raw in input.lines() {
+        let line = raw
+            .trim_end_matches('\r')
+            .rsplit('\r')
+            .next()
+            .unwrap_or("")
+            .trim_end();
+        let trimmed = line.trim();
+
+        if trimmed.is_empty() {
+            skip_snippet = false;
+            continue;
+        }
+
+        // Skip GCC/Clang source-code snippet & caret lines right after a grouped warning.
+        if skip_snippet && (trimmed.contains(" | ") || trimmed.starts_with('|')) {
+            continue;
+        }
+        skip_snippet = false;
+
+        // Collapse Ninja `[N/M] Building ...` / `Linking ...` progress lines.
+        if is_ninja_progress(trimmed) {
+            steps += 1;
+            continue;
+        }
+
+        // Drop `Entering/Leaving directory` noise.
+        if trimmed.starts_with("ninja: Entering directory")
+            || trimmed.starts_with("ninja: Leaving directory")
+            || trimmed.contains("Entering directory '")
+            || trimmed.contains("Leaving directory '")
+        {
+            continue;
+        }
+
+        // Drop redundant `In function '...'` headers when warnings are grouped.
+        if trimmed.contains(": In function ") {
+            continue;
+        }
+
+        // Group repeated compiler warnings (`file.c:2:34: warning: msg`).
+        if let Some((file, line_no, msg)) = parse_cc_warning(trimmed) {
+            skip_snippet = true;
+            if let Some(w) = warns.iter_mut().find(|w| w.file == file && w.msg == msg) {
+                w.lines.push(line_no.to_string());
+            } else {
+                warns.push(CompilerWarn {
+                    file: file.to_string(),
+                    msg: msg.to_string(),
+                    raw_single: trimmed.to_string(),
+                    lines: vec![line_no.to_string()],
+                });
+            }
+            continue;
+        }
+
+        // Always keep errors, linker failures, and unexpected lines verbatim.
+        out.push_str(line);
+        out.push('\n');
+    }
+
+    for w in &warns {
+        if w.lines.len() == 1 {
+            out.push_str(&w.raw_single);
+            out.push('\n');
+        } else {
+            let lines_str = if w.lines.len() <= 8 {
+                w.lines.join(", ")
+            } else {
+                format!("{}, +{} more", w.lines[..8].join(", "), w.lines.len() - 8)
+            };
+            out.push_str(&format!(
+                "{} (x{}, lines {lines_str}): warning: {}\n",
+                w.file,
+                w.lines.len(),
+                w.msg
+            ));
+        }
+    }
+
+    if steps > 0 {
+        out.push_str(&format!("({steps} build steps)\n"));
+    }
+
+    let collapsed = collapse_blank_lines(&out);
+    if collapsed.trim().is_empty() {
+        input.to_string()
+    } else {
+        collapsed
+    }
+}
+
+fn is_ninja_progress(trimmed: &str) -> bool {
+    if !trimmed.starts_with('[') {
+        return false;
+    }
+    let Some((bracket, rest)) = trimmed[1..].split_once(']') else {
+        return false;
+    };
+    let Some((cur, total)) = bracket.split_once('/') else {
+        return false;
+    };
+    !cur.is_empty()
+        && !total.is_empty()
+        && cur.bytes().all(|b| b.is_ascii_digit())
+        && total.bytes().all(|b| b.is_ascii_digit())
+        && rest.starts_with(' ')
+}
+
+/// Parses GCC/Clang `file.c:2:34: warning: msg` into `(file, line, msg)`.
+fn parse_cc_warning(trimmed: &str) -> Option<(&str, &str, &str)> {
+    let (loc, msg) = trimmed.split_once(": warning: ")?;
+    let mut parts = loc.rsplitn(3, ':');
+    let col = parts.next()?;
+    let line = parts.next()?;
+    let file = parts.next()?;
+    if file.is_empty()
+        || line.is_empty()
+        || col.is_empty()
+        || !line.chars().all(|c| c.is_ascii_digit())
+        || !col.chars().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((file, line, msg))
+}
+
+fn compact_jvm(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() / 2);
+    let mut skipped_downloads = 0usize;
+    let mut skipped_tasks = 0usize;
+
+    for raw in input.lines() {
+        let line = raw
+            .trim_end_matches('\r')
+            .rsplit('\r')
+            .next()
+            .unwrap_or("")
+            .trim_end();
+        let trimmed = line.trim();
+
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        // Maven / Gradle download & progress noise.
+        if trimmed.starts_with("Downloading from ")
+            || trimmed.starts_with("Downloaded from ")
+            || trimmed.starts_with("Progress (")
+            || trimmed.starts_with("[INFO] Downloading ")
+            || trimmed.starts_with("[INFO] Downloaded ")
+        {
+            skipped_downloads += 1;
+            continue;
+        }
+
+        // Gradle unchanged tasks.
+        if trimmed.starts_with("> Task ")
+            && (trimmed.ends_with(" UP-TO-DATE")
+                || trimmed.ends_with(" NO-SOURCE")
+                || trimmed.ends_with(" FROM-CACHE"))
+        {
+            skipped_tasks += 1;
+            continue;
+        }
+
+        // Maven decorative horizontal rule lines (`[INFO] -------`).
+        if let Some(rest) = trimmed.strip_prefix("[INFO] ")
+            && rest.len() >= 10
+            && rest.bytes().all(|b| b == b'-')
+        {
+            continue;
+        }
+
+        // Preserve all errors, failures, test counts, and build summaries.
+        out.push_str(line);
+        out.push('\n');
+    }
+
+    if skipped_downloads > 0 || skipped_tasks > 0 {
+        let mut notes = Vec::new();
+        if skipped_downloads > 0 {
+            notes.push(format!("{skipped_downloads} download lines omitted"));
+        }
+        if skipped_tasks > 0 {
+            notes.push(format!("{skipped_tasks} cached/up-to-date tasks omitted"));
+        }
+        out.push_str(&format!("({})\n", notes.join(", ")));
+    }
+
+    let collapsed = collapse_blank_lines(&out);
+    if collapsed.trim().is_empty() {
+        input.to_string()
+    } else {
+        collapsed
+    }
+}

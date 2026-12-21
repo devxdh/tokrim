@@ -584,6 +584,33 @@
           "capture_both": true
         }
       ]
+    },
+    {
+      "id": "cpp",
+      "title": "C/C++ Build & Test (`ninja`, `ctest`) Benchmark Report",
+      "report_path": "reports/cpp.md",
+      "requires_bin": "ctest",
+      "cwd": "/tmp/cpp-bench",
+      "preflight": ["test", "-d", "/tmp/cpp-bench/build"],
+      "notes": [
+        "Runs against `/tmp/cpp-bench` (25 passing tests, 1 failing test with stdout, repeated GCC warnings).",
+        "All targets use `capture_both: true` so both `stdout` and `stderr` are measured fairly.",
+        "`tkr` collapses passing `ctest` rows and `ninja` build steps while keeping 100% of failures, errors, and grouped compiler warnings."
+      ],
+      "targets": [
+        {
+          "category": "ninja",
+          "name": "ninja_build",
+          "cmd": ["ninja", "-C", "build"],
+          "capture_both": true
+        },
+        {
+          "category": "ctest",
+          "name": "ctest_run",
+          "cmd": ["ctest", "--test-dir", "build", "--output-on-failure"],
+          "capture_both": true
+        }
+      ]
     }
   ]
 }

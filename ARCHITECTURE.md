@@ -11,7 +11,9 @@
 5. **Git CLI (`git`)**: read-only `diff`, `show`, `log`, `status`, `branch` (listing only), and `stash list/show`.
 6. **Python (`pytest`, `ruff`, `mypy`, `pip`/`pip3`, `uv`)**: `pytest` output plus dual-stream `ruff` (`check`, `format --check`), `mypy`, `pip`/`pip3` (`list`, `install`), and `uv` (`sync`, `pip list/install/check`).
 7. **Cargo (`cargo`)**: dual-stream `test`/`t`, `build`/`b`, `check`/`c`, `clippy`, `doc`, `bench`, and `fmt --check`.
-8. **Go (`go`)**: dual-stream `test`, `build`, `vet`, and `doc` (without `-json`).
+8. **Go (`go`, `golangci-lint`)**: dual-stream `test`, `build`, `vet`, `doc`, and `golangci-lint run`.
+9. **Infra & Cloud (`terraform`, `tofu`, `aws`, `gcloud`, `az`)**: `terraform`/`tofu` (`plan`, `validate`, `show`, `output`) dual-stream diff/error cleaner plus read-only JSON compaction for `aws`/`gcloud`/`az`.
+10. **JVM & C/C++ Build/Test (`mvn`/`mvnw`, `gradle`/`gradlew`, `ctest`, `make`, `ninja`)**: dual-stream cleaner collapsing downloads, unchanged tasks, passing tests, and build steps while keeping errors and grouped warnings.
 9. **JS/TS Test Runners (`vitest`, `jest`, `bun test`, `node --test`)**: dual-stream test output (without `--watch`, `--ui`, `--json`, machine reporters).
 10. **JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier --check`)**: dual-stream compiler, linter, and format-check output (read-only only).
 11. **JS/TS Runners, Package Ops & Bundlers (`npm`, `npx`, `pnpm`, `yarn`, `bun`, `vite build`, `esbuild`, `next`)**: delegates test/lint output, strips funding/progress noise, and collapses bundler assets.
