@@ -241,7 +241,26 @@ No. It is a small compiled Rust program running locally on your machine with no 
 `curl` only downloads the initial HTML page. If a page has no content before JavaScript runs, `tkr` falls back to its title and meta description.
 
 **Can I use `tkr` together with `rtk`?**  
-Yes. Run `tkr init --exclude-rtk` so `rtk` skips the 17 tools that `tkr` handles instead of wrapping them twice.
+Yes. Run `tkr init --exclude-rtk` so `rtk` skips the 29 tools that `tkr` handles instead of wrapping them twice.
+
+**How do I see my savings or health check?**  
+Run `tkr stats` (per-tool breakdown + est. `$` saved, or `tkr stats --json`) and `tkr doctor` (supports `--quiet` and `--json` with exact copy-paste fix commands).
+
+---
+
+## Remote & Container Setup
+
+`tkr` runs wherever your agent executes shell commands and reads config files:
+
+- **SSH / Remote Linux hosts** (Antigravity, Claude Code, Codex, OpenCode, Cursor, Windsurf): install `tkr` **on the remote host** (not your laptop), then run `tkr init --yes --hook`. On Antigravity SSH, hooks write the full binary path into `hooks.json` so they work even with minimal non-interactive `PATH`. If you edited `~/.bashrc` or `~/.zshrc`, reconnect your SSH server.
+- **Antigravity Remote Control** (browser/mobile → your local machine): already works out of the box since execution stays local.
+- **Antigravity Remote Agents** (cloud sandbox / `agy --remote-agent`): each session starts fresh, so put the install command in **Project Settings → Environment → Setup script** or `.agents/environment.json`:
+  ```json
+  {
+    "install": "curl -fsSL https://raw.githubusercontent.com/devxdh/tokrim/main/install.sh | sh && \"$HOME/.local/bin/tkr\" init --agy --hook --yes"
+  }
+  ```
+- **Devcontainers / Codespaces**: add the same command to `postCreateCommand` in `.devcontainer/devcontainer.json` (swap `--agy --hook` for `--claude --hook`, `--codex`, `--opencode`, `--cursor`, or `--windsurf` — or omit it to auto-detect installed agents).
 
 ---
 
