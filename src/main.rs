@@ -316,23 +316,25 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
         return raw;
     }
 
-    let out_bytes = match spill::maybe_spill(&raw, &transformed.output, tool, &cfg) {
+    let (out_bytes, spilled) = match spill::maybe_spill(&raw, &transformed.output, tool, &cfg) {
         Ok(outcome) => {
+            let has_ptr = outcome.pointer.is_some();
             if !cfg.pointer_on_stdout
                 && let Some(ptr) = outcome.pointer
             {
                 eprintln!("{}", ptr);
             }
-            outcome.output
+            (outcome.output, has_ptr)
         }
-        Err(_) => transformed.output,
+        Err(_) => (transformed.output, false),
     };
 
-    let _ = stats::record_tool_to_path(
+    let _ = stats::record_run_to_path(
         &stats::default_stats_path(),
         tool,
         raw.len(),
         out_bytes.len(),
+        spilled,
     );
     out_bytes
 }

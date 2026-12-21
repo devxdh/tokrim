@@ -63,7 +63,7 @@ src/
 ├── router.rs               # Core routing, bypass dispatch, and tkr pipe payload sniffer
 ├── router/tools.rs         # Tool-specific flag parsers and allowlists (gh/glab/kubectl/curl/wget)
 ├── spill.rs                # 0700/0600 .raw persistence, 24h TTL pruning, Tier-2 error capping
-├── stats.rs                # Append-only savings log (stats.tsv) and tkr stats summary
+├── stats.rs                # Append-only savings/spill log (stats.tsv) and tkr stats card UI (--tool, --json, --no-color)
 ├── init.rs                 # tkr init (global & --project rules, --code-mode) and tkr doctor
 ├── init/hooks.rs           # PreToolUse hook installers for Antigravity and Claude Code
 ├── hook.rs                 # tkr hook <antigravity|claude> PreToolUse command rewriting

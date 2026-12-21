@@ -52,7 +52,7 @@ cargo build --release --locked
 | `src/transformer/jspkg.rs` | `npm`/`npx`/`pnpm`/`yarn`/`bun` scripts (delegating to `jstest`/`jsdiag`), pkg ops, and `vite`/`esbuild`/`next` builds |
 | `src/transformer/list.rs` | `gh`/`glab`/`kubectl`/`docker` list, `search`, `gh pr checks`, and `gh run view` compactor |
 | `src/spill.rs` | Private `.raw` spill persistence (`0700`/`0600`), 24h TTL cleanup, drop-summary metadata |
-| `src/stats.rs` & `src/update.rs` | Append-only `stats.tsv` tracker (`tkr stats`) and cached non-blocking update check |
+| `src/stats.rs` & `src/update.rs` | Append-only `stats.tsv` tracker (`tkr stats` card UI, spills, `--tool`, `--json`) and cached non-blocking update check |
 | `src/init.rs`, `init/rules.rs`, `init/doctor.rs`, `init/hooks.rs`, `init/rtk.rs`, `hook.rs` | `tkr init` (native Antigravity plugin + tagged global files), `tkr doctor`, `rtk` coexistence, `PreToolUse` hook |
 | `src/completions.rs` | Static `bash`, `zsh`, `fish`, and `powershell` completion scripts |
 | `tests/*.rs` | Dedicated offline suites (`router_and_cli`, `lang_routing`, `transformer_text`, `transformer_lang`, `transformer_structured`, `spill_and_init`) + `live_integration_tests` |
