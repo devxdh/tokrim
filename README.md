@@ -127,7 +127,7 @@ brew install devxdh/tap/tkr
 # Cargo (Rust users)
 cargo install tokrim
 
-# Direct installer with SHA-256 checksum verification (Linux & macOS)
+# Direct installer with SHA-256 checksum verification (Linux, macOS, & Android/Termux)
 curl -fsSL https://raw.githubusercontent.com/devxdh/tokrim/main/install.sh | bash
 ```
 

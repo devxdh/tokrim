@@ -3,8 +3,21 @@ set -euo pipefail
 
 REPO="devxdh/tokrim"
 BIN_NAME="tkr"
-INSTALL_DIR="${TOKRIM_INSTALL_DIR:-$HOME/.local/bin}"
 VERSION="${TOKRIM_VERSION:-latest}"
+
+is_android_termux() {
+  [ "$(uname -o 2>/dev/null || true)" = "Android" ] \
+    || [ -n "${TERMUX_VERSION:-}" ] \
+    || [ -d /data/data/com.termux ]
+}
+
+if [ -n "${TOKRIM_INSTALL_DIR:-}" ]; then
+  INSTALL_DIR="$TOKRIM_INSTALL_DIR"
+elif is_android_termux && [ -n "${PREFIX:-}" ]; then
+  INSTALL_DIR="${PREFIX}/bin"
+else
+  INSTALL_DIR="${HOME}/.local/bin"
+fi
 
 detect_target() {
   local os arch
@@ -15,7 +28,13 @@ detect_target() {
     Linux)
       case "$arch" in
         x86_64|amd64) echo "x86_64-unknown-linux-gnu" ;;
-        aarch64|arm64) echo "aarch64-unknown-linux-gnu" ;;
+        aarch64|arm64)
+          if is_android_termux; then
+            echo "aarch64-linux-android"
+          else
+            echo "aarch64-unknown-linux-gnu"
+          fi
+          ;;
         *) echo "Unsupported Linux architecture: $arch" >&2; exit 1 ;;
       esac
       ;;
