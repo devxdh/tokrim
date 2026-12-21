@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/devxdh/tokrim/compare/v1.9.0...v1.10.0) (2026-12-21)
+
+
+### Features
+
+* add cursor/codex hooks, opencode plugin, and slim rules ([#85](https://github.com/devxdh/tokrim/issues/85)) ([1d963b1](https://github.com/devxdh/tokrim/commit/1d963b1c66a4d7036067f76ac8fbc4e06fb49e9c))
+
 ## [1.9.0](https://github.com/devxdh/tokrim/compare/v1.8.0...v1.9.0) (2026-12-21)
 
 
