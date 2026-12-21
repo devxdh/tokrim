@@ -1,0 +1,104 @@
+I001 [*] Import block is un-sorted or un-formatted
+ --> app.py:1:1
+  |
+1 | / import os
+2 | | import sys
+3 | | import json
+  | |___________^
+4 |
+5 |   def greet(name: str) -> int:
+  |
+help: Organize imports
+  |
+1 + import json
+2 | import os
+3 | import sys
+  - import json
+4 |
+5 +
+6 | def greet(name: str) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> app.py:1:8
+  |
+1 | import os
+  |        ^^
+2 | import sys
+3 | import json
+  |
+help: Remove unused import: `os`
+  |
+  - import os
+1 | import sys
+  |
+
+F401 [*] `sys` imported but unused
+ --> app.py:2:8
+  |
+1 | import os
+2 | import sys
+  |        ^^^
+3 | import json
+  |
+help: Remove unused import: `sys`
+  |
+1 | import os
+  - import sys
+2 | import json
+  |
+
+F401 [*] `json` imported but unused
+ --> app.py:3:8
+  |
+1 | import os
+2 | import sys
+3 | import json
+  |        ^^^^
+4 |
+5 | def greet(name: str) -> int:
+  |
+help: Remove unused import: `json`
+  |
+2 | import sys
+  - import json
+3 |
+  |
+
+F841 Local variable `x` is assigned to but never used
+ --> app.py:6:5
+  |
+5 | def greet(name: str) -> int:
+6 |     x = 1
+  |     ^
+7 |     y = 2
+8 |     if name == None:
+  |
+help: Remove assignment to unused variable `x`
+  |
+5 | def greet(name: str) -> int:
+  -     x = 1
+6 |     y = 2
+  |
+note: This is an unsafe fix and may change runtime behavior
+
+F841 Local variable `y` is assigned to but never used
+ --> app.py:7:5
+  |
+5 | def greet(name: str) -> int:
+6 |     x = 1
+7 |     y = 2
+  |     ^
+8 |     if name == None:
+9 |         return "bad"
+  |
+help: Remove assignment to unused variable `y`
+  |
+6 |     x = 1
+  -     y = 2
+7 |     if name == None:
+  |
+note: This is an unsafe fix and may change runtime behavior
+
+Found 6 errors.
+[*] 4 fixable with `--fix` (2 unsafe fixes available with `--fix --unsafe-fixes`).

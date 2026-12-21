@@ -777,3 +777,120 @@ Downloaded from central: https://repo.maven.apache.org/foo.jar (12 KB)\n\
     assert!(m_out.contains("[ERROR] Tests run: 10, Failures: 1"));
     assert!(m_out.contains("BUILD FAILURE"));
 }
+
+#[test]
+fn infra_transformer_compacts_captured_tofu_and_golangci_fixtures() {
+    use tokrim::transformer::infra::InfraTransformer;
+
+    let tofu_raw = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/tofu_plan.txt"
+    ))
+    .unwrap();
+    let tofu_res = InfraTransformer.transform(
+        &tofu_raw,
+        &TransformContext {
+            tool: "tofu",
+            args: &s(&["plan", "-no-color"]),
+        },
+    );
+    let tofu_out = String::from_utf8(tofu_res.output).unwrap();
+    assert!(tofu_res.compacted);
+    assert!(
+        tofu_out.len() * 2 < tofu_raw.len(),
+        "expected >50% cut on tofu_plan.txt, got {} -> {}",
+        tofu_raw.len(),
+        tofu_out.len()
+    );
+    assert!(!tofu_out.contains("known after apply)"));
+    assert!(!tofu_out.contains("Note: You didn't use the -out option"));
+    assert!(tofu_out.contains("# local_file.config will be created"));
+    assert!(tofu_out.contains("# null_resource.deploy will be created"));
+    assert!(tofu_out.contains("Plan: 2 to add, 0 to change, 0 to destroy."));
+
+    let gl_raw = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/golangci_lint_run.txt"
+    ))
+    .unwrap();
+    let gl_res = InfraTransformer.transform(
+        &gl_raw,
+        &TransformContext {
+            tool: "golangci-lint",
+            args: &s(&["run"]),
+        },
+    );
+    let gl_out = String::from_utf8(gl_res.output).unwrap();
+    assert!(gl_out.contains("app.go:16:6: func `unusedHelper` is unused (unused)"));
+}
+
+#[test]
+fn real_lab_fixtures_compact_without_dropping_errors() {
+    use tokrim::transformer::build::BuildTransformer;
+    use tokrim::transformer::pytool::PyToolTransformer;
+
+    let base = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
+
+    let ctest_raw = std::fs::read(format!("{base}ctest_run.txt")).unwrap();
+    let ctest_res = BuildTransformer.transform(
+        &ctest_raw,
+        &TransformContext {
+            tool: "ctest",
+            args: &s(&["--output-on-failure"]),
+        },
+    );
+    let ctest_out = String::from_utf8(ctest_res.output).unwrap();
+    assert!(ctest_res.compacted);
+    assert!(ctest_out.contains("FAIL #26 fail_case"));
+    assert!(ctest_out.contains("expected 42 got 7"));
+    assert!(ctest_out.contains("ctest: 25 passed, 1 failed"));
+
+    let ctest_v_raw = std::fs::read(format!("{base}ctest_verbose.txt")).unwrap();
+    let ctest_v_res = BuildTransformer.transform(
+        &ctest_v_raw,
+        &TransformContext {
+            tool: "ctest",
+            args: &s(&["-V"]),
+        },
+    );
+    let ctest_v_out = String::from_utf8(ctest_v_res.output).unwrap();
+    assert!(ctest_v_res.compacted);
+    assert!(ctest_v_out.len() * 10 < ctest_v_raw.len());
+    assert!(ctest_v_out.contains("expected 42 got 7"));
+
+    let ninja_raw = std::fs::read(format!("{base}ninja_build.txt")).unwrap();
+    let ninja_res = BuildTransformer.transform(
+        &ninja_raw,
+        &TransformContext {
+            tool: "ninja",
+            args: &s(&["-C", "build"]),
+        },
+    );
+    let ninja_out = String::from_utf8(ninja_res.output).unwrap();
+    assert!(ninja_res.compacted);
+    assert!(ninja_out.contains("unused variable"));
+    assert!(ninja_out.contains("(4 build steps)"));
+
+    let ruff_raw = std::fs::read(format!("{base}ruff_check.txt")).unwrap();
+    let ruff_res = PyToolTransformer.transform(
+        &ruff_raw,
+        &TransformContext {
+            tool: "ruff",
+            args: &s(&["check", "."]),
+        },
+    );
+    let ruff_out = String::from_utf8(ruff_res.output).unwrap();
+    assert!(ruff_res.compacted);
+    assert!(ruff_out.contains("F401"));
+
+    let mypy_raw = std::fs::read(format!("{base}mypy_check.txt")).unwrap();
+    let mypy_res = PyToolTransformer.transform(
+        &mypy_raw,
+        &TransformContext {
+            tool: "mypy",
+            args: &s(&["app.py"]),
+        },
+    );
+    let mypy_out = String::from_utf8(mypy_res.output).unwrap();
+    assert!(mypy_out.contains("error:"));
+}

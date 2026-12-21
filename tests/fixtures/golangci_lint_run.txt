@@ -1,0 +1,3 @@
+app.go:16:6: func `unusedHelper` is unused (unused)
+func unusedHelper() int {
+     ^
