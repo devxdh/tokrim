@@ -687,3 +687,32 @@ fn doctor_and_stats_json_emit_valid_json() {
     assert!(doc_json.get("binaries_total").is_some());
     assert!(doc_json.get("warnings").is_some());
 }
+
+#[test]
+fn stats_ui_tracks_spills_and_renders_plain_card() {
+    let dir = std::env::temp_dir().join(format!("tokrim-stats-ui-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("stats.tsv");
+
+    tokrim::stats::record_to_path(&path, 1_000, 500).unwrap();
+    tokrim::stats::record_run_to_path(&path, "gh", 40_000, 4_000, true).unwrap();
+    tokrim::stats::record_run_to_path(&path, "cargo", 10_000, 500, false).unwrap();
+
+    let detailed = tokrim::stats::read_detailed_from_path(&path).unwrap();
+    assert_eq!(detailed.total.runs, 3);
+    assert_eq!(detailed.total_spills, 1);
+    assert_eq!(detailed.legacy_runs, 1);
+    assert_eq!(detailed.by_tool[0].tool, "gh");
+    assert_eq!(detailed.by_tool[0].spills, 1);
+
+    let card = tokrim::stats::render_stats_card(&detailed, None, false);
+    assert!(!card.contains("\x1b["), "no ANSI escapes when color=false");
+    assert!(card.contains("gh"));
+    assert!(card.contains("cargo"));
+    assert!(card.contains('█'));
+    assert!(card.contains("1 legacy run(s)"));
+    assert!(card.contains("Est. tokens = saved bytes / 4"));
+
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -28,7 +28,7 @@ src/
   router.rs                 # Core routing (`parse_invocation`, `should_bypass`, `select_pipeline`, `sniff_pipe_pipeline`)
   router/tools.rs           # Tool-specific flag parsers and allowlists (40 tools incl. go, infra, cloud, JVM, C/C++, Python, JS/TS)
   spill.rs                  # 0700/0600 raw log persistence, 24h TTL cleanup, error-focused Tier-2 cap
-  stats.rs                  # Append-only savings log (`stats.tsv`) and `tkr stats` summary
+  stats.rs                  # Append-only savings/spill log (`stats.tsv`) and `tkr stats` UI (`--tool`, `--json`, `--no-color`)
   init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`) orchestration
   init/rules.rs             # Rule templates, HTML-tagged block helpers, and Antigravity plugin rule writer
   init/doctor.rs            # `tkr doctor` diagnostics and non-interactive shell check

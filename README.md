@@ -147,7 +147,7 @@ After installing, connect `tkr` to your coding agent:
 tkr init                           # finds the AI agents installed on your computer
 tkr init --agy --hook --code-mode  # Antigravity plugin + auto-rewrite hook + extra saving tips
 tkr doctor                         # checks that everything is wired up properly
-tkr stats                          # shows how many bytes and tokens you have saved
+tkr stats                          # shows per-tool savings, spills, bars & est. $ (--tool, --json, --no-color)
 tkr update                         # updates tkr and refreshes your saved rules
 ```
 
@@ -247,7 +247,7 @@ No. It is a small compiled Rust program running locally on your machine with no 
 Yes. Run `tkr init --exclude-rtk` so `rtk` skips the 40 tools that `tkr` handles instead of wrapping them twice.
 
 **How do I see my savings or health check?**  
-Run `tkr stats` (per-tool breakdown + est. `$` saved, or `tkr stats --json`) and `tkr doctor` (supports `--quiet` and `--json` with exact copy-paste fix commands).
+Run `tkr stats` (per-tool table, `.raw` spills, visual bars, and est. `$` saved; supports `--tool <name>`, `--json`, `--no-color`, `--reset`) and `tkr doctor` (supports `--quiet` and `--json` with exact copy-paste fix commands).
 
 ---
 
