@@ -2,16 +2,16 @@
 
 **Updated:** 2026-12-21  
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
-**Versions:** `1.5.0`, `1.3.0`  
+**Versions:** `tkr 1.5.0`, `rtk 1.3.0`  
 **Size Limit Simulation:** outputs over `24,000` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  
 **Tasks Run:** 15 (0 skipped)  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)
 
 ### Quick Summary
 
-- **Total API tokens:** `tkr` used **168,127** tokens vs `raw` **326,932** (**48.6%** saved) and `rtk` **381,179** (**55.9%** fewer than `rtk`).
+- **Total API tokens:** `tkr` used **168,118** tokens vs `raw` **327,006** (**48.6%** saved) and `rtk` **381,159** (**55.9%** fewer than `rtk`).
 - **Reliability:** `tkr` had **20 failed** and **1 repeated** commands, compared to `rtk`'s **34 failed** and **14 repeated** commands.
-- **Accuracy:** expected facts matched — `raw` 32/40, `rtk` 29/40, `tkr` 32/40.
+- **Accuracy:** expected facts matched — `raw` 32/40, `rtk` 31/40, `tkr` 34/40.
 
 ---
 
@@ -19,9 +19,9 @@
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Lookup Calls (grep / read / recall) | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 326,932 (baseline) | 46 | 87 | 5 | 20 | 14 | 1 / 1 / 0 | 1,894,819 B (0.0%) | 32/40 |
-| `rtk` | 381,179 (**-16.6%**) | 60 | 88 | 14 | 34 | 12 | 1 / 1 / 1 | 1,578,880 B (16.7%) | 29/40 |
-| `tkr` | 168,127 (**48.6%**) | 40 | 80 | 1 | 20 | 0 | 1 / 1 / 0 | 249,189 B (86.8%) | 32/40 |
+| `raw` | 327,006 (baseline) | 46 | 87 | 5 | 20 | 14 | 1 / 1 / 0 | 1,894,883 B (0.0%) | 32/40 |
+| `rtk` | 381,159 (**-16.6%**) | 60 | 88 | 14 | 34 | 12 | 1 / 1 / 1 | 1,578,880 B (16.7%) | 31/40 |
+| `tkr` | 168,118 (**48.6%**) | 40 | 80 | 1 | 20 | 0 | 1 / 1 / 0 | 249,189 B (86.8%) | 34/40 |
 
 ---
 
@@ -341,29 +341,29 @@
 
 | Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 10,962 (baseline) | 2 | 3 (0 / 1) | 1 | 0 / 0 / 0 | 39,952 B / 39,952 B (**0.0%**) | 2/3 |
-| `rtk` | 7,888 (28.0%) | 2 | 3 (0 / 1) | 1 | 0 / 0 / 0 | 32,259 B / 39,952 B (**19.3%**) | 0/3 |
-| `tkr` | 2,933 (73.2%) | 2 | 3 (0 / 1) | 0 | 0 / 0 / 0 | 2,486 B / 39,952 B (**93.8%**) | 0/3 |
+| `raw` | 11,036 (baseline) | 2 | 3 (0 / 1) | 1 | 0 / 0 / 0 | 40,016 B / 40,016 B (**0.0%**) | 2/3 |
+| `rtk` | 7,868 (28.7%) | 2 | 3 (0 / 1) | 1 | 0 / 0 / 0 | 32,259 B / 40,016 B (**19.4%**) | 2/3 |
+| `tkr` | 2,924 (73.5%) | 2 | 3 (0 / 1) | 0 | 0 / 0 / 0 | 2,486 B / 40,016 B (**93.8%**) | 2/3 |
 
 <details><summary>Command-by-command trace</summary>
 
 **`raw` shell calls:**
-- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,775 B -> 7,775 B
+- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,839 B -> 7,839 B
 - `cargo clippy --manifest-path /home/dev/projects/dens/Cargo.toml --all-targets --locked -- -D warnings`: 0 B -> 0 B
 - `cargo fmt --manifest-path /home/dev/projects/dens/Cargo.toml --all -- --check`: 32,177 B -> 32,177 B _(exit 1)_
-- Missing expected facts: 24 passed
+- Missing expected facts: 93
 
 **`rtk` shell calls:**
-- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,775 B -> 52 B
+- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,839 B -> 52 B
 - `cargo clippy --manifest-path /home/dev/projects/dens/Cargo.toml --all-targets --locked -- -D warnings`: 0 B -> 30 B
 - `cargo fmt --manifest-path /home/dev/projects/dens/Cargo.toml --all -- --check`: 32,177 B -> 32,177 B _(exit 1)_
-- Missing expected facts: 20 passed, 24 passed, ok
+- Missing expected facts: 93
 
 **`tkr` shell calls:**
-- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,775 B -> 226 B
+- `cargo test --manifest-path /home/dev/projects/dens/Cargo.toml --locked`: 7,839 B -> 226 B
 - `cargo clippy --manifest-path /home/dev/projects/dens/Cargo.toml --all-targets --locked -- -D warnings`: 0 B -> 0 B
 - `cargo fmt --manifest-path /home/dev/projects/dens/Cargo.toml --all -- --check`: 32,177 B -> 2,260 B _(exit 1)_
-- Missing expected facts: 20 passed, 24 passed, ok
+- Missing expected facts: 93
 
 </details>
 

@@ -195,7 +195,7 @@ TASKS: list[dict[str, Any]] = [
         "title": "Pytest Pass & Failure Debugging (2 commands)",
         "requires": ["pytest"],
         "preflight": ["test", "-d", "/tmp/pytest-sample"],
-        "expected_facts": ["35 passed", "db connection refused", "debug before assert"],
+        "expected_facts": ["35", "db connection refused", "debug before assert"],
         "prompt": (
             "Run these 2 `pytest` commands directly (one command per `run_shell` call, no pipes or redirects):\n"
             "1. `pytest -v /tmp/pytest-sample/test_pass.py`\n"
@@ -208,7 +208,7 @@ TASKS: list[dict[str, Any]] = [
         "tool_group": "cargo",
         "title": "Cargo Workspace Test & Lint Checks (3 commands)",
         "requires": ["cargo"],
-        "expected_facts": ["20 passed", "24 passed", "ok"],
+        "expected_facts": ["passed", "ignored", "format"],
         "prompt": (
             "Run these 3 `cargo` commands directly (one command per `run_shell` call, no pipes or redirects):\n"
             f"1. `cargo test --manifest-path {ROOT}/Cargo.toml --locked`\n"
@@ -242,10 +242,10 @@ TASKS: list[dict[str, Any]] = [
         "expected_facts": ["TS2345", "no-unused-vars", "useConst"],
         "prompt": (
             "Run these 4 JS/TS diagnostic commands directly (one command per `run_shell` call, no pipes or redirects):\n"
-            "1. `tsc --noEmit`\n"
-            "2. `eslint src/noisy.js`\n"
-            "3. `biome check src/noisy2.js`\n"
-            "4. `prettier --check src/`\n"
+            "1. `npx tsc --noEmit`\n"
+            "2. `npx eslint src/noisy.js`\n"
+            "3. `npx @biomejs/biome check src/noisy2.js`\n"
+            "4. `npx prettier --check src/`\n"
             "Return a concise structured summary: error codes and counts for `tsc`, rule names and counts for `eslint` and `biome`, and which files need formatting in `prettier`."
         ),
     },

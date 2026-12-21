@@ -13,13 +13,13 @@ This page shows **two** numbers side by side so you can see both what `tkr` trim
 
 ## Full AI Agent Run (15 tasks, Gemini API)
 
-**`tkr` saved 48.6% total API tokens vs `raw`** (168,127 vs 326,932) and used **55.9% fewer than `rtk`** (381,179) — **1 repeated calls, 0 cut-off outputs**.
+**`tkr` saved 48.6% total API tokens vs `raw`** (168,118 vs 327,006) and used **55.9% fewer than `rtk`** (381,159) — **1 repeated calls, 0 cut-off outputs**.
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 326,932 (baseline) | 46 | 87 | 5 | 20 | 14 | 32/40 |
-| `rtk` | 381,179 (**-16.6%**) | 60 | 88 | 14 | 34 | 12 | 29/40 |
-| `tkr` | 168,127 (**48.6%**) | 40 | 80 | 1 | 20 | 0 | 32/40 |
+| `raw` | 327,006 (baseline) | 46 | 87 | 5 | 20 | 14 | 32/40 |
+| `rtk` | 381,159 (**-16.6%**) | 60 | 88 | 14 | 34 | 12 | 31/40 |
+| `tkr` | 168,118 (**48.6%**) | 40 | 80 | 1 | 20 | 0 | 34/40 |
 
 See every command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
 
