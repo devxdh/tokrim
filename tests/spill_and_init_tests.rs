@@ -716,3 +716,99 @@ fn stats_ui_tracks_spills_and_renders_plain_card() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
+    use tokrim::init::{AgentTarget, InitOutcome, apply_hook, apply_to_target, remove_hook};
+
+    let dir = std::env::temp_dir().join(format!("tokrim-new-hooks-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join(".cursor")).unwrap();
+    fs::create_dir_all(dir.join(".codex")).unwrap();
+
+    // Seed unrelated user hooks to verify non-destructive merging and removal.
+    fs::write(
+        dir.join(".cursor/hooks.json"),
+        r#"{"version":1,"hooks":{"beforeShellExecution":[{"command":"echo keep-cursor"}]}}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join(".codex/hooks.json"),
+        r#"{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo keep-codex"}]}]}"#,
+    )
+    .unwrap();
+
+    // Cursor
+    assert!(matches!(
+        apply_hook(&dir, AgentTarget::Cursor, true).unwrap(),
+        InitOutcome::WouldModify(_)
+    ));
+    assert!(matches!(
+        apply_hook(&dir, AgentTarget::Cursor, false).unwrap(),
+        InitOutcome::Appended(_)
+    ));
+    assert!(matches!(
+        apply_hook(&dir, AgentTarget::Cursor, false).unwrap(),
+        InitOutcome::AlreadyPresent(_)
+    ));
+    let cursor_raw = fs::read_to_string(dir.join(".cursor/hooks.json")).unwrap();
+    assert!(cursor_raw.contains("echo keep-cursor"));
+    assert!(cursor_raw.contains("hook cursor"));
+
+    // Codex (root-level PreToolUse)
+    assert!(matches!(
+        apply_hook(&dir, AgentTarget::Codex, false).unwrap(),
+        InitOutcome::Appended(_)
+    ));
+    assert!(matches!(
+        apply_hook(&dir, AgentTarget::Codex, false).unwrap(),
+        InitOutcome::AlreadyPresent(_)
+    ));
+    let codex_val: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join(".codex/hooks.json")).unwrap()).unwrap();
+    assert_eq!(codex_val["PreToolUse"].as_array().unwrap().len(), 2);
+
+    // OpenCode plugin
+    assert!(matches!(
+        apply_hook(&dir, AgentTarget::OpenCode, false).unwrap(),
+        InitOutcome::Created(_)
+    ));
+    assert!(matches!(
+        apply_hook(&dir, AgentTarget::OpenCode, false).unwrap(),
+        InitOutcome::AlreadyPresent(_)
+    ));
+    let oc_plugin = fs::read_to_string(dir.join(".config/opencode/plugins/tokrim.ts")).unwrap();
+    assert!(oc_plugin.contains("tool.execute.before"));
+    assert!(oc_plugin.contains("\"rewrite\""));
+
+    // Slim rules automatically activate once a hook/plugin is installed.
+    apply_to_target(&dir, AgentTarget::Cursor, false).unwrap();
+    let cursor_rules = fs::read_to_string(dir.join(".cursor/rules/tokrim.mdc")).unwrap();
+    assert!(cursor_rules.contains("TKR Auto-Hook Active"));
+    assert!(!cursor_rules.contains("golangci-lint"));
+
+    // Clean removal preserves unrelated hooks.
+    assert!(matches!(
+        remove_hook(&dir, AgentTarget::Cursor, false).unwrap(),
+        InitOutcome::Removed(_)
+    ));
+    let cursor_after = fs::read_to_string(dir.join(".cursor/hooks.json")).unwrap();
+    assert!(cursor_after.contains("echo keep-cursor"));
+    assert!(!cursor_after.contains("hook cursor"));
+
+    assert!(matches!(
+        remove_hook(&dir, AgentTarget::Codex, false).unwrap(),
+        InitOutcome::Removed(_)
+    ));
+    let codex_after = fs::read_to_string(dir.join(".codex/hooks.json")).unwrap();
+    assert!(codex_after.contains("echo keep-codex"));
+    assert!(!codex_after.contains("hook codex"));
+
+    assert!(matches!(
+        remove_hook(&dir, AgentTarget::OpenCode, false).unwrap(),
+        InitOutcome::Removed(_)
+    ));
+    assert!(!dir.join(".config/opencode/plugins/tokrim.ts").exists());
+
+    let _ = fs::remove_dir_all(&dir);
+}

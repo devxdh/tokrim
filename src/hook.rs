@@ -1,8 +1,9 @@
-//! `PreToolUse` hook handler (`tkr hook <antigravity|claude>`).
+//! `PreToolUse` hook handler (`tkr hook <antigravity|claude|cursor|codex>`) and
+//! plugin command rewriter (`tkr rewrite <cmd>`).
 //!
 //! Reads the agent's JSON hook payload from `stdin`, checks whether the command is a
-//! single allowlisted `gh`, `curl`, or `wget` call (with no shell pipes or redirects),
-//! and emits the agent-specific JSON decision to rewrite it to `tkr <cmd>`.
+//! single allowlisted tool call (with no shell pipes or redirects), and emits the
+//! agent-specific JSON decision to rewrite it to `tkr <cmd>`.
 
 use std::io::{self, Read};
 
@@ -10,11 +11,12 @@ use serde_json::{Value, json};
 
 use crate::router::{self, TargetTool};
 
-/// Runs `tkr hook <antigravity|claude>`, reading a `PreToolUse` JSON payload
-/// from `stdin` and emitting a rewrite JSON decision on `stdout` when applicable.
+/// Runs `tkr hook <antigravity|claude|cursor|codex>`, reading a `PreToolUse` /
+/// `beforeShellExecution` JSON payload from `stdin` and emitting a rewrite JSON
+/// decision on `stdout` when applicable.
 pub fn run_hook(args: &[String]) -> i32 {
     let Some(target) = args.first().map(String::as_str) else {
-        eprintln!("Usage: tkr hook <antigravity|claude>");
+        eprintln!("Usage: tkr hook <antigravity|claude|cursor|codex>");
         return 2;
     };
 
@@ -24,8 +26,10 @@ pub fn run_hook(args: &[String]) -> i32 {
     }
 
     let Ok(val) = serde_json::from_str::<Value>(&input) else {
-        if target == "antigravity" {
-            println!("{{\"decision\":\"allow\"}}");
+        match target {
+            "antigravity" => println!("{{\"decision\":\"allow\"}}"),
+            "cursor" => println!("{{\"permission\":\"allow\"}}"),
+            _ => {}
         }
         return 0;
     };
@@ -33,15 +37,44 @@ pub fn run_hook(args: &[String]) -> i32 {
     match target {
         "antigravity" => handle_antigravity(&val),
         "claude" => handle_claude(&val),
+        "cursor" => handle_cursor(&val),
+        "codex" => handle_codex(&val),
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity or claude)",
+                "tkr hook: unknown target '{}' (expected antigravity, claude, cursor, or codex)",
                 other
             );
             return 2;
         }
     }
     0
+}
+
+/// Runs `tkr rewrite <cmd...>`, printing the rewritten `tkr ...` command to `stdout`
+/// and exiting `0` when a rewrite applies, or printing nothing and exiting `1` otherwise.
+/// Used by thin plugin shims (such as OpenCode's TypeScript plugin).
+pub fn run_rewrite(args: &[String]) -> i32 {
+    if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
+        if args.is_empty() {
+            eprintln!("Usage: tkr rewrite <command>");
+            return 2;
+        }
+        println!(
+            "Usage: tkr rewrite <command>\n\n\
+             Prints the rewritten `tkr <command>` on stdout (exit 0) if eligible,\n\
+             or prints nothing (exit 1) if the command should pass through untouched."
+        );
+        return 0;
+    }
+
+    let cmd = args.join(" ");
+    match rewrite_command(&cmd) {
+        Some(rewritten) => {
+            println!("{}", rewritten);
+            0
+        }
+        None => 1,
+    }
 }
 
 /// Handles Antigravity `PreToolUse` JSON (`toolCall.args.CommandLine`) and prints
@@ -90,6 +123,49 @@ fn handle_claude(val: &Value) {
         });
         println!("{}", out);
     }
+}
+
+/// Handles Cursor `beforeShellExecution` JSON (`command`) and prints
+/// `permission: "allow"` with snake_case `updated_input.command` when a rewrite applies.
+fn handle_cursor(val: &Value) {
+    let cmd = val.get("command").and_then(Value::as_str);
+
+    if let Some(original) = cmd
+        && let Some(rewritten) = rewrite_command(original)
+    {
+        let out = json!({
+            "permission": "allow",
+            "updated_input": {
+                "command": rewritten
+            }
+        });
+        println!("{}", out);
+        return;
+    }
+    println!("{{\"permission\":\"allow\"}}");
+}
+
+/// Handles OpenAI Codex CLI `PreToolUse` JSON (`tool_input.command`) and prints
+/// root-level `permissionDecision: "allow"` with `updatedInput.command` when a rewrite applies.
+fn handle_codex(val: &Value) {
+    let cmd = val
+        .get("tool_input")
+        .and_then(|ti| ti.get("command"))
+        .and_then(Value::as_str);
+
+    if let Some(original) = cmd
+        && let Some(rewritten) = rewrite_command(original)
+    {
+        let out = json!({
+            "permissionDecision": "allow",
+            "updatedInput": {
+                "command": rewritten
+            }
+        });
+        println!("{}", out);
+        return;
+    }
+    println!("{{}}");
 }
 
 /// Rewrites a bare (or `rtk`-prefixed) `gh`, `curl`, or `wget` command to `tkr ...`

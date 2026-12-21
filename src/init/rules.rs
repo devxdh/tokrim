@@ -12,6 +12,12 @@ pub(super) const RULE_BLOCK: &str = "\
 - **TKR Pipe for Scripts:** When a Python/Node script or command prints large raw JSON, HTML, diffs, or logs, pipe it through `| tkr pipe`.\n\
 - **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, **always `grep` or read that `.raw` file first**. Only run a new or follow-up command if the information is confirmed absent from the `.raw` file.\n";
 
+/// Compact rule block used when a native hook or plugin already rewrites commands automatically.
+/// Saves ~150-250 system prompt tokens per turn by omitting the 40-tool prefix list.
+pub const SLIM_RULE_BLOCK: &str = "\
+- **TKR Auto-Hook Active:** Supported commands are rewritten to `tkr` automatically. For large raw output from custom scripts, pipe through `| tkr pipe`. When fetching web/API content to read, prefer `stdout` over `> file.html`.\n\
+- **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, **always `grep` or read that `.raw` file first**. Only run a new or follow-up command if the information is confirmed absent from the `.raw` file.\n";
+
 pub(super) const HEADER: &str = "## Token-Saving CLI & Web Rules\n";
 
 pub(super) const CODE_MODE_HEADER: &str = "\n## Code Mode (Max Token Efficiency)\n";
@@ -55,6 +61,7 @@ pub enum InitOutcome {
 pub(super) fn apply_agy_plugin_rules(
     home: &Path,
     add_code_mode: bool,
+    slim: bool,
     dry_run: bool,
 ) -> io::Result<InitOutcome> {
     let plugin_dir = home.join(AGY_PLUGIN_REL_DIR);
@@ -62,7 +69,8 @@ pub(super) fn apply_agy_plugin_rules(
     let existing = fs::read_to_string(&rules_path).unwrap_or_default();
 
     let keep_code_mode = add_code_mode || existing.contains(CODE_MODE_HEADER.trim());
-    let mut desired = format!("{HEADER}{RULE_BLOCK}");
+    let rule_body = if slim { SLIM_RULE_BLOCK } else { RULE_BLOCK };
+    let mut desired = format!("{HEADER}{rule_body}");
     if keep_code_mode {
         desired.push_str(CODE_MODE_HEADER);
         desired.push_str(CODE_MODE_BLOCK);
@@ -123,11 +131,21 @@ pub(super) fn apply_agy_plugin_rules(
 /// Idempotently creates, appends, or upgrades tagged `tkr` rules in any Markdown file (e.g. `./AGENTS.md`).
 /// Never overwrites unrelated content or untagged legacy user edits.
 pub fn apply_to_file(path: &Path, is_cursor_mdc: bool, dry_run: bool) -> io::Result<InitOutcome> {
+    apply_to_file_with_block(path, RULE_BLOCK, is_cursor_mdc, dry_run)
+}
+
+/// Applies either the full or slim tagged `tkr` rule block to `path`.
+pub(super) fn apply_to_file_with_block(
+    path: &Path,
+    rule_block: &str,
+    is_cursor_mdc: bool,
+    dry_run: bool,
+) -> io::Result<InitOutcome> {
     apply_tagged_section_to_file(
         path,
         TOKRIM_TAG,
         HEADER,
-        RULE_BLOCK,
+        rule_block,
         "tkr gh",
         is_cursor_mdc,
         dry_run,

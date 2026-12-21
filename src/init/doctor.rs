@@ -118,7 +118,11 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
             let rules_path = h.join(target.rel_path());
             let (status, fix) = inspect_agent_status(h, target, detected, &rules_path);
             let hook_state = match target {
-                AgentTarget::Agy | AgentTarget::Claude => {
+                AgentTarget::Agy
+                | AgentTarget::Claude
+                | AgentTarget::Cursor
+                | AgentTarget::Codex
+                | AgentTarget::OpenCode => {
                     let ok = apply_hook(h, target, true)
                         .map(|o| matches!(o, InitOutcome::AlreadyPresent(_)))
                         .unwrap_or(false);
@@ -241,6 +245,9 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
             None => String::new(),
         };
         println!("  {:<12} {}{}", name, status, hook_note);
+        if name == "codex" && hook_state.as_deref() == Some("ok") {
+            println!("               Note: run `/hooks` once in Codex to trust tokrim's hook");
+        }
         if let Some(fix_cmd) = fix {
             println!("               Fix: {fix_cmd}");
         }
@@ -262,9 +269,9 @@ fn inspect_agent_status(
     let init_flag = match target {
         AgentTarget::Agy => "--agy --hook --yes",
         AgentTarget::Claude => "--claude --hook --yes",
-        AgentTarget::Codex => "--codex --yes",
-        AgentTarget::OpenCode => "--opencode --yes",
-        AgentTarget::Cursor => "--cursor --yes",
+        AgentTarget::Codex => "--codex --hook --yes",
+        AgentTarget::OpenCode => "--opencode --hook --yes",
+        AgentTarget::Cursor => "--cursor --hook --yes",
         AgentTarget::Windsurf => "--windsurf --yes",
     };
     let fix_cmd = format!("tkr init {init_flag}");
@@ -279,7 +286,9 @@ fn inspect_agent_status(
                         .map(|c| find_tagged_block(&c, TOKRIM_TAG).is_some())
                         .unwrap_or(false)
                 });
-            if content.contains("tkr cargo") && content.contains("tkr gh") {
+            let is_current = (content.contains("tkr cargo") && content.contains("tkr gh"))
+                || content.contains("TKR Auto-Hook Active");
+            if is_current {
                 if has_legacy {
                     return (
                         "configured (plugin; legacy GEMINI.md tags found)".to_string(),

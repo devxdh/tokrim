@@ -68,6 +68,7 @@ fn main() {
                 exit(code);
             }
             "hook" => exit(hook::run_hook(&argv[2..])),
+            "rewrite" => exit(hook::run_rewrite(&argv[2..])),
             "pipe" => exit(run_pipe(&argv[2..])),
             "stats" => {
                 let stats_args = &argv[2..];

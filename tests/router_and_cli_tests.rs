@@ -924,3 +924,123 @@ fn cli_update_dry_run_detects_installer_cleanly() {
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(stdout.contains("[dry-run] detected "));
 }
+
+#[test]
+fn hook_cursor_codex_and_rewrite_cli() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+
+    // Cursor beforeShellExecution rewrite (snake_case updated_input)
+    let mut child = Command::new(bin)
+        .args(["hook", "cursor"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(br#"{"command":"git status"}"#)
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["permission"], "allow");
+    assert_eq!(val["updated_input"]["command"], "tkr git status");
+
+    // Cursor pass-through on non-allowlisted command
+    let mut child = Command::new(bin)
+        .args(["hook", "cursor"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(br#"{"command":"git commit -m hi"}"#)
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["permission"], "allow");
+    assert!(val.get("updated_input").is_none());
+
+    // Cursor malformed JSON fails open cleanly
+    let mut child = Command::new(bin)
+        .args(["hook", "cursor"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"not-json")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap().trim(),
+        r#"{"permission":"allow"}"#
+    );
+
+    // Codex PreToolUse rewrite (root-level permissionDecision + updatedInput)
+    let mut child = Command::new(bin)
+        .args(["hook", "codex"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(br#"{"tool_name":"Bash","tool_input":{"command":"cargo test --locked"}}"#)
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["permissionDecision"], "allow");
+    assert_eq!(val["updatedInput"]["command"], "tkr cargo test --locked");
+
+    // Codex pass-through returns empty JSON object
+    let mut child = Command::new(bin)
+        .args(["hook", "codex"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(br#"{"tool_name":"Bash","tool_input":{"command":"echo hi"}}"#)
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8(out.stdout).unwrap().trim(), "{}");
+
+    // `tkr rewrite` for plugin shims (exit 0 when rewritten, exit 1 when unchanged)
+    let rw = Command::new(bin)
+        .args(["rewrite", "cargo test --locked"])
+        .output()
+        .unwrap();
+    assert!(rw.status.success());
+    assert_eq!(
+        String::from_utf8(rw.stdout).unwrap().trim(),
+        "tkr cargo test --locked"
+    );
+
+    let rw_skip = Command::new(bin)
+        .args(["rewrite", "git commit -m test"])
+        .output()
+        .unwrap();
+    assert_eq!(rw_skip.status.code(), Some(1));
+    assert!(rw_skip.stdout.is_empty());
+}
