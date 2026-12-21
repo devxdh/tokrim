@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/devxdh/tokrim/compare/v1.6.0...v1.7.0) (2026-12-21)
+
+
+### Features
+
+* add dependency-free stats card UI with spill tracking and tool filter ([#75](https://github.com/devxdh/tokrim/issues/75)) ([554b055](https://github.com/devxdh/tokrim/commit/554b0556ad324f64e59ab3badd98b1cc2de9f92e))
+
 ## [1.6.0](https://github.com/devxdh/tokrim/compare/v1.5.1...v1.6.0) (2026-12-21)
 
 
