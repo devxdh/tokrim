@@ -1044,3 +1044,45 @@ fn hook_cursor_codex_and_rewrite_cli() {
     assert_eq!(rw_skip.status.code(), Some(1));
     assert!(rw_skip.stdout.is_empty());
 }
+
+#[test]
+fn rewrite_command_handles_safe_and_and_semicolon_chains() {
+    use tokrim::hook::rewrite_command;
+
+    assert_eq!(
+        rewrite_command("cd web && npm test").as_deref(),
+        Some("cd web && tkr npm test")
+    );
+    assert_eq!(
+        rewrite_command("git status && git diff").as_deref(),
+        Some("tkr git status && tkr git diff")
+    );
+    assert_eq!(
+        rewrite_command("cargo check; cargo test --locked").as_deref(),
+        Some("tkr cargo check; tkr cargo test --locked")
+    );
+    assert_eq!(
+        rewrite_command("git status && git commit -m \"a && b\"").as_deref(),
+        Some("tkr git status && git commit -m \"a && b\"")
+    );
+    assert_eq!(
+        rewrite_command("echo \"a; b\" && git status").as_deref(),
+        Some("echo \"a; b\" && tkr git status")
+    );
+    assert_eq!(
+        rewrite_command("git status && tkr git diff").as_deref(),
+        Some("tkr git status && tkr git diff")
+    );
+
+    // No eligible segments changed -> None.
+    assert_eq!(rewrite_command("cd web && echo done"), None);
+    assert_eq!(rewrite_command("tkr git status && tkr git diff"), None);
+
+    // Unsafe operators anywhere in the chain -> untouched.
+    assert_eq!(rewrite_command("cd web && cargo test | tail -n 5"), None);
+    assert_eq!(rewrite_command("cd web && cargo test > out.txt"), None);
+    assert_eq!(rewrite_command("cargo test || echo failed"), None);
+    assert_eq!(rewrite_command("cargo test & echo bg"), None);
+    assert_eq!(rewrite_command("git status\ngit diff"), None);
+    assert_eq!(rewrite_command("echo \"unclosed && git status"), None);
+}

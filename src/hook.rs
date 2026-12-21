@@ -168,11 +168,44 @@ fn handle_codex(val: &Value) {
     println!("{{}}");
 }
 
-/// Rewrites a bare (or `rtk`-prefixed) `gh`, `curl`, or `wget` command to `tkr ...`
-/// only when it is safe and allowlisted. Leaves pipes, redirects, and other tools untouched.
+/// Rewrites a bare (or `rtk`-prefixed) command—or individual segments of an unquoted
+/// `&&` / `;` command chain—to `tkr ...` only when safe and allowlisted.
+/// Leaves pipes (`|`, `||`), redirects (`>`, `<`), background `&`, newlines, and other tools untouched.
 pub fn rewrite_command(cmd: &str) -> Option<String> {
     let trimmed = cmd.trim();
-    if trimmed.is_empty() || contains_shell_operators(trimmed) {
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let segments = split_command_chains(trimmed)?;
+    if segments.len() == 1 {
+        return rewrite_single_command(segments[0].0);
+    }
+
+    let mut out = String::with_capacity(trimmed.len() + 16);
+    let mut changed = false;
+    for (seg, sep) in segments {
+        let seg_trimmed = seg.trim();
+        let leading = &seg[..seg.len() - seg.trim_start().len()];
+        let trailing = &seg[seg.trim_end().len()..];
+        out.push_str(leading);
+        if let Some(rewritten) = rewrite_single_command(seg_trimmed) {
+            out.push_str(&rewritten);
+            changed = true;
+        } else {
+            out.push_str(seg_trimmed);
+        }
+        out.push_str(trailing);
+        out.push_str(sep);
+    }
+
+    if changed { Some(out) } else { None }
+}
+
+/// Rewrites a single shell command (no unquoted chaining operators) to `tkr ...`
+/// when it matches an allowlisted read-only/compactable tool invocation.
+fn rewrite_single_command(trimmed: &str) -> Option<String> {
+    if trimmed.is_empty() {
         return None;
     }
 
@@ -254,13 +287,19 @@ pub fn rewrite_command(cmd: &str) -> Option<String> {
     Some(format!("tkr {}", rest))
 }
 
-/// Detects unquoted shell operators (`|`, `>`, `<`, `;`, `&`, newline) so piped or
-/// redirected commands pass through untouched.
-fn contains_shell_operators(cmd: &str) -> bool {
+/// Splits `cmd` on unquoted `&&` and `;` operators into `(segment, separator)` pairs.
+/// Returns `None` if any unsafe unquoted shell operator (`|`, `||`, `>`, `<`, single `&`,
+/// newline) or unclosed quote is present.
+fn split_command_chains(cmd: &str) -> Option<Vec<(&str, &str)>> {
+    let bytes = cmd.as_bytes();
+    let mut parts = Vec::new();
+    let mut seg_start = 0usize;
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
-    for ch in cmd.chars() {
+    let mut iter = cmd.char_indices().peekable();
+
+    while let Some((idx, ch)) = iter.next() {
         if escaped {
             escaped = false;
             continue;
@@ -269,11 +308,30 @@ fn contains_shell_operators(cmd: &str) -> bool {
             '\\' if !in_single => escaped = true,
             '\'' if !in_double => in_single = !in_single,
             '"' if !in_single => in_double = !in_double,
-            '|' | '>' | '<' | ';' | '&' | '\n' if !in_single && !in_double => return true,
+            '|' | '>' | '<' | '\n' if !in_single && !in_double => return None,
+            ';' if !in_single && !in_double => {
+                parts.push((&cmd[seg_start..idx], ";"));
+                seg_start = idx + 1;
+            }
+            '&' if !in_single && !in_double => {
+                // Allow logical AND (`&&`); reject background execution (single `&`).
+                if bytes.get(idx + 1) == Some(&b'&') {
+                    parts.push((&cmd[seg_start..idx], "&&"));
+                    let _ = iter.next();
+                    seg_start = idx + 2;
+                } else {
+                    return None;
+                }
+            }
             _ => {}
         }
     }
-    false
+
+    if in_single || in_double {
+        return None;
+    }
+    parts.push((&cmd[seg_start..], ""));
+    Some(parts)
 }
 
 /// Splits a shell command into words while respecting single quotes, double quotes,
