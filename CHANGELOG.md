@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/devxdh/tokrim/compare/v1.5.1...v1.6.0) (2026-12-21)
+
+
+### Features
+
+* add golangci-lint, terraform/tofu, cloud json, jvm, and c/c++ support ([#71](https://github.com/devxdh/tokrim/issues/71)) ([3018dd8](https://github.com/devxdh/tokrim/commit/3018dd8916cad79acbb36729b744a469cf8b7b36))
+
 ## [1.5.1](https://github.com/devxdh/tokrim/compare/v1.5.0...v1.5.1) (2026-12-21)
 
 
