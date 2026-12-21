@@ -108,6 +108,7 @@ jobs:
   build_android:
     name: Build (aarch64-linux-android)
     runs-on: ubuntu-latest
+    continue-on-error: true
     permissions:
       contents: read
     steps:

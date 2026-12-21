@@ -6,9 +6,12 @@ BIN_NAME="tkr"
 VERSION="${TOKRIM_VERSION:-latest}"
 
 is_android_termux() {
-  [ "$(uname -o 2>/dev/null || true)" = "Android" ] \
-    || [ -n "${TERMUX_VERSION:-}" ] \
-    || [ -d /data/data/com.termux ]
+  local os_name
+  os_name="$(uname -o 2>/dev/null || true)"
+  [ "$os_name" = "Android" ] && return 0
+  [ "$os_name" = "GNU/Linux" ] && return 1
+  [ -n "${TERMUX_VERSION:-}" ] && return 0
+  [ -d /data/data/com.termux ]
 }
 
 if [ -n "${TOKRIM_INSTALL_DIR:-}" ]; then
