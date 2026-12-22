@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde_json::json;
 
+use crate::router::PRIMARY_BINARIES as SUPPORTED_BINARIES;
 use crate::runner;
 
 use super::rules::{
@@ -12,54 +13,6 @@ use super::rules::{
     find_tagged_block,
 };
 use super::{AgentTarget, apply_hook, home_dir, rtk};
-
-const SUPPORTED_BINARIES: &[&str] = &[
-    "gh",
-    "glab",
-    "kubectl",
-    "docker",
-    "git",
-    "pytest",
-    "ruff",
-    "mypy",
-    "pip",
-    "uv",
-    "cargo",
-    "go",
-    "golangci-lint",
-    "terraform",
-    "tofu",
-    "aws",
-    "gcloud",
-    "az",
-    "mvn",
-    "gradle",
-    "ctest",
-    "make",
-    "ninja",
-    "vitest",
-    "jest",
-    "bun",
-    "node",
-    "tsc",
-    "eslint",
-    "biome",
-    "prettier",
-    "npm",
-    "npx",
-    "pnpm",
-    "yarn",
-    "vite",
-    "esbuild",
-    "next",
-    "curl",
-    "wget",
-    "rg",
-    "grep",
-    "find",
-    "ls",
-    "tree",
-];
 
 /// Runs `tkr doctor` with default flags.
 pub fn run_doctor() -> i32 {

@@ -350,9 +350,11 @@ pub fn apply_tagged_section_to_file(
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     if is_cursor_mdc {
         // Cursor `.mdc` rules use YAML frontmatter so they apply globally.
-        file.write_all(
-            b"---\ndescription: Use tkr to compact gh, glab, kubectl, docker, git, pytest, cargo, and curl output\nalwaysApply: true\n---\n\n",
-        )?;
+        let header = format!(
+            "---\ndescription: Use tkr to compact CLI output ({} supported tools incl. gh, glab, kubectl, docker, git, pytest, cargo, go, curl, wget)\nalwaysApply: true\n---\n\n",
+            crate::router::PRIMARY_BINARIES.len()
+        );
+        file.write_all(header.as_bytes())?;
     }
     file.write_all(wrapped.as_bytes())?;
     Ok(InitOutcome::Created(path.to_path_buf()))

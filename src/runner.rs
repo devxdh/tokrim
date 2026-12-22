@@ -12,12 +12,31 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 use std::{env, fs};
 
 /// Hard ceiling (32 MB) for in-memory `stdout` buffering. Above this limit,
 /// `tkr` flushes what it buffered and streams the remainder directly to `stdout`
 /// so huge accidental binary downloads stay bounded in memory.
 pub const MAX_CAPTURE_BYTES: usize = 32 * 1024 * 1024;
+
+/// Default idle duration before buffered partial output is flushed directly to the user
+/// and switched to streaming passthrough (override with `TOKRIM_IDLE_FLUSH_SECS`; `0` disables).
+pub const DEFAULT_IDLE_FLUSH_SECS: u64 = 10;
+
+/// Resolves the idle-flush timeout from `TOKRIM_IDLE_FLUSH_SECS` (`None` when disabled with `0`).
+pub fn idle_flush_timeout() -> Option<Duration> {
+    let secs = env::var("TOKRIM_IDLE_FLUSH_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(DEFAULT_IDLE_FLUSH_SECS);
+    if secs == 0 {
+        None
+    } else {
+        Some(Duration::from_secs(secs))
+    }
+}
 
 /// Result of running an upstream binary with `stdout` (and optionally `stderr`) capture.
 pub struct ExecutionOutput {
@@ -56,7 +75,22 @@ pub fn stdout_is_regular_file() -> bool {
     (stat.st_mode & libc::S_IFMT) == libc::S_IFREG
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn stdout_is_regular_file() -> bool {
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const FILE_TYPE_DISK: u32 = 0x0001;
+    unsafe extern "system" {
+        fn GetStdHandle(n_std_handle: u32) -> isize;
+        fn GetFileType(h_file: isize) -> u32;
+    }
+    let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    if handle == 0 || handle == -1 {
+        return false;
+    }
+    unsafe { GetFileType(handle) == FILE_TYPE_DISK }
+}
+
+#[cfg(all(not(unix), not(windows)))]
 pub fn stdout_is_regular_file() -> bool {
     false
 }
@@ -163,8 +197,137 @@ fn write_streaming_fallback(
     Ok(())
 }
 
-/// Reads a child pipe up to `MAX_CAPTURE_BYTES`, streaming directly to `fallback` if exceeded.
-fn read_pipe_bounded(mut pipe: impl Read, is_stderr: bool) -> io::Result<(Vec<u8>, bool)> {
+/// Reads a child pipe up to `MAX_CAPTURE_BYTES`, switching to direct streaming if either
+/// the byte ceiling is exceeded OR the child emits partial output and then sits idle for
+/// [`idle_flush_timeout`] (preventing stalled prompts/logs from appearing as an empty log).
+fn read_pipe_bounded<R: Read + Send + 'static>(
+    pipe: R,
+    is_stderr: bool,
+) -> io::Result<(Vec<u8>, bool)> {
+    read_pipe_bounded_with_timeout(pipe, is_stderr, idle_flush_timeout())
+}
+
+/// Same as [`read_pipe_bounded`], with an explicit idle-flush timeout (useful for tests).
+pub fn read_pipe_bounded_with_timeout<R: Read + Send + 'static>(
+    mut pipe: R,
+    is_stderr: bool,
+    timeout: Option<Duration>,
+) -> io::Result<(Vec<u8>, bool)> {
+    let Some(idle_timeout) = timeout else {
+        return read_pipe_bounded_blocking(pipe, is_stderr);
+    };
+
+    enum Chunk {
+        Data(Vec<u8>),
+        Eof,
+        Err(io::Error),
+    }
+
+    let (tx, rx) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut buf = [0u8; 65_536];
+        loop {
+            match pipe.read(&mut buf) {
+                Ok(0) => {
+                    let _ = tx.send(Chunk::Eof);
+                    break;
+                }
+                Ok(n) => {
+                    if tx.send(Chunk::Data(buf[..n].to_vec())).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send(Chunk::Err(e));
+                    break;
+                }
+            }
+        }
+    });
+
+    let mut captured = Vec::new();
+    let mut streaming = false;
+
+    let result: io::Result<(Vec<u8>, bool)> = loop {
+        match rx.recv_timeout(idle_timeout) {
+            Ok(Chunk::Data(chunk)) => {
+                if streaming {
+                    if let Err(e) = write_raw_chunk(is_stderr, &chunk)
+                        && e.kind() != io::ErrorKind::BrokenPipe
+                    {
+                        break Err(e);
+                    }
+                    continue;
+                }
+                if captured.len() + chunk.len() > MAX_CAPTURE_BYTES {
+                    if let Err(e) = write_raw_buffered(is_stderr, &captured, &chunk)
+                        && e.kind() != io::ErrorKind::BrokenPipe
+                    {
+                        break Err(e);
+                    }
+                    captured.clear();
+                    streaming = true;
+                    continue;
+                }
+                captured.extend_from_slice(&chunk);
+            }
+            Ok(Chunk::Eof) | Err(RecvTimeoutError::Disconnected) => {
+                break if streaming {
+                    Ok((Vec::new(), true))
+                } else {
+                    Ok((captured, false))
+                };
+            }
+            Ok(Chunk::Err(e)) => {
+                break Err(e);
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                // Only flush & stream when partial output has already arrived and stalled.
+                if !streaming && !captured.is_empty() {
+                    if let Err(e) = write_raw_buffered(is_stderr, &captured, &[])
+                        && e.kind() != io::ErrorKind::BrokenPipe
+                    {
+                        break Err(e);
+                    }
+                    captured.clear();
+                    streaming = true;
+                }
+            }
+        }
+    };
+
+    let _ = reader.join();
+    result
+}
+
+fn write_raw_chunk(is_stderr: bool, chunk: &[u8]) -> io::Result<()> {
+    if is_stderr {
+        let mut err = io::stderr().lock();
+        err.write_all(chunk)?;
+        err.flush()
+    } else {
+        let mut out = io::stdout().lock();
+        out.write_all(chunk)?;
+        out.flush()
+    }
+}
+
+fn write_raw_buffered(is_stderr: bool, buffered: &[u8], chunk: &[u8]) -> io::Result<()> {
+    if is_stderr {
+        let mut err = io::stderr().lock();
+        err.write_all(buffered)?;
+        err.write_all(chunk)?;
+        err.flush()
+    } else {
+        let mut out = io::stdout().lock();
+        out.write_all(buffered)?;
+        out.write_all(chunk)?;
+        out.flush()
+    }
+}
+
+/// Reads a child pipe up to `MAX_CAPTURE_BYTES` without an idle-flush timer.
+fn read_pipe_bounded_blocking(mut pipe: impl Read, is_stderr: bool) -> io::Result<(Vec<u8>, bool)> {
     let mut captured = Vec::new();
     let mut buf = [0u8; 65_536];
     loop {

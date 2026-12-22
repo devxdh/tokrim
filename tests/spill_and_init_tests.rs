@@ -928,3 +928,52 @@ fn rtk_toml_parser_handles_inline_comments_and_brackets() {
     assert!(!merged.contains("docs"));
     assert_eq!(merged.matches("[hooks]").count(), 1);
 }
+
+#[test]
+fn canonical_tool_registry_stays_in_sync_across_surfaces() {
+    assert_eq!(
+        tokrim::init::rtk::TKR_OWNED_TOOLS,
+        tokrim::router::ALL_COMMAND_NAMES
+    );
+    let bash = tokrim::completions::generate("bash").unwrap();
+    let zsh = tokrim::completions::generate("zsh").unwrap();
+    let fish = tokrim::completions::generate("fish").unwrap();
+    let pwsh = tokrim::completions::generate("powershell").unwrap();
+    for tool in tokrim::router::PRIMARY_BINARIES {
+        assert!(bash.contains(tool), "bash missing {tool}");
+        assert!(zsh.contains(tool), "zsh missing {tool}");
+        assert!(fish.contains(tool), "fish missing {tool}");
+        assert!(pwsh.contains(tool), "pwsh missing {tool}");
+    }
+}
+
+#[test]
+fn runner_idle_flush_switches_to_streaming_when_partial_output_stalls() {
+    use std::io;
+    use std::time::Duration;
+
+    struct StallReader {
+        sent: bool,
+    }
+    impl io::Read for StallReader {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if !self.sent {
+                self.sent = true;
+                let msg = b"partial prompt? ";
+                buf[..msg.len()].copy_from_slice(msg);
+                return Ok(msg.len());
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            Ok(0)
+        }
+    }
+
+    let (captured, streamed) = tokrim::runner::read_pipe_bounded_with_timeout(
+        StallReader { sent: false },
+        false,
+        Some(Duration::from_millis(40)),
+    )
+    .unwrap();
+    assert!(streamed, "expected idle timeout to switch to streaming");
+    assert!(captured.is_empty());
+}

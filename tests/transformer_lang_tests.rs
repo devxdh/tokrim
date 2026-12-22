@@ -1012,3 +1012,24 @@ fn audit_transformer_regressions() {
     assert!(tf_out.contains("\"Environment\" = \"prod\""));
     assert!(tf_out.contains("\"Owner\"       = \"platform\""));
 }
+
+#[test]
+fn eslint_and_biome_merge_duplicate_rule_identifiers() {
+    use tokrim::transformer::jsdiag::JsDiagTransformer;
+
+    let eslint_raw = "\
+/repo/src/app.ts\n\
+  4:7  error  'foo' is defined but never used  no-unused-vars\n\
+  7:7  error  'bar' is defined but never used  no-unused-vars\n\
+  12:7  error  'baz' is defined but never used  no-unused-vars\n\
+✖ 3 problems (3 errors, 0 warnings)\n";
+    let res = JsDiagTransformer.transform(
+        eslint_raw.as_bytes(),
+        &TransformContext {
+            tool: "eslint",
+            args: &[],
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("'foo', 'bar', 'baz'"), "got: {out}");
+}
