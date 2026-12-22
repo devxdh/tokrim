@@ -103,6 +103,6 @@ To benchmark `raw` vs `rtk` vs `tkr` end-to-end with your own AI agent (Claude C
 
 Releases are managed by `release-please` (`.github/workflows/release-please.yml` + `release-please-config.json`):
 
-1. PRs merged into `main` with `feat:`, `fix:`, `perf:`, or `revert:` titles update a single **Release PR** that bumps `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`.
+1. PRs merged into `main` with `feat:`, `fix:`, `perf:`, or `revert:` titles update a single **Release PR** that bumps `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`. The workflow uses `secrets.RELEASE_PLEASE_TOKEN` so CI checks on Release PRs run automatically; final squash-and-merge remains manual.
 2. Merging the Release PR creates the `vX.Y.Z` tag and triggers `.github/workflows/release.yml` automatically (5-target binary builds, GitHub Release + `SHA256SUMS.txt`, Homebrew tap update, and `cargo publish --locked`).
 3. Non-release PRs (`docs:`, `test:`, `chore:`, `ci:`, `refactor:`) never bump the version or trigger a release.

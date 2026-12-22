@@ -275,10 +275,11 @@ fn apply_hook_agy(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
 pub(super) fn write_agy_plugin_manifest(plugin_dir: &Path) -> io::Result<()> {
     fs::create_dir_all(plugin_dir)?;
     let plugin_path = plugin_dir.join("plugin.json");
+    let tools = crate::router::PRIMARY_BINARIES.join(", ");
     let plugin_json = json!({
         "name": "tokrim",
         "version": env!("CARGO_PKG_VERSION"),
-        "description": "Antigravity plugin for transparent compaction of gh, glab, kubectl, docker, git, pytest, ruff, mypy, pip, uv, cargo, go, JS/TS tests/diagnostics/runners/bundlers, rg, grep, find, ls, tree, curl, and wget using tkr"
+        "description": format!("Antigravity plugin for transparent compaction of {tools} using tkr"),
     });
     fs::write(
         &plugin_path,

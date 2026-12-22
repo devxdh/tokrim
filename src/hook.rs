@@ -379,6 +379,11 @@ fn split_shell_words(cmd: &str) -> Option<Vec<String>> {
 
     for ch in cmd.chars() {
         if escaped {
+            // Inside double quotes, POSIX only escapes `$`, `` ` ``, `"`, `\`, and newline;
+            // preserve the backslash otherwise (e.g. Windows paths like `"C:\Users\dev"`).
+            if in_double && !matches!(ch, '$' | '`' | '"' | '\\' | '\n') {
+                current.push('\\');
+            }
             current.push(ch);
             escaped = false;
             has_token = true;

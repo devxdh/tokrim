@@ -25,17 +25,22 @@ Cargo.toml                  # Package `tokrim`, binary `tkr`, unix-gated `libc`
 src/
   lib.rs                    # Library crate root exposing all modules for integration tests
   main.rs                   # CLI entrypoint, built-in commands, `run_proxy`, `run_pipe`, `apply_pipeline`
-  runner.rs                 # `$PATH` upstream lookup, `fstat` redirect check, 32 MB streaming capture
-  router.rs                 # Core routing (`parse_invocation`, `should_bypass`, `select_pipeline`, `sniff_pipe_pipeline`)
-  router/tools.rs           # Tool-specific flag parsers and allowlists (40 tools incl. go, infra, cloud, JVM, C/C++, Python, JS/TS)
-  spill.rs                  # 0700/0600 raw log persistence, 24h TTL cleanup, error-focused Tier-2 cap
-  stats.rs                  # Append-only savings/spill log (`stats.tsv`) and `tkr stats` UI (`--tool`, `--json`, `--no-color`)
-  init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`) orchestration
-  init/rules.rs             # Rule templates, HTML-tagged block helpers, and Antigravity plugin rule writer
-  init/doctor.rs            # `tkr doctor` diagnostics and non-interactive shell check
-  init/hooks.rs             # `PreToolUse` hook installers for Antigravity (`agy`) and Claude Code
-  hook.rs                   # `tkr hook` (`PreToolUse` rewriting for Antigravity & Claude Code)
-  completions.rs            # Static shell completion scripts (bash, zsh, fish, powershell)
+  runner.rs                 # `$PATH` upstream lookup (`X_OK`), `fstat`/Win32 redirect check, `Stdio::null()` capture, 32 MB & idle-flush streaming
+  router.rs                 # Canonical `PRIMARY_BINARIES`/`ALL_COMMAND_NAMES` registry & core routing (`parse_invocation`, `should_bypass`, `select_pipeline`, `sniff_pipe_pipeline`)
+  router/tools.rs           # Tool-specific flag parsers and allowlists (45 primary tools / 48 commands)
+  router/tools/fs.rs        # Allowlist/bypass parsers for `rg`, `grep`, `find`, `ls`, `tree`
+  router/tools/infra.rs     # Allowlist/bypass parsers for `golangci-lint`, `terraform`/`tofu`, `aws`/`gcloud`/`az`, `mvn`/`gradle`, `ctest`/`make`/`ninja`
+  router/tools/js.rs        # Allowlist/bypass parsers for JS/TS tests, diagnostics, pkg managers, and bundlers
+  spill.rs                  # 0700/0600 raw log persistence, throttled 24h TTL cleanup, error-focused Tier-2 cap
+  stats.rs                  # Private `0600` append-only savings/spill log (`stats.tsv`, atomic writes) and `tkr stats` UI (`--tool`, `--since`, `--rate`, `--share`, `--json`)
+  update.rs                 # Non-blocking cached background release check (`tkr __check-update`)
+  init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`, `--remove`, `--upgrade-existing`) orchestration
+  init/rules.rs             # Rule templates, code-fence-aware HTML-tagged block helpers, atomic writes, and Antigravity plugin rule writer
+  init/doctor.rs            # `tkr doctor` diagnostics (upstream binaries, hooks, `rtk` coexistence, non-interactive shell check)
+  init/hooks.rs             # `PreToolUse` hook/plugin installers for Antigravity, Claude Code, Cursor, Codex, and OpenCode
+  init/rtk.rs               # `rtk/config.toml` `[hooks] exclude_commands` coexistence merger (uses `ALL_COMMAND_NAMES`)
+  hook.rs                   # `tkr hook` & `tkr rewrite` (single & chained `&&`/`;` commands, safe leading env vars)
+  completions.rs            # Shell completion scripts (bash, zsh, fish, powershell) generated from `PRIMARY_BINARIES`
   transformer.rs            # `Transformer` trait, `TransformContext`, `TransformResult`, shared helpers
   transformer/
     describe.rs             # `kubectl describe` cleaner (KV padding, `<none>`/`last-applied` omission, Events tables)
@@ -55,7 +60,9 @@ src/
     jstest.rs               # `vitest`/`jest`/`bun test`/`node --test` dual-stream cleaner (strips passes & internal frames)
     jsdiag.rs               # `tsc`/`eslint`/`biome`/`prettier --check` dual-stream cleaner (keeps locations, codes, hints)
     jspkg.rs                # `npm`/`npx`/`pnpm`/`yarn`/`bun` runner, pkg ops, and `vite`/`esbuild`/`next` build cleaner
-    list.rs                 # Tabular `gh`/`glab`/`kubectl` list and `gh pr checks` compactor
+    list.rs                 # Tabular `gh`/`glab`/`kubectl`/`aws s3 ls` list and `gh pr checks` compactor
+    search.rs               # `rg`/`grep` file-grouped search compactor (caps minified lines)
+    fs.rs                   # `find`, `ls -l` (POSIX/ISO dates, octal+special bits), and `tree` compactor
 tests/
   router_and_cli_tests.rs           # Core router allowlists, `tkr pipe`, CLI flags, and hook rewriting
   lang_routing_tests.rs             # Language/ecosystem allowlist, bypass, and hook rewriting tests
@@ -143,4 +150,4 @@ Every new CLI tool or subcommand added to `tkr` **must** follow these rules:
 - **Benchmark & `agent_eval` sync:** Whenever deterministic benchmarks (`scripts/bench/run.py`) or `agent_eval` (`scripts/bench/agent_eval.py`) are re-run afresh, sync all affected surfaces in the same change (`REPORT.md`, `reports/*.md`, `reports/agent_eval.md`, `README.md`, and `scripts/bench/results/*.json`) so headline totals, per-tool rows, and accuracy counts never drift or go stale.
 - **Code comments:** Add concise Rustdoc (`///`) on public functions and types. Reserve inline comments for non-obvious *why* (e.g., `// Why:` explaining `memchr` UTF-8 safety, `std::mem::take` over key cloning, or `alwaysApply: true` for Cursor).
 - **Installers (`install.sh`, `install.ps1`):** Must remain binary-only by default (never silently edit user agent configs unless `tkr init` or `TOKRIM_INIT=1` is explicitly requested), and must verify `SHA256SUMS.txt` before extracting. Run `bash -n install.sh` after any shell script edit.
-- **Releases:** Automated via `release-please` (see `.github/workflows/release-please.yml` and `release-please-config.json`). Merge PRs with Conventional Commit titles (`feat:`, `fix:`, `perf:` trigger bumps; `docs:`, `test:`, `chore:`, `ci:`, `refactor:` do not). Merging the resulting Release PR tags `vX.Y.Z` and invokes `.github/workflows/release.yml` via `workflow_call` (builds 5 targets, publishes GitHub Release + `SHA256SUMS.txt`, updates Homebrew tap, and runs `cargo publish --locked`). Manual `v*` tag pushes still work as a fallback.
+- **Releases:** Automated via `release-please` (see `.github/workflows/release-please.yml` and `release-please-config.json`), authenticated with `secrets.RELEASE_PLEASE_TOKEN` so Release PRs trigger CI checks automatically without manual approval. Final squash-and-merge stays manual (no auto-merge). Merge PRs with Conventional Commit titles (`feat:`, `fix:`, `perf:` trigger bumps; `docs:`, `test:`, `chore:`, `ci:`, `refactor:` do not). Merging the resulting Release PR tags `vX.Y.Z` and invokes `.github/workflows/release.yml` via `workflow_call` (builds 5 targets, publishes GitHub Release + `SHA256SUMS.txt`, updates Homebrew tap, and runs `cargo publish --locked`). Manual `v*` tag pushes still work as a fallback.

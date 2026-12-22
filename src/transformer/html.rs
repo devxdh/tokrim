@@ -168,7 +168,9 @@ impl HtmlScanState {
             }
             "code" if !self.in_pre => {
                 self.in_code = true;
-                if self.in_cell {
+                if self.link_href.is_some() {
+                    self.link_text.push('`');
+                } else if self.in_cell {
                     self.cell_buf.push('`');
                 } else {
                     self.out.push('`');
@@ -235,7 +237,9 @@ impl HtmlScanState {
             }
             "code" if !self.in_pre && self.in_code => {
                 self.in_code = false;
-                if self.in_cell {
+                if self.link_href.is_some() {
+                    self.link_text.push('`');
+                } else if self.in_cell {
                     self.cell_buf.push('`');
                 } else {
                     self.out.push('`');

@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde_json::json;
 
+use crate::router::PRIMARY_BINARIES as SUPPORTED_BINARIES;
 use crate::runner;
 
 use super::rules::{
@@ -12,54 +13,6 @@ use super::rules::{
     find_tagged_block,
 };
 use super::{AgentTarget, apply_hook, home_dir, rtk};
-
-const SUPPORTED_BINARIES: &[&str] = &[
-    "gh",
-    "glab",
-    "kubectl",
-    "docker",
-    "git",
-    "pytest",
-    "ruff",
-    "mypy",
-    "pip",
-    "uv",
-    "cargo",
-    "go",
-    "golangci-lint",
-    "terraform",
-    "tofu",
-    "aws",
-    "gcloud",
-    "az",
-    "mvn",
-    "gradle",
-    "ctest",
-    "make",
-    "ninja",
-    "vitest",
-    "jest",
-    "bun",
-    "node",
-    "tsc",
-    "eslint",
-    "biome",
-    "prettier",
-    "npm",
-    "npx",
-    "pnpm",
-    "yarn",
-    "vite",
-    "esbuild",
-    "next",
-    "curl",
-    "wget",
-    "rg",
-    "grep",
-    "find",
-    "ls",
-    "tree",
-];
 
 /// Runs `tkr doctor` with default flags.
 pub fn run_doctor() -> i32 {
@@ -127,12 +80,14 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
                 | AgentTarget::Claude
                 | AgentTarget::Cursor
                 | AgentTarget::Codex
-                | AgentTarget::OpenCode => {
-                    let ok = apply_hook(h, target, true)
-                        .map(|o| matches!(o, InitOutcome::AlreadyPresent(_)))
-                        .unwrap_or(false);
-                    Some(if ok { "ok" } else { "off" }.to_string())
-                }
+                | AgentTarget::OpenCode => match apply_hook(h, target, true) {
+                    Ok(InitOutcome::AlreadyPresent(_)) => Some("ok".to_string()),
+                    Ok(_) => Some("off".to_string()),
+                    Err(e) => {
+                        warnings.push(format!("{}: hook config error ({})", target.name(), e));
+                        Some("error".to_string())
+                    }
+                },
                 _ => None,
             };
             if let Some(ref fix_cmd) = fix {

@@ -11,56 +11,8 @@ use std::path::{Path, PathBuf};
 use crate::init::InitOutcome;
 
 /// Tools owned by `tkr` that should be excluded from `rtk` hook rewriting.
-pub const TKR_OWNED_TOOLS: &[&str] = &[
-    "gh",
-    "glab",
-    "kubectl",
-    "docker",
-    "git",
-    "pytest",
-    "ruff",
-    "mypy",
-    "pip",
-    "pip3",
-    "uv",
-    "cargo",
-    "go",
-    "golangci-lint",
-    "terraform",
-    "tofu",
-    "aws",
-    "gcloud",
-    "az",
-    "mvn",
-    "mvnw",
-    "gradle",
-    "gradlew",
-    "ctest",
-    "make",
-    "ninja",
-    "vitest",
-    "jest",
-    "bun",
-    "node",
-    "tsc",
-    "eslint",
-    "biome",
-    "prettier",
-    "npm",
-    "npx",
-    "pnpm",
-    "yarn",
-    "vite",
-    "esbuild",
-    "next",
-    "curl",
-    "wget",
-    "rg",
-    "grep",
-    "find",
-    "ls",
-    "tree",
-];
+/// Re-exported from [`crate::router::ALL_COMMAND_NAMES`] so every surface stays in sync.
+pub use crate::router::ALL_COMMAND_NAMES as TKR_OWNED_TOOLS;
 
 /// Resolves `rtk`'s `config.toml` path across Linux, macOS, and Windows.
 pub fn resolve_rtk_config_path(home: &Path) -> PathBuf {

@@ -180,10 +180,12 @@ fn compact_eslint(input: &str) -> String {
             if let Some(f) = file.take() {
                 out.push_str(&format!("{f}\n"));
                 for g in groups.drain(..) {
+                    let msg = merge_quoted_messages(&g.messages)
+                        .unwrap_or_else(|| g.messages.first().cloned().unwrap_or_default());
                     if g.lines.len() == 1 {
                         out.push_str(&format!(
                             "  {} | {} | {} | {}\n",
-                            g.lines[0], g.severity, g.sample_msg, g.rule
+                            g.lines[0], g.severity, msg, g.rule
                         ));
                     } else {
                         out.push_str(&format!(
@@ -191,7 +193,7 @@ fn compact_eslint(input: &str) -> String {
                             g.rule,
                             g.lines.len(),
                             fmt_line_list(&g.lines),
-                            g.sample_msg,
+                            msg,
                             g.severity
                         ));
                     }
@@ -212,11 +214,12 @@ fn compact_eslint(input: &str) -> String {
                 .find(|g| g.rule == rule && g.severity == severity)
             {
                 g.lines.push(line_no.to_string());
+                g.messages.push(msg.to_string());
             } else {
                 file_groups.push(EslintGroup {
                     severity: severity.to_string(),
                     rule: rule.to_string(),
-                    sample_msg: msg.to_string(),
+                    messages: vec![msg.to_string()],
                     lines: vec![line_no.to_string()],
                 });
             }
@@ -256,8 +259,48 @@ fn compact_eslint(input: &str) -> String {
 struct EslintGroup {
     severity: String,
     rule: String,
-    sample_msg: String,
+    messages: Vec<String>,
     lines: Vec<String>,
+}
+
+/// Merges duplicate diagnostic messages that share the same template around a single
+/// quoted identifier (`'foo'`, `"foo"`, or `` `foo` ``) so all offending symbols survive grouping.
+fn merge_quoted_messages(messages: &[String]) -> Option<String> {
+    if messages.len() <= 1 {
+        return messages.first().cloned();
+    }
+    let quote_char = messages.first().and_then(|m| {
+        ["`", "'", "\""]
+            .into_iter()
+            .find(|q| m.matches(q).count() >= 2)
+    })?;
+
+    let mut prefix: Option<&str> = None;
+    let mut suffix: Option<&str> = None;
+    let mut symbols: Vec<&str> = Vec::with_capacity(messages.len());
+
+    for msg in messages {
+        let open = msg.find(quote_char)?;
+        let after_open = &msg[open + quote_char.len()..];
+        let close_rel = after_open.find(quote_char)?;
+        let end = open + quote_char.len() + close_rel + quote_char.len();
+        let sym = &msg[open..end];
+        let p = &msg[..open];
+        let s = &msg[end..];
+        match (prefix, suffix) {
+            (None, None) => {
+                prefix = Some(p);
+                suffix = Some(s);
+            }
+            (Some(ep), Some(es)) if ep == p && es == s => {}
+            _ => return None,
+        }
+        if !symbols.contains(&sym) {
+            symbols.push(sym);
+        }
+    }
+
+    Some(format!("{}{}{}", prefix?, symbols.join(", "), suffix?))
 }
 
 /// Extracts `(file, line, rule, FIXABLE?)`, first `!`/`×` message, and fix hints from
@@ -299,15 +342,23 @@ fn compact_biome(input: &str) -> String {
             }
             if let Some(g) = groups.iter_mut().find(|g| g.file == file && g.rule == rule) {
                 g.lines.push(line_no.to_string());
+                if !msg.is_empty() {
+                    g.messages.push(msg);
+                }
                 if g.fix_hint.is_empty() && !fix_hint.is_empty() {
                     g.fix_hint = fix_hint;
                 }
             } else {
+                let messages = if msg.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![msg]
+                };
                 groups.push(BiomeGroup {
                     file: file.to_string(),
                     rule: rule.to_string(),
                     fixable,
-                    msg,
+                    messages,
                     fix_hint,
                     lines: vec![line_no.to_string()],
                 });
@@ -344,8 +395,11 @@ fn compact_biome(input: &str) -> String {
                 tag
             ));
         }
-        if !g.msg.is_empty() {
-            out.push_str(&format!(" — {}", g.msg));
+        let merged_msg = merge_quoted_messages(&g.messages)
+            .or_else(|| g.messages.first().cloned())
+            .unwrap_or_default();
+        if !merged_msg.is_empty() {
+            out.push_str(&format!(" — {}", merged_msg));
         }
         if !g.fix_hint.is_empty() {
             out.push_str(&format!(" ({})", g.fix_hint));
@@ -363,7 +417,7 @@ struct BiomeGroup {
     file: String,
     rule: String,
     fixable: bool,
-    msg: String,
+    messages: Vec<String>,
     fix_hint: String,
     lines: Vec<String>,
 }
@@ -391,7 +445,16 @@ fn compact_prettier(input: &str) -> String {
             if rest.contains("Code style issues found") {
                 continue;
             }
-            files.push(rest.trim().to_string());
+            let r = rest.trim();
+            if r.starts_with("Ignored unknown option")
+                || r.starts_with("Unknown option")
+                || r.starts_with("Deprecated")
+            {
+                other.push_str(trimmed);
+                other.push('\n');
+                continue;
+            }
+            files.push(r.to_string());
             continue;
         }
         other.push_str(trimmed);

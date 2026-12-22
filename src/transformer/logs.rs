@@ -115,6 +115,10 @@ pub(crate) fn strip_ansi(input: &str) -> String {
                 }
                 continue;
             }
+            if bytes[i + 1] == b'(' || bytes[i + 1] == b')' {
+                i = (i + 3).min(bytes.len());
+                continue;
+            }
             if bytes[i + 1] == b']' {
                 i += 2;
                 while i < bytes.len() {
