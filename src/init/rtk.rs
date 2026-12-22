@@ -134,10 +134,7 @@ pub fn apply_rtk_exclusions_to_path(path: &Path, dry_run: bool) -> io::Result<In
         return Ok(InitOutcome::WouldModify(path.to_path_buf()));
     }
 
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, updated)?;
+    super::rules::write_file_atomic(path, updated.as_bytes())?;
     Ok(if existed {
         InitOutcome::Appended(path.to_path_buf())
     } else {
@@ -231,13 +228,13 @@ pub fn merge_rtk_exclude_commands(content: &str) -> (String, bool) {
 
 fn find_section_bounds(lines: &[&str], name: &str) -> Option<(usize, usize)> {
     let header = format!("[{}]", name);
-    let start = lines.iter().position(|l| l.trim() == header)?;
+    let start = lines.iter().position(|l| {
+        let t = l.split('#').next().unwrap_or(l).trim();
+        t == header
+    })?;
     let end = lines[start + 1..]
         .iter()
-        .position(|l| {
-            let t = l.trim();
-            t.starts_with('[') && !t.starts_with("[[")
-        })
+        .position(|l| l.trim_start().starts_with('['))
         .map(|rel| start + 1 + rel)
         .unwrap_or(lines.len());
     Some((start, end))
@@ -252,11 +249,11 @@ fn find_exclude_commands_span(lines: &[&str], start: usize, end: usize) -> Optio
         if let Some(rest) = t.strip_prefix("exclude_commands")
             && rest.trim_start().starts_with('=')
         {
-            if lines[idx].contains(']') {
+            if line_has_unquoted_close_bracket(lines[idx]) {
                 return Some((idx, idx));
             }
             for (end_idx, line) in lines.iter().enumerate().take(end).skip(idx + 1) {
-                if line.contains(']') {
+                if line_has_unquoted_close_bracket(line) {
                     return Some((idx, end_idx));
                 }
             }
@@ -266,12 +263,49 @@ fn find_exclude_commands_span(lines: &[&str], start: usize, end: usize) -> Optio
     None
 }
 
+fn line_has_unquoted_close_bracket(line: &str) -> bool {
+    let mut in_quote = None;
+    let mut escaped = false;
+    for ch in line.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match in_quote {
+            Some(q) => {
+                if ch == '\\' && q == '"' {
+                    escaped = true;
+                } else if ch == q {
+                    in_quote = None;
+                }
+            }
+            None => {
+                if ch == '#' {
+                    return false;
+                } else if ch == '"' || ch == '\'' {
+                    in_quote = Some(ch);
+                } else if ch == ']' {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 fn extract_quoted_strings(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut in_quote = None;
     let mut cur = String::new();
     let mut escaped = false;
+    let mut in_comment = false;
     for ch in s.chars() {
+        if in_comment {
+            if ch == '\n' {
+                in_comment = false;
+            }
+            continue;
+        }
         if escaped {
             cur.push(ch);
             escaped = false;
@@ -292,8 +326,7 @@ fn extract_quoted_strings(s: &str) -> Vec<String> {
                 if ch == '"' || ch == '\'' {
                     in_quote = Some(ch);
                 } else if ch == '#' {
-                    // Skip inline TOML comments after array closing/items
-                    continue;
+                    in_comment = true;
                 }
             }
         }
@@ -302,6 +335,11 @@ fn extract_quoted_strings(s: &str) -> Vec<String> {
 }
 
 fn format_exclude_line<'a>(items: impl Iterator<Item = &'a str>) -> String {
-    let quoted: Vec<String> = items.map(|s| format!("\"{}\"", s)).collect();
+    let quoted: Vec<String> = items
+        .map(|s| {
+            let escaped = s.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("\"{escaped}\"")
+        })
+        .collect();
     format!("exclude_commands = [{}]", quoted.join(", "))
 }

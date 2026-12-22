@@ -84,7 +84,14 @@ fn search_should_bypass(args: &[String], is_rg: bool) -> bool {
                     | "--sortr"
                     | "--engine"
                     | "--encoding"
-            ) {
+                    | "-d"
+                    | "--max-depth"
+                    | "-M"
+                    | "--max-columns"
+                    | "-j"
+                    | "--threads"
+            ) || (is_rg && matches!(arg.as_str(), "-r" | "--replace"))
+            {
                 skip_next = true;
                 continue;
             }
@@ -95,7 +102,9 @@ fn search_should_bypass(args: &[String], is_rg: bool) -> bool {
                         return true;
                     }
                     // Remaining chars after value-taking short flag belong to its value (e.g. `-eabc`).
-                    if matches!(ch, 'e' | 'f' | 'g' | 't' | 'T' | 'A' | 'B' | 'C') {
+                    if matches!(ch, 'e' | 'f' | 'g' | 't' | 'T' | 'A' | 'B' | 'C')
+                        || (is_rg && matches!(ch, 'd' | 'M' | 'j'))
+                    {
                         break;
                     }
                 }
@@ -166,39 +175,51 @@ pub(in crate::router) fn ls_should_bypass(args: &[String]) -> bool {
         {
             return true;
         }
-        if arg.starts_with('-')
-            && !arg.starts_with("--")
-            && arg.len() > 1
-            && arg[1..]
-                .chars()
-                .any(|ch| matches!(ch, '1' | 'b' | 'Q' | 'd' | 'i' | 'Z' | 'R'))
-        {
-            return true;
+        if arg.starts_with('-') && !arg.starts_with("--") && arg.len() > 1 {
+            for ch in arg[1..].chars() {
+                if matches!(ch, '1' | 'b' | 'Q' | 'd' | 'i' | 'Z' | 'R') {
+                    return true;
+                }
+                if ch == 'I' {
+                    break;
+                }
+            }
         }
     }
     false
 }
 
-/// Returns true when `tree` should bypass compaction (JSON/XML/HTML, full paths, `-a`, help/version).
+/// Returns true when `tree` should bypass compaction (JSON/XML/HTML, full paths, `-a`, `-o`, help/version).
 pub(in crate::router) fn tree_should_bypass(args: &[String]) -> bool {
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if arg == "--" {
             break;
         }
         if matches!(
             arg.as_str(),
-            "--help" | "--version" | "-J" | "-X" | "-H" | "-f" | "-a"
-        ) {
-            return true;
-        }
-        if arg.starts_with('-')
-            && !arg.starts_with("--")
-            && arg.len() > 1
-            && arg[1..]
-                .chars()
-                .any(|ch| matches!(ch, 'J' | 'X' | 'H' | 'f' | 'a'))
+            "--help" | "--version" | "-J" | "-X" | "-H" | "-f" | "-a" | "-o" | "--output"
+        ) || arg.starts_with("--output=")
         {
             return true;
+        }
+        if matches!(arg.as_str(), "-I" | "-P" | "-L") {
+            skip_next = true;
+            continue;
+        }
+        if arg.starts_with('-') && !arg.starts_with("--") && arg.len() > 1 {
+            for ch in arg[1..].chars() {
+                if matches!(ch, 'J' | 'X' | 'H' | 'f' | 'a' | 'o') {
+                    return true;
+                }
+                if matches!(ch, 'I' | 'P' | 'L') {
+                    break;
+                }
+            }
         }
     }
     false

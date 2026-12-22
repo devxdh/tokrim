@@ -1,8 +1,9 @@
-//! Subprocess discovery and `stdout` capture for upstream `gh`, `curl`, and `wget` binaries.
+//! Subprocess discovery and `stdout` capture for upstream binaries.
 //!
-//! `stdin` and `stderr` are inherited directly so interactive prompts and error messages
-//! stream immediately. `stdout` is buffered in memory up to `MAX_CAPTURE_BYTES` (32 MB);
-//! larger streams flush the buffered prefix and switch to direct streaming passthrough.
+//! Buffered capture modes (`execute_and_capture` and `execute_and_capture_both`) pass
+//! `Stdio::null()` for `stdin` so read-only allowlisted commands cannot deadlock waiting
+//! on an interactive prompt whose text is trapped inside `tkr`'s output buffer (issue #90).
+//! Bypassed commands use `execute_passthrough` with all three streams inherited.
 
 use std::io::{self, Read, Write};
 #[cfg(unix)]
@@ -102,12 +103,21 @@ fn resolve_candidate(dir: &std::path::Path, target_name: &str) -> Option<PathBuf
     None
 }
 
-/// Checks that `path` has at least one executable bit set on Unix.
+/// Checks that `path` is a regular file executable by the current user on Unix.
 #[cfg(unix)]
 pub fn is_executable(path: &std::path::Path) -> bool {
-    fs::metadata(path)
-        .map(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0)
-        .unwrap_or(false)
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    if let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) {
+        return unsafe { libc::access(c_path.as_ptr(), libc::X_OK) } == 0;
+    }
+    (meta.permissions().mode() & 0o111) != 0
 }
 
 #[cfg(not(unix))]
@@ -115,43 +125,24 @@ pub fn is_executable(path: &std::path::Path) -> bool {
     path.is_file()
 }
 
-/// Spawns the underlying binary with `stdin` and `stderr` inherited so errors and
-/// prompts stream directly without buffering, capturing `stdout` up to `MAX_CAPTURE_BYTES`.
+/// Spawns the underlying binary with `stdin` set to null (preventing hidden-prompt
+/// deadlocks while buffering) and `stderr` inherited, capturing `stdout` up to `MAX_CAPTURE_BYTES`.
 pub fn execute_and_capture(binary_path: &PathBuf, args: &[String]) -> io::Result<ExecutionOutput> {
     let mut child = Command::new(binary_path)
         .args(args)
-        .stdin(Stdio::inherit())
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()?;
 
-    let mut stdout = Vec::new();
-    let mut streamed_passthrough = false;
+    let read_res = match child.stdout.take() {
+        Some(out_pipe) => read_pipe_bounded(out_pipe, false),
+        None => Ok((Vec::new(), false)),
+    };
 
-    if let Some(mut out_pipe) = child.stdout.take() {
-        let mut buf = [0u8; 65_536];
-        loop {
-            let n = out_pipe.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            if stdout.len() + n > MAX_CAPTURE_BYTES {
-                let mut real_out = io::stdout().lock();
-                if let Err(e) =
-                    write_streaming_fallback(&mut real_out, &stdout, &buf[..n], &mut out_pipe)
-                    && e.kind() != io::ErrorKind::BrokenPipe
-                {
-                    return Err(e);
-                }
-                stdout.clear();
-                streamed_passthrough = true;
-                break;
-            }
-            stdout.extend_from_slice(&buf[..n]);
-        }
-    }
-
+    // Always reap the child even if reading/flushing stdout failed.
     let status = child.wait()?;
+    let (stdout, streamed_passthrough) = read_res?;
     Ok(ExecutionOutput {
         stdout,
         status,
@@ -203,14 +194,15 @@ fn read_pipe_bounded(mut pipe: impl Read, is_stderr: bool) -> io::Result<(Vec<u8
 }
 
 /// Spawns the underlying binary capturing both `stdout` and `stderr` in parallel
-/// (preventing pipe deadlocks on compilers like `cargo`).
+/// (preventing pipe deadlocks on compilers like `cargo`) with `stdin` set to null
+/// so interactive prompts fail fast instead of hanging behind buffered pipes.
 pub fn execute_and_capture_both(
     binary_path: &PathBuf,
     args: &[String],
 ) -> io::Result<DualExecutionOutput> {
     let mut child = Command::new(binary_path)
         .args(args)
-        .stdin(Stdio::inherit())
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
@@ -223,16 +215,19 @@ pub fn execute_and_capture_both(
         }
     });
 
-    let (stdout, stdout_streamed) = match child.stdout.take() {
-        Some(pipe) => read_pipe_bounded(pipe, false)?,
-        None => (Vec::new(), false),
+    let stdout_res = match child.stdout.take() {
+        Some(pipe) => read_pipe_bounded(pipe, false),
+        None => Ok((Vec::new(), false)),
     };
 
-    let (stderr, stderr_streamed) = err_handle
+    // Always join the stderr reader thread and reap the child even on read error.
+    let stderr_res = err_handle
         .join()
-        .map_err(|_| io::Error::other("stderr reader thread panicked"))??;
-
+        .map_err(|_| io::Error::other("stderr reader thread panicked"))?;
     let status = child.wait()?;
+    let (stdout, stdout_streamed) = stdout_res?;
+    let (stderr, stderr_streamed) = stderr_res?;
+
     Ok(DualExecutionOutput {
         stdout,
         stderr,

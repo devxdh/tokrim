@@ -287,10 +287,19 @@ fn compact_ls_long_line(line: &str) -> Option<String> {
     let size = parts.next()?;
     let _date1 = parts.next()?;
     let _date2 = parts.next()?;
-    let _date3 = parts.next()?;
+    // Handle both ISO (`2026-12-21 20:30`, 2 tokens) and POSIX (`Dec 21 20:30`, 3 tokens).
+    let name_token_idx = if _date1.len() == 10
+        && _date1.as_bytes().get(4) == Some(&b'-')
+        && _date1.as_bytes().get(7) == Some(&b'-')
+    {
+        7
+    } else {
+        let _date3 = parts.next()?;
+        8
+    };
 
     // Extract remainder from `line` preserving spaces inside filenames and `-> target`.
-    let name_start = find_nth_token_offset(line, 8)?;
+    let name_start = find_nth_token_offset(line, name_token_idx)?;
     let name = line[name_start..].trim_end();
     if name.is_empty() {
         return None;
@@ -331,7 +340,22 @@ fn mode_to_octal(mode: &str) -> Cow<'_, str> {
         }
         *digit = b'0' + val;
     }
-    Cow::Owned(String::from_utf8_lossy(&digits).into_owned())
+    let mut special = 0u8;
+    if matches!(bytes[3], b's' | b'S') {
+        special += 4;
+    }
+    if matches!(bytes[6], b's' | b'S') {
+        special += 2;
+    }
+    if matches!(bytes[9], b't' | b'T') {
+        special += 1;
+    }
+    let base = String::from_utf8_lossy(&digits);
+    if special > 0 {
+        Cow::Owned(format!("{special}{base}"))
+    } else {
+        Cow::Owned(base.into_owned())
+    }
 }
 
 /// Returns the byte offset where the 0-indexed `target_idx` whitespace-separated token starts.

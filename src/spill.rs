@@ -111,18 +111,28 @@ pub fn maybe_spill(
     }
 
     ensure_private_dir(&cfg.dir)?;
-    let _ = prune_expired(&cfg.dir, cfg.ttl_secs);
+    let _ = maybe_prune_expired(&cfg.dir, cfg.ttl_secs);
 
     let epoch = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
 
+    let safe_tool: String = tool
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let (path, mut file) = {
         let mut attempt = 0;
         loop {
             let suffix = fastrand::u32(..);
-            let filename = format!("{}-{}-{:08x}.raw", tool, epoch, suffix);
+            let filename = format!("{}-{}-{:08x}.raw", safe_tool, epoch, suffix);
             let candidate = cfg.dir.join(filename);
             let mut opts = OpenOptions::new();
             opts.write(true).create_new(true);
@@ -137,7 +147,11 @@ pub fn maybe_spill(
             }
         }
     };
-    file.write_all(raw)?;
+    if let Err(e) = file.write_all(raw) {
+        drop(file);
+        let _ = fs::remove_file(&path);
+        return Err(e);
+    }
 
     let mut out = if tier2 && cfg.cap_utf8_on_overflow {
         error_focused_cap_utf8(compacted, cfg.max_output_bytes)
@@ -176,6 +190,20 @@ pub fn maybe_spill(
     })
 }
 
+/// Throttles `prune_expired` to run at most once per hour per spill directory.
+fn maybe_prune_expired(dir: &Path, ttl_secs: u64) -> io::Result<usize> {
+    let marker = dir.join(".last_prune");
+    let now = SystemTime::now();
+    if let Ok(meta) = fs::metadata(&marker)
+        && let Ok(modified) = meta.modified()
+        && now.duration_since(modified).unwrap_or_default() < Duration::from_secs(3_600)
+    {
+        return Ok(0);
+    }
+    let _ = fs::write(&marker, b"");
+    prune_expired(dir, ttl_secs)
+}
+
 /// Removes `.raw` files in `dir` older than `ttl_secs`.
 pub fn prune_expired(dir: &Path, ttl_secs: u64) -> io::Result<usize> {
     if !dir.exists() {
@@ -202,21 +230,45 @@ pub fn prune_expired(dir: &Path, ttl_secs: u64) -> io::Result<usize> {
     Ok(removed)
 }
 
-/// Creates `dir` recursively with `0700` permissions on Unix.
+/// Creates `dir` recursively with `0700` permissions on Unix and rejects symlinks
+/// or directories owned by another user.
 fn ensure_private_dir(dir: &Path) -> io::Result<()> {
-    if !dir.exists() {
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
+    if let Ok(meta) = fs::symlink_metadata(dir) {
         #[cfg(unix)]
-        builder.mode(0o700);
-        builder.create(dir)?;
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("spill path '{}' is not a real directory", dir.display()),
+                ));
+            }
+            let uid = unsafe { libc::getuid() };
+            if meta.uid() != uid {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!(
+                        "spill directory '{}' is not owned by current user",
+                        dir.display()
+                    ),
+                ));
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = meta;
+        return Ok(());
     }
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(dir)?;
     Ok(())
 }
 
 /// Caps oversized outputs at `max_bytes` while prioritizing failure/error lines
 /// in the middle of logs so middle-of-run CI failures aren't silently sliced out.
-fn error_focused_cap_utf8(bytes: &[u8], max_bytes: usize) -> Vec<u8> {
+pub fn error_focused_cap_utf8(bytes: &[u8], max_bytes: usize) -> Vec<u8> {
     if bytes.len() <= max_bytes {
         return bytes.to_vec();
     }
@@ -296,18 +348,30 @@ fn count_lines_and_errors(bytes: &[u8]) -> (usize, usize) {
     (lines, errs)
 }
 
-/// Matches common compiler, test-runner, and CI failure markers.
+/// Matches common compiler, test-runner, and CI failure markers without allocating.
 fn is_error_line(line: &str) -> bool {
-    let lower = line.to_ascii_lowercase();
-    lower.contains("error[")
-        || lower.contains("error:")
-        || lower.contains("##[error]")
-        || lower.contains("panicked at")
-        || lower.contains("panic:")
-        || lower.contains("fatal:")
-        || lower.contains("traceback (most recent")
+    let b = line.as_bytes();
+    contains_ascii_icase(b, b"error[")
+        || contains_ascii_icase(b, b"error:")
+        || contains_ascii_icase(b, b"##[error]")
+        || contains_ascii_icase(b, b"panicked at")
+        || contains_ascii_icase(b, b"panic:")
+        || contains_ascii_icase(b, b"fatal:")
+        || contains_ascii_icase(b, b"traceback (most recent")
         || line.contains("FAIL ")
         || line.contains("FAILED")
+}
+
+fn contains_ascii_icase(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.len() < needle.len() {
+        return false;
+    }
+    haystack
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
 }
 
 /// Walks backward from `idx` to the nearest valid UTF-8 character boundary.

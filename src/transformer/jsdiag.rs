@@ -446,9 +446,21 @@ fn parse_tsc_header(trimmed: &str) -> Option<(&str, &str, &str, &str)> {
     if code_digits.is_empty() || !code_digits.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    let code_end = trimmed.find(code_digits)? + code_digits.len();
-    let code_start = code_end - code_digits.len() - 2; // include "TS"
-    let code = &trimmed[code_start..code_end];
+    let code_end_check = trimmed
+        .find("error TS")
+        .or_else(|| trimmed.find(" - error TS"))
+        .map(|i| {
+            let start = trimmed[i..].find("TS").map(|t| i + t).unwrap_or(i);
+            (start, start + 2 + code_digits.len())
+        });
+    let code = match code_end_check {
+        Some((s, e))
+            if e <= trimmed.len() && trimmed.is_char_boundary(s) && trimmed.is_char_boundary(e) =>
+        {
+            &trimmed[s..e]
+        }
+        _ => return None,
+    };
 
     let (file, line_no) = if let Some((f, lc)) = prefix.rsplit_once('(') {
         let l = lc.split(',').next().unwrap_or("");

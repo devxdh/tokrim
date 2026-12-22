@@ -26,8 +26,10 @@ impl Transformer for LogsTransformer {
         let mut current_scope: Option<(String, String)> = None;
 
         for raw_line in text.lines() {
-            // `\r` overwrites (e.g. download progress bars) only leave the final state visible.
-            let no_cr = raw_line.rsplit('\r').next().unwrap_or(raw_line);
+            // `\r` overwrites (e.g. download progress bars) only leave the final state visible;
+            // trim trailing `\r` first so `"Error: ...\r\r\n"` isn't erased to `""`.
+            let stripped_eol = raw_line.trim_end_matches('\r');
+            let no_cr = stripped_eol.rsplit('\r').next().unwrap_or(stripped_eol);
             let no_ansi = strip_ansi(no_cr);
 
             // `gh run view --log` prepends `<job>\t<step>\t` to every single line.

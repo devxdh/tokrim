@@ -881,3 +881,50 @@ fn stats_since_rate_presets_and_share_card() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn runner_closes_stdin_so_prompting_children_do_not_deadlock() {
+    use tokrim::runner::{execute_and_capture, execute_and_capture_both};
+
+    #[cfg(unix)]
+    {
+        let cat = std::path::PathBuf::from("/bin/cat");
+        if cat.exists() {
+            let out = execute_and_capture(&cat, &[]).expect("execute_and_capture /bin/cat");
+            assert!(out.status.success());
+            assert!(out.stdout.is_empty());
+
+            let dual =
+                execute_and_capture_both(&cat, &[]).expect("execute_and_capture_both /bin/cat");
+            assert!(dual.status.success());
+            assert!(dual.stdout.is_empty());
+            assert!(dual.stderr.is_empty());
+        }
+    }
+}
+
+#[test]
+fn stats_parse_since_handles_non_ascii_without_panic() {
+    assert!(tokrim::stats::parse_since("1é").is_err());
+    assert!(tokrim::stats::parse_since("7日").is_err());
+    assert_eq!(tokrim::stats::parse_since("24h").unwrap().1, Some(86_400));
+}
+
+#[test]
+fn init_rules_find_tagged_block_ignores_code_fences() {
+    let md = "```markdown\n<!-- tokrim:start version=0.1.0 -->\nexample\n<!-- tokrim:end -->\n```\n\n<!-- tokrim:start version=1.0.0 -->\nreal\n<!-- tokrim:end -->\n";
+    let (s, e, ver) = tokrim::init::find_tagged_block(md, "tokrim").expect("real block found");
+    assert_eq!(ver.as_deref(), Some("1.0.0"));
+    assert!(md[s..e].contains("real"));
+    assert!(!md[s..e].contains("example"));
+}
+
+#[test]
+fn rtk_toml_parser_handles_inline_comments_and_brackets() {
+    let raw = "[hooks] # keep\nexclude_commands = [\n  # see [docs]\n  \"gh\", # comment\n]\n";
+    let (merged, _changed) = tokrim::init::rtk::merge_rtk_exclude_commands(raw);
+    assert!(merged.contains("\"gh\""));
+    assert!(merged.contains("\"git\""));
+    assert!(!merged.contains("docs"));
+    assert_eq!(merged.matches("[hooks]").count(), 1);
+}

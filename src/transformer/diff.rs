@@ -100,10 +100,16 @@ fn is_lockfile_path(path: &str) -> bool {
             | "yarn.lock"
             | "pnpm-lock.yaml"
             | "poetry.lock"
+            | "uv.lock"
             | "composer.lock"
             | "Gemfile.lock"
             | "go.sum"
             | "bun.lockb"
+            | "bun.lock"
+            | "flake.lock"
+            | "Podfile.lock"
+            | "mix.lock"
+            | "pubspec.lock"
     )
 }
 

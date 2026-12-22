@@ -134,6 +134,30 @@ pub fn run_init(args: &[String]) -> i32 {
             return 1;
         };
         let agents_md = cwd.join("AGENTS.md");
+        if remove_rules {
+            return match remove_tagged_rules_from_file(&agents_md, dry_run) {
+                Ok(InitOutcome::Removed(p)) => {
+                    println!("[removed] project ({})", p.display());
+                    0
+                }
+                Ok(InitOutcome::WouldModify(p)) => {
+                    println!("[dry-run] would remove tkr tags from {}", p.display());
+                    0
+                }
+                Ok(_) => {
+                    println!("[ok]      no tkr tags found in {}", agents_md.display());
+                    0
+                }
+                Err(e) => {
+                    eprintln!(
+                        "tkr init: failed to remove from {}: {}",
+                        agents_md.display(),
+                        e
+                    );
+                    1
+                }
+            };
+        }
         return run_project_init(&agents_md, dry_run, auto_yes, include_code_mode);
     }
 
@@ -218,6 +242,37 @@ pub fn run_init(args: &[String]) -> i32 {
                         }
                     }
                 }
+                match remove_hook(&home, AgentTarget::Agy, dry_run) {
+                    Ok(InitOutcome::Removed(p)) => {
+                        println!("[removed] {} hook ({})", target.name(), p.display())
+                    }
+                    Ok(InitOutcome::WouldModify(p)) => {
+                        println!(
+                            "[dry-run] would remove {} hook ({})",
+                            target.name(),
+                            p.display()
+                        )
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        eprintln!("tkr init: failed to remove {} hook: {}", target.name(), e);
+                        return 1;
+                    }
+                }
+                let plugin_dir = home
+                    .join(".gemini")
+                    .join("config")
+                    .join("plugins")
+                    .join("tokrim");
+                let manifest = plugin_dir.join("plugin.json");
+                if manifest.exists() {
+                    if dry_run {
+                        println!("[dry-run] would remove {}", manifest.display());
+                    } else {
+                        let _ = fs::remove_file(&manifest);
+                        let _ = fs::remove_dir(&plugin_dir);
+                    }
+                }
                 continue;
             }
             let p = home.join(target.rel_path());
@@ -289,6 +344,7 @@ pub fn run_init(args: &[String]) -> i32 {
         }
     }
 
+    let mut declined_rules = false;
     if !pending.is_empty() {
         if dry_run {
             for (target, p) in &pending {
@@ -303,6 +359,7 @@ pub fn run_init(args: &[String]) -> i32 {
                 }
                 proceed = confirm("Proceed? [Y/n]: ", true);
                 if !proceed {
+                    declined_rules = true;
                     println!(
                         "\nSkipped editing files. Paste these lines into your agent config:\n"
                     );
@@ -428,7 +485,7 @@ pub fn run_init(args: &[String]) -> i32 {
                             "[info]    open Codex and run `/hooks` once to trust tokrim's hook"
                         );
                     }
-                    if !dry_run {
+                    if !dry_run && !declined_rules {
                         let _ = apply_to_target(&home, target, false);
                     }
                 }

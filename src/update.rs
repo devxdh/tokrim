@@ -34,10 +34,8 @@ pub struct UpdateState {
 
 /// Returns true when the user or environment opted out of update checks/reminders.
 pub fn is_opted_out() -> bool {
-    let is_ci = std::env::var_os("CI").is_some_and(|v| v == "true" || v == "1");
-    let no_notifier = std::env::var_os("NO_UPDATE_NOTIFIER").is_some_and(|v| v == "1");
-    let tkr_disabled = std::env::var_os("TOKRIM_NO_UPDATE_CHECK").is_some_and(|v| v == "1");
-    is_ci || no_notifier || tkr_disabled
+    let is_truthy = |name: &str| std::env::var_os(name).is_some_and(|v| v == "true" || v == "1");
+    is_truthy("CI") || is_truthy("NO_UPDATE_NOTIFIER") || is_truthy("TOKRIM_NO_UPDATE_CHECK")
 }
 
 /// Resolves the cache file path (`$XDG_STATE_HOME/tokrim/update.json` or fallback).
@@ -125,7 +123,9 @@ pub fn read_state(path: &Path) -> Option<UpdateState> {
 
 /// Atomically writes [`UpdateState`] to `path` (`0600` permissions on Unix).
 pub fn write_state(path: &Path, state: &UpdateState) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
         fs::create_dir_all(parent)?;
     }
     let payload = json!({
@@ -142,9 +142,17 @@ pub fn write_state(path: &Path, state: &UpdateState) -> io::Result<()> {
     #[cfg(unix)]
     opts.mode(0o600);
     let mut file = opts.open(&tmp_path)?;
-    file.write_all(&bytes)?;
+    if let Err(e) = file.write_all(&bytes) {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
     drop(file);
-    fs::rename(&tmp_path, path)
+    if let Err(e) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Checks cached update state, prints a `stderr` reminder if appropriate, and spawns a
@@ -207,8 +215,9 @@ pub fn run_background_check() -> i32 {
 
     if let Some(latest) = fetch_latest_release_version() {
         state.latest_version = Some(latest);
+        state.last_checked_unix = now;
+        let _ = write_state(&path, &state);
     }
-    let _ = write_state(&path, &state);
     0
 }
 
@@ -226,7 +235,7 @@ fn spawn_background_check() {
 }
 
 fn fetch_latest_release_version() -> Option<String> {
-    let curl_bin = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let curl_bin = crate::runner::find_upstream_binary("curl")?;
     let output = Command::new(curl_bin)
         .args([
             "-fsSL",

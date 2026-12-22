@@ -63,7 +63,7 @@ fn main() {
                 let code = init::run_doctor_with_args(doctor_args);
                 if !doctor_args
                     .iter()
-                    .any(|a| matches!(a.as_str(), "--json" | "--quiet" | "-q"))
+                    .any(|a| matches!(a.as_str(), "--json" | "--quiet" | "-q" | "--help" | "-h"))
                 {
                     update::check_and_notify(false);
                 }
@@ -75,7 +75,10 @@ fn main() {
             "stats" => {
                 let stats_args = &argv[2..];
                 let code = stats::run_stats(stats_args);
-                if !stats_args.iter().any(|a| a == "--json") {
+                if !stats_args
+                    .iter()
+                    .any(|a| matches!(a.as_str(), "--json" | "--help" | "-h"))
+                {
                     update::check_and_notify(false);
                 }
                 exit(code);
@@ -131,11 +134,18 @@ fn run_pipe(args: &[String]) -> i32 {
             Ok(n) => {
                 if raw.len() + n > runner::MAX_CAPTURE_BYTES {
                     let mut out = io::stdout().lock();
-                    if out.write_all(&raw).is_err()
-                        || out.write_all(&buf[..n]).is_err()
-                        || io::copy(&mut stdin, &mut out).is_err()
-                    {
-                        return 0;
+                    for res in [
+                        out.write_all(&raw),
+                        out.write_all(&buf[..n]),
+                        io::copy(&mut stdin, &mut out).map(|_| ()),
+                    ] {
+                        if let Err(e) = res {
+                            if e.kind() == io::ErrorKind::BrokenPipe {
+                                return 0;
+                            }
+                            eprintln!("tkr pipe: stream error: {}", e);
+                            return 1;
+                        }
                     }
                     return 0;
                 }
@@ -225,8 +235,17 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
             }
         };
 
+        let mut total_raw = 0usize;
+        let mut total_out = 0usize;
+        let mut any_spilled = false;
+
         if !exec.stdout_streamed {
-            let out_bytes = apply_pipeline(pipeline, tool.as_str(), args, exec.stdout);
+            let raw_len = exec.stdout.len();
+            let (out_bytes, spilled) =
+                apply_pipeline_core(pipeline, tool.as_str(), args, exec.stdout);
+            total_raw += raw_len;
+            total_out += out_bytes.len();
+            any_spilled |= spilled;
             if let Err(e) = io::stdout().write_all(&out_bytes)
                 && e.kind() != io::ErrorKind::BrokenPipe
             {
@@ -235,13 +254,28 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
             }
         }
         if !exec.stderr_streamed {
-            let err_bytes = apply_pipeline(pipeline, tool.as_str(), args, exec.stderr);
+            let raw_len = exec.stderr.len();
+            let (err_bytes, spilled) =
+                apply_pipeline_core(pipeline, tool.as_str(), args, exec.stderr);
+            total_raw += raw_len;
+            total_out += err_bytes.len();
+            any_spilled |= spilled;
             if let Err(e) = io::stderr().write_all(&err_bytes)
                 && e.kind() != io::ErrorKind::BrokenPipe
             {
                 eprintln!("tkr: failed to write stderr: {}", e);
                 return 1;
             }
+        }
+
+        if total_raw > 0 || !exec.stdout_streamed || !exec.stderr_streamed {
+            let _ = stats::record_run_to_path(
+                &stats::default_stats_path(),
+                tool.as_str(),
+                total_raw,
+                total_out,
+                any_spilled,
+            );
         }
 
         update::check_and_notify(true);
@@ -280,8 +314,28 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
 /// For `Pipeline::Json(_)`, `cfg.pointer_on_stdout` is set to `false` so `stdout`
 /// stays valid JSON and any spill pointer is printed to `stderr`.
 fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>) -> Vec<u8> {
+    let raw_len = raw.len();
+    let (out_bytes, spilled) = apply_pipeline_core(pipeline, tool, args, raw);
+    if pipeline != Pipeline::Passthrough {
+        let _ = stats::record_run_to_path(
+            &stats::default_stats_path(),
+            tool,
+            raw_len,
+            out_bytes.len(),
+            spilled,
+        );
+    }
+    out_bytes
+}
+
+fn apply_pipeline_core(
+    pipeline: Pipeline,
+    tool: &str,
+    args: &[String],
+    raw: Vec<u8>,
+) -> (Vec<u8>, bool) {
     if pipeline == Pipeline::Passthrough {
-        return raw;
+        return (raw, false);
     }
 
     let ctx = TransformContext { tool, args };
@@ -316,12 +370,10 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
 
     // Never inflate output beyond raw when raw already fits inside the inline budget.
     if transformed.output.len() >= raw.len() && raw.len() <= cfg.max_output_bytes {
-        let _ =
-            stats::record_tool_to_path(&stats::default_stats_path(), tool, raw.len(), raw.len());
-        return raw;
+        return (raw, false);
     }
 
-    let (out_bytes, spilled) = match spill::maybe_spill(&raw, &transformed.output, tool, &cfg) {
+    match spill::maybe_spill(&raw, &transformed.output, tool, &cfg) {
         Ok(outcome) => {
             let has_ptr = outcome.pointer.is_some();
             if !cfg.pointer_on_stdout
@@ -331,17 +383,17 @@ fn apply_pipeline(pipeline: Pipeline, tool: &str, args: &[String], raw: Vec<u8>)
             }
             (outcome.output, has_ptr)
         }
-        Err(_) => (transformed.output, false),
-    };
-
-    let _ = stats::record_run_to_path(
-        &stats::default_stats_path(),
-        tool,
-        raw.len(),
-        out_bytes.len(),
-        spilled,
-    );
-    out_bytes
+        Err(e) => {
+            eprintln!("tkr: warning: failed to save raw spill: {}", e);
+            let out = if cfg.cap_utf8_on_overflow && transformed.output.len() > cfg.max_output_bytes
+            {
+                spill::error_focused_cap_utf8(&transformed.output, cfg.max_output_bytes)
+            } else {
+                transformed.output
+            };
+            (out, false)
+        }
+    }
 }
 
 /// Converts a process [`ExitStatus`] into a shell exit code (`128 + signal` on Unix).
@@ -486,7 +538,7 @@ fn print_help() {
            curl         Wrap curl HTTP requests (HTML/JSON)\n  \
            wget         Wrap wget stdout requests (-O- / -qO-)\n  \
            rg/grep      Wrap ripgrep and grep (file-grouped, caps minified lines)\n  \
-           find/ls/tree Wrap find, ls -l, and tree (hides noise dirs, compacts rows)\n  \\
+           find/ls/tree Wrap find, ls -l, and tree (hides noise dirs, compacts rows)\n  \
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
            init         Add tkr rules to AI agent global or project configs\n  \
            doctor       Verify upstream binaries, rtk coexistence, and agent configs\n  \

@@ -183,9 +183,13 @@ fn compact_value(val: &mut Value, profile: JsonProfile) {
             for item in arr.iter_mut() {
                 compact_value(item, profile);
             }
-            arr.retain(|item| !is_empty_value(item));
+            if profile != JsonProfile::Generic {
+                arr.retain(|item| !is_empty_value(item));
+            }
         }
-        Value::String(s) if profile == JsonProfile::Generic && s.contains("  ") => {
+        Value::String(s)
+            if profile == JsonProfile::Generic && s.contains("  ") && !s.contains('\n') =>
+        {
             let collapsed: Vec<&str> = s.split_whitespace().collect();
             *s = collapsed.join(" ");
         }
@@ -309,7 +313,16 @@ fn is_github_noise_key(key: &str) -> bool {
     if key.ends_with("_url")
         && !matches!(
             key,
-            "html_url" | "diff_url" | "patch_url" | "clone_url" | "ssh_url" | "git_url"
+            "html_url"
+                | "diff_url"
+                | "patch_url"
+                | "clone_url"
+                | "ssh_url"
+                | "git_url"
+                | "browser_download_url"
+                | "download_url"
+                | "target_url"
+                | "details_url"
         )
     {
         return true;

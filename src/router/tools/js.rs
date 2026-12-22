@@ -36,13 +36,26 @@ pub(in crate::router) fn eslint_should_bypass(args: &[String]) -> bool {
                 | "--print-config"
                 | "--debug"
                 | "--stdin"
+                | "--output-file"
+                | "-o"
         ) || arg.starts_with("--format=json")
+            || arg.starts_with("--format=junit")
+            || arg.starts_with("--format=checkstyle")
+            || arg.starts_with("--format=sarif")
+            || arg.starts_with("--format=unix")
             || arg.starts_with("-f=json")
+            || arg.starts_with("-fjson")
+            || arg.starts_with("--output-file=")
         {
             return true;
         }
         if matches!(arg.as_str(), "--format" | "-f")
-            && iter.next().is_some_and(|v| v.contains("json"))
+            && iter.next().is_some_and(|v| {
+                matches!(
+                    v.as_str(),
+                    "json" | "json-with-metadata" | "junit" | "checkstyle" | "sarif" | "unix"
+                ) || v.contains("json")
+            })
         {
             return true;
         }
@@ -54,7 +67,8 @@ pub(in crate::router) fn eslint_should_bypass(args: &[String]) -> bool {
 /// without `--write`/`--apply`/`--fix`/`--json`/`--reporter=json` are allowlisted.
 pub(in crate::router) fn biome_should_bypass(args: &[String]) -> bool {
     let mut subcommand: Option<&str> = None;
-    for arg in args {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
         if matches!(
             arg.as_str(),
             "--help"
@@ -67,8 +81,22 @@ pub(in crate::router) fn biome_should_bypass(args: &[String]) -> bool {
                 | "--fix"
                 | "--json"
         ) || arg.starts_with("--reporter=json")
+            || arg.starts_with("--reporter=github")
+            || arg.starts_with("--reporter=junit")
+            || arg.starts_with("--reporter=summary")
         {
             return true;
+        }
+        if arg == "--reporter"
+            && iter
+                .next()
+                .is_some_and(|v| matches!(v.as_str(), "json" | "github" | "junit" | "summary"))
+        {
+            return true;
+        }
+        if arg == "--config-path" {
+            let _ = iter.next();
+            continue;
         }
         if subcommand.is_none() && !arg.starts_with('-') {
             subcommand = Some(arg.as_str());
@@ -97,8 +125,9 @@ pub(in crate::router) fn prettier_should_bypass(args: &[String]) -> bool {
 
 /// Returns true when `vitest` should bypass compaction (help, version, watch/ui, json output).
 pub(in crate::router) fn vitest_should_bypass(args: &[String]) -> bool {
-    args.iter().any(|arg| {
-        matches!(
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if matches!(
             arg.as_str(),
             "--help"
                 | "-h"
@@ -112,8 +141,21 @@ pub(in crate::router) fn vitest_should_bypass(args: &[String]) -> bool {
                 | "--list"
         ) || arg.starts_with("--reporter=json")
             || arg.starts_with("--reporter=junit")
+            || arg.starts_with("--reporter=tap")
+            || arg.starts_with("--reporter=github-actions")
             || arg.starts_with("--outputFile")
-    })
+        {
+            return true;
+        }
+        if arg == "--reporter"
+            && iter
+                .next()
+                .is_some_and(|v| matches!(v.as_str(), "json" | "junit" | "tap" | "github-actions"))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Returns true when `jest` should bypass compaction (help, version, watch, json, listTests).
@@ -149,12 +191,21 @@ fn is_interactive_js_script(name: &str) -> bool {
 pub(in crate::router) fn npm_should_bypass(args: &[String]) -> bool {
     let mut sub: Option<&str> = None;
     let mut script: Option<&str> = None;
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--watch" | "--json"
         ) {
             return true;
+        }
+        if matches!(arg.as_str(), "--prefix" | "-C" | "--workspace" | "-w") {
+            skip_next = true;
+            continue;
         }
         if !arg.starts_with('-') {
             if sub.is_none() {
@@ -210,12 +261,21 @@ pub(in crate::router) fn npx_should_bypass(args: &[String]) -> bool {
 /// `build`, non-dev `run <script>`, `exec <known>`, `audit`, `outdated`, `install`/`i`).
 pub(in crate::router) fn pnpm_should_bypass(args: &[String]) -> bool {
     let mut pos: Vec<(usize, &str)> = Vec::new();
+    let mut skip_next = false;
     for (idx, arg) in args.iter().enumerate() {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--watch" | "--json"
         ) {
             return true;
+        }
+        if matches!(arg.as_str(), "--filter" | "-F" | "-C" | "--dir") {
+            skip_next = true;
+            continue;
         }
         if !arg.starts_with('-') {
             pos.push((idx, arg.as_str()));
@@ -241,12 +301,21 @@ pub(in crate::router) fn pnpm_should_bypass(args: &[String]) -> bool {
 pub(in crate::router) fn yarn_should_bypass(args: &[String]) -> bool {
     let mut sub: Option<&str> = None;
     let mut script: Option<&str> = None;
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--watch" | "--json"
         ) {
             return true;
+        }
+        if matches!(arg.as_str(), "--prefix" | "-C" | "--workspace" | "-w") {
+            skip_next = true;
+            continue;
         }
         if !arg.starts_with('-') {
             if sub.is_none() {
@@ -311,12 +380,21 @@ pub(in crate::router) fn next_should_bypass(args: &[String]) -> bool {
 pub(in crate::router) fn bun_should_bypass(args: &[String]) -> bool {
     let mut subcommand: Option<&str> = None;
     let mut script: Option<&str> = None;
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--watch" | "--json"
         ) {
             return true;
+        }
+        if matches!(arg.as_str(), "--cwd" | "--filter") {
+            skip_next = true;
+            continue;
         }
         if !arg.starts_with('-') {
             if subcommand.is_none() {
@@ -336,11 +414,13 @@ pub(in crate::router) fn bun_should_bypass(args: &[String]) -> bool {
 /// Returns true when `node` should bypass compaction — only non-watch `node --test` is allowlisted.
 pub(in crate::router) fn node_should_bypass(args: &[String]) -> bool {
     let mut has_test = false;
-    for arg in args {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
         if matches!(
             arg.as_str(),
-            "--help" | "-h" | "--version" | "-v" | "--watch"
-        ) {
+            "--help" | "-h" | "--version" | "-v" | "--watch" | "--watch-path"
+        ) || arg.starts_with("--watch-path=")
+        {
             return true;
         }
         if arg == "--test" {
@@ -352,6 +432,17 @@ pub(in crate::router) fn node_should_bypass(args: &[String]) -> bool {
             || arg.starts_with("--test-reporter=lcov")
         {
             return true;
+        }
+        if arg == "--test-reporter"
+            && iter
+                .next()
+                .is_some_and(|v| matches!(v.as_str(), "tap" | "junit" | "lcov"))
+        {
+            return true;
+        }
+        // Stop scanning flags once a script filename is reached (`node my-cli.js --test`).
+        if !arg.starts_with('-') {
+            break;
         }
     }
     !has_test

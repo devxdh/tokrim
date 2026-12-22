@@ -128,8 +128,15 @@ impl TargetTool {
         }
     }
 
-    fn from_name(name: &str) -> Self {
-        match name {
+    pub(crate) fn from_name(name: &str) -> Self {
+        let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        let lower = base.to_ascii_lowercase();
+        let trimmed = lower
+            .strip_suffix(".exe")
+            .or_else(|| lower.strip_suffix(".cmd"))
+            .or_else(|| lower.strip_suffix(".bat"))
+            .unwrap_or(&lower);
+        match trimmed {
             "gh" => TargetTool::Gh,
             "glab" => TargetTool::Glab,
             "kubectl" => TargetTool::Kubectl,
@@ -316,11 +323,23 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
                 }
                 if let Some(fmt) = kubectl_output_format(args, idx, arg)
                     && (fmt == "yaml"
+                        || fmt == "name"
                         || fmt.starts_with("jsonpath")
                         || fmt.starts_with("go-template")
                         || fmt.starts_with("custom-columns"))
                 {
                     return true;
+                }
+                if arg.starts_with('-')
+                    && !arg.starts_with("--")
+                    && arg.len() > 1
+                    && arg[1..].chars().any(|c| matches!(c, 'f' | 'w' | 'i' | 't'))
+                {
+                    // Guard against `-o` / `-n` / `-l` etc. whose attached value might contain f/w/i/t.
+                    let first_short = arg.as_bytes()[1];
+                    if !matches!(first_short, b'o' | b'n' | b'l' | b'c' | b's' | b'v') {
+                        return true;
+                    }
                 }
             }
             !is_kubectl_allowlisted(args)
@@ -328,7 +347,12 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
         TargetTool::Docker => {
             let (cmd, sub) = docker_positional_subcommands(args);
             let is_logs = cmd == "logs" || sub == "logs";
-            for arg in args {
+            let is_inspect = cmd == "inspect" || sub == "inspect";
+            let mut saw_sub = false;
+            for (idx, arg) in args.iter().enumerate() {
+                if arg == "logs" || arg == "inspect" {
+                    saw_sub = true;
+                }
                 if matches!(
                     arg.as_str(),
                     "--follow"
@@ -342,9 +366,34 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
                         | "-h"
                         | "--version"
                         | "-v"
-                ) || (is_logs && arg == "-f")
+                ) {
+                    return true;
+                }
+                // `docker compose -f file.yml logs` uses `-f` as `--file` before `logs`,
+                // whereas `docker logs -ft <id>` uses `-f` as `--follow` after `logs`.
+                if is_logs
+                    && saw_sub
+                    && (arg == "-f"
+                        || (arg.starts_with('-')
+                            && !arg.starts_with("--")
+                            && arg.len() > 1
+                            && arg[1..].contains('f')))
                 {
                     return true;
+                }
+                // `docker inspect -f '{{.State.Running}}'` is Go template format.
+                if is_inspect && (arg == "-f" || arg.starts_with("-f=")) {
+                    let val = if arg == "-f" {
+                        args.get(idx + 1).map(String::as_str)
+                    } else {
+                        arg.strip_prefix("-f=")
+                    };
+                    if let Some(fmt) = val
+                        && fmt != "json"
+                        && !fmt.starts_with("table")
+                    {
+                        return true;
+                    }
                 }
             }
             if let Some(fmt) = docker_format_value(args)
@@ -381,9 +430,12 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
                         | "--shortstat"
                         | "--stat"
                         | "--raw"
+                        | "--show-current"
+                        | "--output"
                         | "-z"
                 ) || arg.starts_with("--porcelain=")
                     || arg.starts_with("--stat=")
+                    || arg.starts_with("--output=")
                     || arg.starts_with("--format=")
                     || arg.starts_with("--pretty=")
                     || arg == "--format"
@@ -587,9 +639,14 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
         TargetTool::Cargo => Pipeline::Cargo,
         TargetTool::Go => Pipeline::Go,
         TargetTool::GolangciLint | TargetTool::Terraform | TargetTool::Tofu => Pipeline::Infra,
-        TargetTool::Aws | TargetTool::Gcloud | TargetTool::Az => {
-            Pipeline::Json(JsonProfile::Generic)
+        TargetTool::Aws => {
+            if args.iter().any(|a| a == "s3") && args.iter().any(|a| a == "ls") {
+                Pipeline::List
+            } else {
+                Pipeline::Json(JsonProfile::Generic)
+            }
         }
+        TargetTool::Gcloud | TargetTool::Az => Pipeline::Json(JsonProfile::Generic),
         TargetTool::Mvn
         | TargetTool::Gradle
         | TargetTool::Ctest
@@ -659,7 +716,16 @@ pub fn sniff_pipe_pipeline(args: &[String], payload: &[u8]) -> Pipeline {
         return Pipeline::Passthrough;
     }
 
-    if trimmed.starts_with(b"{") || trimmed.starts_with(b"[") {
+    let is_json_array_like = trimmed.starts_with(b"[")
+        && (trimmed.len() == 1
+            || matches!(
+                trimmed[1],
+                b'{' | b'[' | b'"' | b']' | b' ' | b'\n' | b'\r' | b'\t' | b'0'..=b'9'
+            ))
+        && !(trimmed.len() >= 6
+            && trimmed[1..5].iter().all(|c| c.is_ascii_digit())
+            && trimmed[5] == b'-');
+    if trimmed.starts_with(b"{") || is_json_array_like {
         return Pipeline::Json(JsonProfile::Generic);
     }
 
@@ -669,9 +735,6 @@ pub fn sniff_pipe_pipeline(args: &[String], payload: &[u8]) -> Pipeline {
     if sample.starts_with("diff --git ") || sample.contains("\ndiff --git ") {
         return Pipeline::Diff;
     }
-    if looks_like_html(trimmed) {
-        return Pipeline::Html;
-    }
     if sample.contains("\x1b[")
         || sample.contains("\x1b]")
         || sample.contains("##[group]")
@@ -679,6 +742,9 @@ pub fn sniff_pipe_pipeline(args: &[String], payload: &[u8]) -> Pipeline {
         || has_rfc3339_timestamp(&sample)
     {
         return Pipeline::Logs;
+    }
+    if looks_like_html(trimmed) {
+        return Pipeline::Html;
     }
     if sample.contains("<!--")
         || sample.contains("<details")

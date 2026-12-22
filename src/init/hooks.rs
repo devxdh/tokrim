@@ -22,24 +22,22 @@ pub fn resolve_tkr_binary_path() -> String {
 /// (`sh -c ...` on Unix, `cmd /C ...` on Windows), avoiding versioned Cellar symlinks.
 pub fn resolve_tkr_hook_command(hook_target: &str) -> String {
     let bin = resolve_tkr_binary_path();
-    if bin.contains(char::is_whitespace) {
-        format!("\"{}\" hook {}", bin.replace('"', "\\\""), hook_target)
+    let needs_quote =
+        bin.contains(|c: char| c.is_whitespace() || matches!(c, '$' | '`' | '\\' | '"' | '\''));
+    if needs_quote {
+        let escaped = bin
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('$', "\\$")
+            .replace('`', "\\`");
+        format!("\"{}\" hook {}", escaped, hook_target)
     } else {
         format!("{} hook {}", bin, hook_target)
     }
 }
 
 fn find_stable_tkr_path() -> Option<PathBuf> {
-    if let Some(arg0) = env::args_os().next() {
-        let p = PathBuf::from(arg0);
-        if p.is_absolute()
-            && p.file_stem().and_then(|s| s.to_str()) == Some("tkr")
-            && runner::is_executable(&p)
-        {
-            return Some(p);
-        }
-    }
-
+    // Prefer `$PATH` first so versioned Homebrew Cellar `argv[0]` paths don't break on upgrade.
     if let Some(path_var) = env::var_os("PATH") {
         for dir in env::split_paths(&path_var) {
             let direct = dir.join("tkr");
@@ -170,23 +168,64 @@ fn remove_hook_from_array(
         return Ok(InitOutcome::AlreadyPresent(path.to_path_buf()));
     };
 
-    let before = arr.len();
-    arr.retain(|entry| !has_hook_command(&entry.to_string(), hook_target));
-    if arr.len() == before {
+    let mut changed = false;
+    arr.retain_mut(|entry| {
+        if let Some(inner) = entry.get_mut("hooks").and_then(|v| v.as_array_mut()) {
+            let inner_before = inner.len();
+            inner.retain(|h| !has_hook_command(&h.to_string(), hook_target));
+            if inner.len() != inner_before {
+                changed = true;
+            }
+            !inner.is_empty()
+        } else {
+            let remove = has_hook_command(&entry.to_string(), hook_target);
+            if remove {
+                changed = true;
+            }
+            !remove
+        }
+    });
+    if !changed {
         return Ok(InitOutcome::AlreadyPresent(path.to_path_buf()));
     }
     if dry_run {
         return Ok(InitOutcome::WouldModify(path.to_path_buf()));
     }
-    fs::write(path, serde_json::to_string_pretty(&root)? + "\n")?;
+    super::rules::write_file_atomic(
+        path,
+        (serde_json::to_string_pretty(&root)? + "\n").as_bytes(),
+    )?;
     Ok(InitOutcome::Removed(path.to_path_buf()))
 }
 
 fn has_hook_command(content: &str, hook_target: &str) -> bool {
-    content.contains(&format!("tkr hook {}", hook_target))
-        || content.contains(&format!("tkr\\\" hook {}", hook_target))
-        || content.contains(&format!("tkr.exe hook {}", hook_target))
-        || content.contains(&format!("tkr.exe\\\" hook {}", hook_target))
+    let patterns = [
+        format!("tkr hook {}", hook_target),
+        format!("tkr\\\" hook {}", hook_target),
+        format!("tkr.exe hook {}", hook_target),
+        format!("tkr.exe\\\" hook {}", hook_target),
+    ];
+    patterns.iter().any(|pat| {
+        let mut search = content;
+        while let Some(idx) = search.find(pat.as_str()) {
+            let before_ok = idx == 0
+                || matches!(
+                    search.as_bytes()[idx - 1],
+                    b'"' | b'\'' | b' ' | b'/' | b'\\' | b':'
+                );
+            let after_idx = idx + pat.len();
+            let after_ok = after_idx >= search.len()
+                || matches!(
+                    search.as_bytes()[after_idx],
+                    b'"' | b'\'' | b' ' | b'\t' | b'\r' | b'\n' | b',' | b'}' | b']'
+                );
+            if before_ok && after_ok {
+                return true;
+            }
+            search = &search[after_idx..];
+        }
+        false
+    })
 }
 
 fn apply_hook_agy(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {

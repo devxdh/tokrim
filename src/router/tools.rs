@@ -97,8 +97,11 @@ pub(crate) fn gh_positional_subcommands(args: &[String]) -> (&str, &str) {
     two_positional_subcommands(args, gh_flag_takes_value)
 }
 
-/// Returns true when `gh api` specifies a non-GET HTTP method (`-X POST`, `--method=DELETE`, etc.).
+/// Returns true when `gh api` specifies a non-GET HTTP method (`-X POST`, `--method=DELETE`, etc.)
+/// or implicit POST flags (`-f`, `--raw-field`, `-F`, `--field`, `--input`) without explicit `-X GET`.
 fn gh_api_is_mutating(args: &[String]) -> bool {
+    let mut has_explicit_get = false;
+    let mut has_implicit_post = false;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let method = if arg == "-X" || arg == "--method" {
@@ -108,13 +111,25 @@ fn gh_api_is_mutating(args: &[String]) -> bool {
         } else {
             arg.strip_prefix("-X").filter(|&m| !m.is_empty())
         };
-        if let Some(m) = method
-            && !m.eq_ignore_ascii_case("GET")
+        if let Some(m) = method {
+            if m.eq_ignore_ascii_case("GET") {
+                has_explicit_get = true;
+            } else {
+                return true;
+            }
+            continue;
+        }
+        if matches!(
+            arg.as_str(),
+            "-f" | "--raw-field" | "-F" | "--field" | "--input"
+        ) || arg.starts_with("--raw-field=")
+            || arg.starts_with("--field=")
+            || arg.starts_with("--input=")
         {
-            return true;
+            has_implicit_post = true;
         }
     }
-    false
+    has_implicit_post && !has_explicit_get
 }
 
 /// Returns true when the `gh` subcommand is on `tkr`'s compaction allowlist.
@@ -149,6 +164,9 @@ pub(super) fn glab_positional_subcommands(args: &[String]) -> (&str, &str) {
 /// Returns true when the `glab` subcommand is on `tkr`'s compaction allowlist.
 pub(super) fn is_glab_allowlisted(args: &[String]) -> bool {
     let (cmd, sub) = glab_positional_subcommands(args);
+    if cmd == "api" && gh_api_is_mutating(args) {
+        return false;
+    }
     matches!(
         (cmd, sub),
         ("api", _)
@@ -660,7 +678,7 @@ pub(super) fn cargo_should_bypass(args: &[String]) -> bool {
         }
         if matches!(
             arg.as_str(),
-            "--help" | "-h" | "--version" | "-V" | "--quiet" | "-q"
+            "--help" | "-h" | "--version" | "-V" | "--quiet" | "-q" | "--open" | "--fix"
         ) {
             return true;
         }
@@ -702,7 +720,10 @@ pub(super) fn cargo_should_bypass(args: &[String]) -> bool {
 
 /// Returns true when `curl` flags write to a file, upload, inspect headers, or print metadata.
 pub(super) fn curl_has_bypass_flag(args: &[String]) -> bool {
-    args.iter().any(|arg| {
+    for arg in args {
+        if arg == "--" {
+            break;
+        }
         if matches!(
             arg.as_str(),
             "-o" | "--output"
@@ -722,14 +743,23 @@ pub(super) fn curl_has_bypass_flag(args: &[String]) -> bool {
         {
             return true;
         }
-        // Handle bundled short flags like `-sI`, `-sLo`, or `-ofile.html`.
+        // Handle bundled short flags like `-sI`, `-sLo`, or `-ofile.html`,
+        // stopping before attached values for value-taking short flags like `-XPOST`, `-HOrigin:...`.
         if arg.starts_with('-') && !arg.starts_with("--") {
-            return arg[1..]
-                .chars()
-                .any(|c| matches!(c, 'o' | 'O' | 'I' | 'T' | 'w'));
+            for c in arg[1..].chars() {
+                if matches!(c, 'o' | 'O' | 'I' | 'T' | 'w') {
+                    return true;
+                }
+                if matches!(
+                    c,
+                    'X' | 'H' | 'd' | 'F' | 'u' | 'A' | 'e' | 'b' | 'c' | 'x' | 'U' | 'm' | 'K'
+                ) {
+                    break;
+                }
+            }
         }
-        false
-    })
+    }
+    false
 }
 
 /// Returns true when `wget` should bypass compaction (file output, `--spider`, `--help`, `-V`).
@@ -737,7 +767,7 @@ pub(super) fn wget_should_bypass(args: &[String]) -> bool {
     // Only compact when writing to stdout (`-O-`, `-O -`, `-qO-`, `--output-document=-`).
     let writes_stdout = args.iter().enumerate().any(|(idx, arg)| {
         arg == "-O-"
-            || (arg.starts_with('-') && arg.ends_with("O-"))
+            || (arg.starts_with('-') && !arg.starts_with("--") && arg.ends_with("O-"))
             || ((arg == "-O" || arg == "--output-document")
                 && args.get(idx + 1).is_some_and(|next| next == "-"))
             || arg == "--output-document=-"

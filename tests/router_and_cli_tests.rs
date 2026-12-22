@@ -812,6 +812,142 @@ fn docker_allowlist_bypasses_mutations_and_routes_readonly_commands() {
 }
 
 #[test]
+fn audit_security_and_bypass_regressions() {
+    use tokrim::hook::rewrite_command;
+
+    // Mutating gh/glab api calls must bypass.
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&["api", "repos/o/r/issues", "-f", "title=bug"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Gh,
+        &s(&["api", "-X", "GET", "search/issues", "-f", "q=bug"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Glab,
+        &s(&["api", "-X", "POST", "projects/1/issues"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Glab,
+        &s(&["api", "projects/1/issues", "-f", "title=bug"])
+    ));
+
+    // Bundled streaming flags must bypass; compose -f <file> logs must still compact.
+    assert!(should_bypass(
+        TargetTool::Docker,
+        &s(&["logs", "-ft", "web"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Docker,
+        &s(&["compose", "-f", "compose.yml", "logs"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Docker,
+        &s(&["inspect", "-f", "{{.State.Running}}", "web"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Kubectl,
+        &s(&["logs", "-ft", "pod"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Kubectl,
+        &s(&["get", "pods", "-o", "name"])
+    ));
+
+    // Cloud mutating verbs with "list"/"show" names must bypass.
+    assert!(should_bypass(
+        TargetTool::Gcloud,
+        &s(&["compute", "instances", "delete", "list", "--format=json"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Az,
+        &s(&["group", "delete", "--name", "show"])
+    ));
+
+    // Curl attached values must not falsely bypass.
+    assert!(!should_bypass(
+        TargetTool::Curl,
+        &s(&["-sL", "-HOrigin:https://x.io", "https://x.io"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Wget,
+        &s(&["-qO-", "--header=FOO-", "https://x.io"])
+    ));
+
+    // Path-prefixed commands and whitespace-only chain segments.
+    assert_eq!(
+        rewrite_command("/usr/bin/git status").as_deref(),
+        Some("tkr /usr/bin/git status")
+    );
+    assert_eq!(
+        rewrite_command("git status &&   && git log").as_deref(),
+        Some("tkr git status &&   && tkr git log")
+    );
+
+    // Node script args containing --test must bypass; --watch-path must bypass.
+    assert!(should_bypass(
+        TargetTool::Node,
+        &s(&["my-cli.js", "--test"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Node,
+        &s(&["--test", "--watch-path=src"])
+    ));
+
+    // Cargo --open / --fix must bypass.
+    assert!(should_bypass(TargetTool::Cargo, &s(&["doc", "--open"])));
+    assert!(should_bypass(TargetTool::Cargo, &s(&["clippy", "--fix"])));
+
+    // Terraform -raw must bypass.
+    assert!(should_bypass(
+        TargetTool::Terraform,
+        &s(&["output", "-raw", "db_url"])
+    ));
+
+    // Tree -Ifoo should not falsely bypass on 'f', while -o must bypass.
+    assert!(!should_bypass(TargetTool::Tree, &s(&["-Ifoo"])));
+    assert!(should_bypass(TargetTool::Tree, &s(&["-o", "out.txt"])));
+
+    // AWS s3 ls uses List pipeline instead of Json.
+    assert_eq!(
+        select_pipeline(TargetTool::Aws, &s(&["s3", "ls"]), b"2026-01-01 file\n"),
+        Pipeline::List
+    );
+
+    // Leading safe env vars rewrite cleanly; TOKRIM_BYPASS=1 must never rewrite.
+    assert_eq!(
+        rewrite_command("CI=true vitest run").as_deref(),
+        Some("CI=true tkr vitest run")
+    );
+    assert_eq!(
+        rewrite_command("GIT_PAGER=cat git log").as_deref(),
+        Some("GIT_PAGER=cat tkr git log")
+    );
+    assert_eq!(rewrite_command("TOKRIM_BYPASS=1 git status"), None);
+
+    // JS package manager value flags before subcommand must not falsely bypass.
+    assert!(!should_bypass(
+        TargetTool::Npm,
+        &s(&["--prefix", "apps/web", "test"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Pnpm,
+        &s(&["--filter", "@org/pkg", "test"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Bun,
+        &s(&["--cwd", "apps/web", "test"])
+    ));
+
+    // Bracketed timestamp log lines must not sniff as JSON.
+    assert_ne!(
+        tokrim::router::sniff_pipe_pipeline(&[], b"[2026-12-22 10:00:00] error: boom\n"),
+        Pipeline::Json(JsonProfile::Generic)
+    );
+}
+
+#[test]
 fn git_allowlist_bypasses_mutations_and_routes_readonly_commands() {
     use tokrim::hook::rewrite_command;
 

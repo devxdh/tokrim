@@ -186,6 +186,11 @@ pub fn rewrite_command(cmd: &str) -> Option<String> {
     let mut changed = false;
     for (seg, sep) in segments {
         let seg_trimmed = seg.trim();
+        if seg_trimmed.is_empty() {
+            out.push_str(seg);
+            out.push_str(sep);
+            continue;
+        }
         let leading = &seg[..seg.len() - seg.trim_start().len()];
         let trailing = &seg[seg.trim_end().len()..];
         out.push_str(leading);
@@ -210,7 +215,25 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
     }
 
     let tokens: Vec<String> = split_shell_words(trimmed)?;
-    let first = tokens.first()?.as_str();
+    // Skip leading `KEY=VAL` env assignments (never rewrite if `TOKRIM_BYPASS=1` is set).
+    let mut env_end = 0usize;
+    for tok in &tokens {
+        if let Some((k, v)) = tok.split_once('=')
+            && !k.is_empty()
+            && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && !k.as_bytes()[0].is_ascii_digit()
+        {
+            if k == "TOKRIM_BYPASS" && v == "1" {
+                return None;
+            }
+            env_end += 1;
+        } else {
+            break;
+        }
+    }
+    let env_tokens = &tokens[..env_end];
+    let cmd_tokens = &tokens[env_end..];
+    let first = cmd_tokens.first()?.as_str();
 
     // Never touch commands already prefixed with `tkr` (including path/Windows `.exe` forms).
     let first_base = first.rsplit(['/', '\\']).next().unwrap_or(first);
@@ -221,75 +244,80 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
 
     // If `rtk`'s hook ran first and turned `gh`/`curl`/`wget` into `rtk gh ...`,
     // strip `rtk ` so `tkr` handles GitHub & HTTP regardless of hook execution order.
-    let (tool_str, tool_args) = if first_name.eq_ignore_ascii_case("rtk") && tokens.len() >= 2 {
-        (tokens[1].as_str(), &tokens[2..])
+    let (tool_str, tool_args) = if first_name.eq_ignore_ascii_case("rtk") && cmd_tokens.len() >= 2 {
+        (cmd_tokens[1].as_str(), &cmd_tokens[2..])
     } else {
-        (first, &tokens[1..])
+        (first, &cmd_tokens[1..])
     };
 
-    let tool_base = tool_str
-        .strip_suffix(".exe")
-        .unwrap_or(tool_str)
-        .to_ascii_lowercase();
-    let tool = match tool_base.as_str() {
-        "gh" => TargetTool::Gh,
-        "glab" => TargetTool::Glab,
-        "kubectl" => TargetTool::Kubectl,
-        "docker" => TargetTool::Docker,
-        "git" => TargetTool::Git,
-        "pytest" => TargetTool::Pytest,
-        "ruff" => TargetTool::Ruff,
-        "mypy" => TargetTool::Mypy,
-        "pip" | "pip3" => TargetTool::Pip,
-        "uv" => TargetTool::Uv,
-        "cargo" => TargetTool::Cargo,
-        "go" => TargetTool::Go,
-        "golangci-lint" => TargetTool::GolangciLint,
-        "terraform" => TargetTool::Terraform,
-        "tofu" => TargetTool::Tofu,
-        "aws" => TargetTool::Aws,
-        "gcloud" => TargetTool::Gcloud,
-        "az" => TargetTool::Az,
-        "mvn" | "mvnw" => TargetTool::Mvn,
-        "gradle" | "gradlew" => TargetTool::Gradle,
-        "ctest" => TargetTool::Ctest,
-        "make" => TargetTool::Make,
-        "ninja" => TargetTool::Ninja,
-        "vitest" => TargetTool::Vitest,
-        "jest" => TargetTool::Jest,
-        "bun" => TargetTool::Bun,
-        "node" => TargetTool::Node,
-        "tsc" => TargetTool::Tsc,
-        "eslint" => TargetTool::Eslint,
-        "biome" => TargetTool::Biome,
-        "prettier" => TargetTool::Prettier,
-        "npm" => TargetTool::Npm,
-        "npx" => TargetTool::Npx,
-        "pnpm" => TargetTool::Pnpm,
-        "yarn" => TargetTool::Yarn,
-        "vite" => TargetTool::Vite,
-        "esbuild" => TargetTool::Esbuild,
-        "next" => TargetTool::Next,
-        "curl" => TargetTool::Curl,
-        "wget" => TargetTool::Wget,
-        "rg" => TargetTool::Rg,
-        "grep" => TargetTool::Grep,
-        "find" => TargetTool::Find,
-        "ls" => TargetTool::Ls,
-        "tree" => TargetTool::Tree,
-        _ => return None,
-    };
+    let tool = TargetTool::from_name(tool_str);
 
-    if router::should_bypass(tool, tool_args) {
+    if tool == TargetTool::Unknown || router::should_bypass(tool, tool_args) {
         return None;
     }
 
+    if env_end > 0 {
+        let mut prefix_end = 0usize;
+        let mut rem = trimmed;
+        for _ in env_tokens {
+            let trimmed_rem = rem.trim_start();
+            let ws_skipped = rem.len() - trimmed_rem.len();
+            let tok_len = first_shell_word_len(trimmed_rem)?;
+            prefix_end += ws_skipped + tok_len;
+            rem = &trimmed_rem[tok_len..];
+        }
+        let env_prefix = trimmed[..prefix_end].trim_end();
+        let after_env = trimmed[prefix_end..].trim_start();
+        let rest = if first_name.eq_ignore_ascii_case("rtk") {
+            let tok_len = first_shell_word_len(after_env)?;
+            after_env[tok_len..].trim_start()
+        } else {
+            after_env
+        };
+        return Some(format!("{env_prefix} tkr {rest}"));
+    }
+
     let rest = if first_name.eq_ignore_ascii_case("rtk") {
-        trimmed.strip_prefix(first)?.trim_start()
+        trimmed
+            .strip_prefix(first)
+            .or_else(|| {
+                let mut quote_iter = trimmed.char_indices();
+                let q = quote_iter.next()?.1;
+                if q != '"' && q != '\'' {
+                    return None;
+                }
+                let end = trimmed[1..].find(q)? + 2;
+                Some(&trimmed[end..])
+            })?
+            .trim_start()
     } else {
         trimmed
     };
     Some(format!("tkr {}", rest))
+}
+
+fn first_shell_word_len(s: &str) -> Option<usize> {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    for (idx, ch) in s.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if !in_single => escaped = true,
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            c if c.is_whitespace() && !in_single && !in_double => return Some(idx),
+            _ => {}
+        }
+    }
+    if in_single || in_double {
+        None
+    } else {
+        Some(s.len())
+    }
 }
 
 /// Splits `cmd` on unquoted `&&` and `;` operators into `(segment, separator)` pairs.

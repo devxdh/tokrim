@@ -105,27 +105,61 @@ pub(super) fn apply_agy_plugin_rules(
 
     let outcome = if !rules_path.exists() {
         InitOutcome::Created(rules_path.clone())
-    } else if rules_up_to_date {
-        InitOutcome::AlreadyPresent(rules_path.clone())
     } else {
         InitOutcome::Updated(rules_path.clone())
     };
 
     hooks::write_agy_plugin_manifest(&plugin_dir)?;
-    if let Some(parent) = rules_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&rules_path, desired)?;
+    write_file_atomic(&rules_path, desired.as_bytes())?;
 
     // Migrate away from legacy HTML-tagged blocks in shared GEMINI.md files.
     for rel in [AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH] {
         let legacy = home.join(rel);
-        if legacy.exists() {
-            let _ = remove_tagged_rules_from_file(&legacy, false);
+        if legacy.exists()
+            && let Err(e) = remove_tagged_rules_from_file(&legacy, false)
+        {
+            eprintln!(
+                "tkr init: warning: failed to clean legacy tags in {}: {}",
+                legacy.display(),
+                e
+            );
         }
     }
 
     Ok(outcome)
+}
+
+/// Atomically writes `bytes` to `path` via a sibling temp file + rename.
+pub(super) fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp_name = format!(
+        ".{}.tmp.{}",
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("tokrim"),
+        fastrand::u64(..)
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp_path)?;
+    if let Err(e) = file.write_all(bytes) {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    drop(file);
+    if let Err(e) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Idempotently creates, appends, or upgrades tagged `tkr` rules in any Markdown file (e.g. `./AGENTS.md`).
@@ -161,31 +195,65 @@ pub fn wrap_tagged_block(tag: &str, header: &str, block: &str) -> String {
     )
 }
 
-/// Finds `<!-- <tag>:start ... -->` through `<!-- <tag>:end -->` in `content`.
+/// Finds `<!-- <tag>:start ... -->` through `<!-- <tag>:end -->` in `content`,
+/// ignoring markers inside fenced Markdown code blocks.
 /// Returns `(start_byte, end_byte_exclusive, optional_version)`.
 pub fn find_tagged_block(content: &str, tag: &str) -> Option<(usize, usize, Option<String>)> {
     let start_prefix = format!("<!-- {tag}:start");
     let end_marker = format!("<!-- {tag}:end -->");
 
-    let start_idx = content.find(&start_prefix)?;
-    let after_prefix = &content[start_idx + start_prefix.len()..];
-    let open_end_rel = after_prefix.find("-->")?;
-    let header_attrs = after_prefix[..open_end_rel].trim();
-    let version = header_attrs
-        .split_whitespace()
-        .find_map(|tok| tok.strip_prefix("version="))
-        .map(str::to_string);
+    let mut offset = 0usize;
+    let mut fence: Option<(char, usize)> = None;
+    let mut found_start: Option<(usize, Option<String>)> = None;
 
-    let search_from = start_idx + start_prefix.len() + open_end_rel + 3;
-    let end_rel = content[search_from..].find(&end_marker)?;
-    let mut end_idx = search_from + end_rel + end_marker.len();
-    if content[end_idx..].starts_with('\r') {
-        end_idx += 1;
+    for raw_line in content.split_inclusive('\n') {
+        let line_no_eol = raw_line.trim_end_matches(['\r', '\n']);
+        let trimmed = line_no_eol.trim_start();
+        if let Some((fc, flen)) = fence {
+            let close_len = trimmed.chars().take_while(|&c| c == fc).count();
+            if close_len >= flen && trimmed[close_len..].trim().is_empty() {
+                fence = None;
+            }
+            offset += raw_line.len();
+            continue;
+        }
+        let first_ch = trimmed.chars().next();
+        if matches!(first_ch, Some('`' | '~')) {
+            let fc = first_ch.unwrap();
+            let flen = trimmed.chars().take_while(|&c| c == fc).count();
+            if flen >= 3 {
+                fence = Some((fc, flen));
+                offset += raw_line.len();
+                continue;
+            }
+        }
+
+        if let Some((start_idx, version)) = &found_start {
+            if let Some(end_rel) = raw_line.find(&end_marker) {
+                let mut end_idx = offset + end_rel + end_marker.len();
+                if content[end_idx..].starts_with('\r') {
+                    end_idx += 1;
+                }
+                if content[end_idx..].starts_with('\n') {
+                    end_idx += 1;
+                }
+                return Some((*start_idx, end_idx, version.clone()));
+            }
+        } else if let Some(s_rel) = raw_line.find(&start_prefix) {
+            let start_idx = offset + s_rel;
+            let after_prefix = &raw_line[s_rel + start_prefix.len()..];
+            if let Some(open_end_rel) = after_prefix.find("-->") {
+                let header_attrs = after_prefix[..open_end_rel].trim();
+                let version = header_attrs
+                    .split_whitespace()
+                    .find_map(|tok| tok.strip_prefix("version="))
+                    .map(str::to_string);
+                found_start = Some((start_idx, version));
+            }
+        }
+        offset += raw_line.len();
     }
-    if content[end_idx..].starts_with('\n') {
-        end_idx += 1;
-    }
-    Some((start_idx, end_idx, version))
+    None
 }
 
 /// Removes a tagged HTML block from `content`, returning `None` if the tag is absent.

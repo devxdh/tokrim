@@ -130,7 +130,11 @@ fn compact_pkg(input: &str) -> String {
 
         // Drop verbose `> pkg@1.0.0 script` echo lines from `npm run`? Keep only if small?
         // Actually dropping `> pkg@x.y.z script` noise saves tokens while keeping all real output.
-        if trimmed.starts_with("> ") && trimmed.contains('@') && !trimmed.contains("error") {
+        if trimmed.starts_with("> ")
+            && trimmed.contains('@')
+            && !trimmed.contains("error")
+            && !trimmed.contains("fail")
+        {
             continue;
         }
 
@@ -348,7 +352,8 @@ fn parse_kb_size(line: &str) -> Option<f64> {
     let before = line.split(" │ gzip:").next()?;
     let mut parts = before.split_whitespace().rev();
     let unit = parts.next()?;
-    let num: f64 = parts.next()?.parse().ok()?;
+    let num_raw = parts.next()?;
+    let num: f64 = num_raw.replace(',', "").parse().ok()?;
     match unit {
         "kB" | "KB" => Some(num),
         "MB" => Some(num * 1024.0),
