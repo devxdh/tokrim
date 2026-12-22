@@ -716,7 +716,16 @@ pub fn sniff_pipe_pipeline(args: &[String], payload: &[u8]) -> Pipeline {
         return Pipeline::Passthrough;
     }
 
-    if trimmed.starts_with(b"{") || trimmed.starts_with(b"[") {
+    let is_json_array_like = trimmed.starts_with(b"[")
+        && (trimmed.len() == 1
+            || matches!(
+                trimmed[1],
+                b'{' | b'[' | b'"' | b']' | b' ' | b'\n' | b'\r' | b'\t' | b'0'..=b'9'
+            ))
+        && !(trimmed.len() >= 6
+            && trimmed[1..5].iter().all(|c| c.is_ascii_digit())
+            && trimmed[5] == b'-');
+    if trimmed.starts_with(b"{") || is_json_array_like {
         return Pipeline::Json(JsonProfile::Generic);
     }
 
@@ -726,9 +735,6 @@ pub fn sniff_pipe_pipeline(args: &[String], payload: &[u8]) -> Pipeline {
     if sample.starts_with("diff --git ") || sample.contains("\ndiff --git ") {
         return Pipeline::Diff;
     }
-    if looks_like_html(trimmed) {
-        return Pipeline::Html;
-    }
     if sample.contains("\x1b[")
         || sample.contains("\x1b]")
         || sample.contains("##[group]")
@@ -736,6 +742,9 @@ pub fn sniff_pipe_pipeline(args: &[String], payload: &[u8]) -> Pipeline {
         || has_rfc3339_timestamp(&sample)
     {
         return Pipeline::Logs;
+    }
+    if looks_like_html(trimmed) {
+        return Pipeline::Html;
     }
     if sample.contains("<!--")
         || sample.contains("<details")

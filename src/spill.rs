@@ -111,7 +111,7 @@ pub fn maybe_spill(
     }
 
     ensure_private_dir(&cfg.dir)?;
-    let _ = prune_expired(&cfg.dir, cfg.ttl_secs);
+    let _ = maybe_prune_expired(&cfg.dir, cfg.ttl_secs);
 
     let epoch = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -188,6 +188,20 @@ pub fn maybe_spill(
         spill_path: Some(path),
         pointer: Some(pointer),
     })
+}
+
+/// Throttles `prune_expired` to run at most once per hour per spill directory.
+fn maybe_prune_expired(dir: &Path, ttl_secs: u64) -> io::Result<usize> {
+    let marker = dir.join(".last_prune");
+    let now = SystemTime::now();
+    if let Ok(meta) = fs::metadata(&marker)
+        && let Ok(modified) = meta.modified()
+        && now.duration_since(modified).unwrap_or_default() < Duration::from_secs(3_600)
+    {
+        return Ok(0);
+    }
+    let _ = fs::write(&marker, b"");
+    prune_expired(dir, ttl_secs)
 }
 
 /// Removes `.raw` files in `dir` older than `ttl_secs`.

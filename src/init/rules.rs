@@ -105,27 +105,61 @@ pub(super) fn apply_agy_plugin_rules(
 
     let outcome = if !rules_path.exists() {
         InitOutcome::Created(rules_path.clone())
-    } else if rules_up_to_date {
-        InitOutcome::AlreadyPresent(rules_path.clone())
     } else {
         InitOutcome::Updated(rules_path.clone())
     };
 
     hooks::write_agy_plugin_manifest(&plugin_dir)?;
-    if let Some(parent) = rules_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&rules_path, desired)?;
+    write_file_atomic(&rules_path, desired.as_bytes())?;
 
     // Migrate away from legacy HTML-tagged blocks in shared GEMINI.md files.
     for rel in [AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH] {
         let legacy = home.join(rel);
-        if legacy.exists() {
-            let _ = remove_tagged_rules_from_file(&legacy, false);
+        if legacy.exists()
+            && let Err(e) = remove_tagged_rules_from_file(&legacy, false)
+        {
+            eprintln!(
+                "tkr init: warning: failed to clean legacy tags in {}: {}",
+                legacy.display(),
+                e
+            );
         }
     }
 
     Ok(outcome)
+}
+
+/// Atomically writes `bytes` to `path` via a sibling temp file + rename.
+pub(super) fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp_name = format!(
+        ".{}.tmp.{}",
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("tokrim"),
+        fastrand::u64(..)
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp_path)?;
+    if let Err(e) = file.write_all(bytes) {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    drop(file);
+    if let Err(e) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Idempotently creates, appends, or upgrades tagged `tkr` rules in any Markdown file (e.g. `./AGENTS.md`).

@@ -13,7 +13,7 @@ use crate::transformer::{TransformContext, TransformResult, Transformer, collaps
 pub struct JsTestTransformer;
 
 impl Transformer for JsTestTransformer {
-    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
+    fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult {
         let Ok(raw_text) = std::str::from_utf8(input) else {
             return TransformResult {
                 output: input.to_vec(),
@@ -22,7 +22,7 @@ impl Transformer for JsTestTransformer {
         };
 
         let text = strip_ansi(raw_text);
-        let cleaned = compact_jstest(&text);
+        let cleaned = compact_jstest(&text, ctx.tool == "bun");
         let out = cleaned.into_bytes();
         let compacted = out.len() != input.len() || out.as_slice() != input;
         TransformResult {
@@ -32,7 +32,7 @@ impl Transformer for JsTestTransformer {
     }
 }
 
-fn compact_jstest(input: &str) -> String {
+fn compact_jstest(input: &str, is_bun_context: bool) -> String {
     if !looks_like_jstest(input) {
         return input.to_string();
     }
@@ -67,8 +67,8 @@ fn compact_jstest(input: &str) -> String {
             continue;
         }
 
-        // Drop runner banners, Bun source-snippet gutters, and zero-signal metadata.
-        if is_banner_noise(trimmed) || is_bun_source_snippet(trimmed) {
+        // Drop runner banners, Bun source-snippet gutters (only for bun), and zero-signal metadata.
+        if is_banner_noise(trimmed) || (is_bun_context && is_bun_source_snippet(trimmed)) {
             continue;
         }
 

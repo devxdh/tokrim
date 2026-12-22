@@ -215,7 +215,25 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
     }
 
     let tokens: Vec<String> = split_shell_words(trimmed)?;
-    let first = tokens.first()?.as_str();
+    // Skip leading `KEY=VAL` env assignments (never rewrite if `TOKRIM_BYPASS=1` is set).
+    let mut env_end = 0usize;
+    for tok in &tokens {
+        if let Some((k, v)) = tok.split_once('=')
+            && !k.is_empty()
+            && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && !k.as_bytes()[0].is_ascii_digit()
+        {
+            if k == "TOKRIM_BYPASS" && v == "1" {
+                return None;
+            }
+            env_end += 1;
+        } else {
+            break;
+        }
+    }
+    let env_tokens = &tokens[..env_end];
+    let cmd_tokens = &tokens[env_end..];
+    let first = cmd_tokens.first()?.as_str();
 
     // Never touch commands already prefixed with `tkr` (including path/Windows `.exe` forms).
     let first_base = first.rsplit(['/', '\\']).next().unwrap_or(first);
@@ -226,16 +244,37 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
 
     // If `rtk`'s hook ran first and turned `gh`/`curl`/`wget` into `rtk gh ...`,
     // strip `rtk ` so `tkr` handles GitHub & HTTP regardless of hook execution order.
-    let (tool_str, tool_args) = if first_name.eq_ignore_ascii_case("rtk") && tokens.len() >= 2 {
-        (tokens[1].as_str(), &tokens[2..])
+    let (tool_str, tool_args) = if first_name.eq_ignore_ascii_case("rtk") && cmd_tokens.len() >= 2 {
+        (cmd_tokens[1].as_str(), &cmd_tokens[2..])
     } else {
-        (first, &tokens[1..])
+        (first, &cmd_tokens[1..])
     };
 
     let tool = TargetTool::from_name(tool_str);
 
     if tool == TargetTool::Unknown || router::should_bypass(tool, tool_args) {
         return None;
+    }
+
+    if env_end > 0 {
+        let mut prefix_end = 0usize;
+        let mut rem = trimmed;
+        for _ in env_tokens {
+            let trimmed_rem = rem.trim_start();
+            let ws_skipped = rem.len() - trimmed_rem.len();
+            let tok_len = first_shell_word_len(trimmed_rem)?;
+            prefix_end += ws_skipped + tok_len;
+            rem = &trimmed_rem[tok_len..];
+        }
+        let env_prefix = trimmed[..prefix_end].trim_end();
+        let after_env = trimmed[prefix_end..].trim_start();
+        let rest = if first_name.eq_ignore_ascii_case("rtk") {
+            let tok_len = first_shell_word_len(after_env)?;
+            after_env[tok_len..].trim_start()
+        } else {
+            after_env
+        };
+        return Some(format!("{env_prefix} tkr {rest}"));
     }
 
     let rest = if first_name.eq_ignore_ascii_case("rtk") {
@@ -255,6 +294,30 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         trimmed
     };
     Some(format!("tkr {}", rest))
+}
+
+fn first_shell_word_len(s: &str) -> Option<usize> {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    for (idx, ch) in s.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if !in_single => escaped = true,
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            c if c.is_whitespace() && !in_single && !in_double => return Some(idx),
+            _ => {}
+        }
+    }
+    if in_single || in_double {
+        None
+    } else {
+        Some(s.len())
+    }
 }
 
 /// Splits `cmd` on unquoted `&&` and `;` operators into `(segment, separator)` pairs.

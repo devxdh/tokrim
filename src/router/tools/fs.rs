@@ -84,7 +84,14 @@ fn search_should_bypass(args: &[String], is_rg: bool) -> bool {
                     | "--sortr"
                     | "--engine"
                     | "--encoding"
-            ) {
+                    | "-d"
+                    | "--max-depth"
+                    | "-M"
+                    | "--max-columns"
+                    | "-j"
+                    | "--threads"
+            ) || (is_rg && matches!(arg.as_str(), "-r" | "--replace"))
+            {
                 skip_next = true;
                 continue;
             }
@@ -95,7 +102,9 @@ fn search_should_bypass(args: &[String], is_rg: bool) -> bool {
                         return true;
                     }
                     // Remaining chars after value-taking short flag belong to its value (e.g. `-eabc`).
-                    if matches!(ch, 'e' | 'f' | 'g' | 't' | 'T' | 'A' | 'B' | 'C') {
+                    if matches!(ch, 'e' | 'f' | 'g' | 't' | 'T' | 'A' | 'B' | 'C')
+                        || (is_rg && matches!(ch, 'd' | 'M' | 'j'))
+                    {
                         break;
                     }
                 }

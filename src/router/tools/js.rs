@@ -191,12 +191,21 @@ fn is_interactive_js_script(name: &str) -> bool {
 pub(in crate::router) fn npm_should_bypass(args: &[String]) -> bool {
     let mut sub: Option<&str> = None;
     let mut script: Option<&str> = None;
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--watch" | "--json"
         ) {
             return true;
+        }
+        if matches!(arg.as_str(), "--prefix" | "-C" | "--workspace" | "-w") {
+            skip_next = true;
+            continue;
         }
         if !arg.starts_with('-') {
             if sub.is_none() {
@@ -252,12 +261,21 @@ pub(in crate::router) fn npx_should_bypass(args: &[String]) -> bool {
 /// `build`, non-dev `run <script>`, `exec <known>`, `audit`, `outdated`, `install`/`i`).
 pub(in crate::router) fn pnpm_should_bypass(args: &[String]) -> bool {
     let mut pos: Vec<(usize, &str)> = Vec::new();
+    let mut skip_next = false;
     for (idx, arg) in args.iter().enumerate() {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--watch" | "--json"
         ) {
             return true;
+        }
+        if matches!(arg.as_str(), "--filter" | "-F" | "-C" | "--dir") {
+            skip_next = true;
+            continue;
         }
         if !arg.starts_with('-') {
             pos.push((idx, arg.as_str()));
@@ -283,12 +301,21 @@ pub(in crate::router) fn pnpm_should_bypass(args: &[String]) -> bool {
 pub(in crate::router) fn yarn_should_bypass(args: &[String]) -> bool {
     let mut sub: Option<&str> = None;
     let mut script: Option<&str> = None;
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--watch" | "--json"
         ) {
             return true;
+        }
+        if matches!(arg.as_str(), "--prefix" | "-C" | "--workspace" | "-w") {
+            skip_next = true;
+            continue;
         }
         if !arg.starts_with('-') {
             if sub.is_none() {
@@ -353,12 +380,21 @@ pub(in crate::router) fn next_should_bypass(args: &[String]) -> bool {
 pub(in crate::router) fn bun_should_bypass(args: &[String]) -> bool {
     let mut subcommand: Option<&str> = None;
     let mut script: Option<&str> = None;
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--watch" | "--json"
         ) {
             return true;
+        }
+        if matches!(arg.as_str(), "--cwd" | "--filter") {
+            skip_next = true;
+            continue;
         }
         if !arg.starts_with('-') {
             if subcommand.is_none() {

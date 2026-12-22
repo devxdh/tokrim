@@ -134,10 +134,7 @@ pub fn apply_rtk_exclusions_to_path(path: &Path, dry_run: bool) -> io::Result<In
         return Ok(InitOutcome::WouldModify(path.to_path_buf()));
     }
 
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, updated)?;
+    super::rules::write_file_atomic(path, updated.as_bytes())?;
     Ok(if existed {
         InitOutcome::Appended(path.to_path_buf())
     } else {

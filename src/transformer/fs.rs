@@ -340,7 +340,22 @@ fn mode_to_octal(mode: &str) -> Cow<'_, str> {
         }
         *digit = b'0' + val;
     }
-    Cow::Owned(String::from_utf8_lossy(&digits).into_owned())
+    let mut special = 0u8;
+    if matches!(bytes[3], b's' | b'S') {
+        special += 4;
+    }
+    if matches!(bytes[6], b's' | b'S') {
+        special += 2;
+    }
+    if matches!(bytes[9], b't' | b'T') {
+        special += 1;
+    }
+    let base = String::from_utf8_lossy(&digits);
+    if special > 0 {
+        Cow::Owned(format!("{special}{base}"))
+    } else {
+        Cow::Owned(base.into_owned())
+    }
 }
 
 /// Returns the byte offset where the 0-indexed `target_idx` whitespace-separated token starts.

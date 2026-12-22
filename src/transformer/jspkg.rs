@@ -130,7 +130,11 @@ fn compact_pkg(input: &str) -> String {
 
         // Drop verbose `> pkg@1.0.0 script` echo lines from `npm run`? Keep only if small?
         // Actually dropping `> pkg@x.y.z script` noise saves tokens while keeping all real output.
-        if trimmed.starts_with("> ") && trimmed.contains('@') && !trimmed.contains("error") {
+        if trimmed.starts_with("> ")
+            && trimmed.contains('@')
+            && !trimmed.contains("error")
+            && !trimmed.contains("fail")
+        {
             continue;
         }
 

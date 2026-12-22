@@ -914,6 +914,37 @@ fn audit_security_and_bypass_regressions() {
         select_pipeline(TargetTool::Aws, &s(&["s3", "ls"]), b"2026-01-01 file\n"),
         Pipeline::List
     );
+
+    // Leading safe env vars rewrite cleanly; TOKRIM_BYPASS=1 must never rewrite.
+    assert_eq!(
+        rewrite_command("CI=true vitest run").as_deref(),
+        Some("CI=true tkr vitest run")
+    );
+    assert_eq!(
+        rewrite_command("GIT_PAGER=cat git log").as_deref(),
+        Some("GIT_PAGER=cat tkr git log")
+    );
+    assert_eq!(rewrite_command("TOKRIM_BYPASS=1 git status"), None);
+
+    // JS package manager value flags before subcommand must not falsely bypass.
+    assert!(!should_bypass(
+        TargetTool::Npm,
+        &s(&["--prefix", "apps/web", "test"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Pnpm,
+        &s(&["--filter", "@org/pkg", "test"])
+    ));
+    assert!(!should_bypass(
+        TargetTool::Bun,
+        &s(&["--cwd", "apps/web", "test"])
+    ));
+
+    // Bracketed timestamp log lines must not sniff as JSON.
+    assert_ne!(
+        tokrim::router::sniff_pipe_pipeline(&[], b"[2026-12-22 10:00:00] error: boom\n"),
+        Pipeline::Json(JsonProfile::Generic)
+    );
 }
 
 #[test]

@@ -22,24 +22,22 @@ pub fn resolve_tkr_binary_path() -> String {
 /// (`sh -c ...` on Unix, `cmd /C ...` on Windows), avoiding versioned Cellar symlinks.
 pub fn resolve_tkr_hook_command(hook_target: &str) -> String {
     let bin = resolve_tkr_binary_path();
-    if bin.contains(char::is_whitespace) {
-        format!("\"{}\" hook {}", bin.replace('"', "\\\""), hook_target)
+    let needs_quote =
+        bin.contains(|c: char| c.is_whitespace() || matches!(c, '$' | '`' | '\\' | '"' | '\''));
+    if needs_quote {
+        let escaped = bin
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('$', "\\$")
+            .replace('`', "\\`");
+        format!("\"{}\" hook {}", escaped, hook_target)
     } else {
         format!("{} hook {}", bin, hook_target)
     }
 }
 
 fn find_stable_tkr_path() -> Option<PathBuf> {
-    if let Some(arg0) = env::args_os().next() {
-        let p = PathBuf::from(arg0);
-        if p.is_absolute()
-            && p.file_stem().and_then(|s| s.to_str()) == Some("tkr")
-            && runner::is_executable(&p)
-        {
-            return Some(p);
-        }
-    }
-
+    // Prefer `$PATH` first so versioned Homebrew Cellar `argv[0]` paths don't break on upgrade.
     if let Some(path_var) = env::var_os("PATH") {
         for dir in env::split_paths(&path_var) {
             let direct = dir.join("tkr");
@@ -193,7 +191,10 @@ fn remove_hook_from_array(
     if dry_run {
         return Ok(InitOutcome::WouldModify(path.to_path_buf()));
     }
-    fs::write(path, serde_json::to_string_pretty(&root)? + "\n")?;
+    super::rules::write_file_atomic(
+        path,
+        (serde_json::to_string_pretty(&root)? + "\n").as_bytes(),
+    )?;
     Ok(InitOutcome::Removed(path.to_path_buf()))
 }
 

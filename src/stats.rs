@@ -109,6 +109,18 @@ pub fn default_stats_path() -> PathBuf {
     std::env::temp_dir().join("tokrim-stats.tsv")
 }
 
+/// Opens an append-only stats file with `0o600` permissions on Unix.
+fn open_stats_append(path: &Path) -> io::Result<std::fs::File> {
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(path)
+}
+
 /// Appends one `(raw_bytes, compacted_bytes)` entry to `path` (legacy 2-column format).
 pub fn record_to_path(path: &Path, raw_bytes: usize, compacted_bytes: usize) -> io::Result<()> {
     if let Some(parent) = path.parent()
@@ -117,7 +129,7 @@ pub fn record_to_path(path: &Path, raw_bytes: usize, compacted_bytes: usize) -> 
         fs::create_dir_all(parent)?;
     }
     let line = format!("{raw_bytes}\t{compacted_bytes}\n");
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    let mut file = open_stats_append(path)?;
     file.write_all(line.as_bytes())
 }
 
@@ -164,7 +176,7 @@ pub fn record_run_at_to_path(
     let spill_flag = if spilled { 1 } else { 0 };
     // Format into a single buffer so O_APPEND writes each row in one atomic syscall.
     let line = format!("{raw_bytes}\t{compacted_bytes}\t{safe_tool}\t{spill_flag}\t{unix_secs}\n");
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    let mut file = open_stats_append(path)?;
     file.write_all(line.as_bytes())
 }
 

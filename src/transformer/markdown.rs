@@ -155,6 +155,7 @@ fn strip_inline_bloat(line: &str) -> Cow<'_, str> {
 }
 
 /// Case-insensitively removes every span from `start_pat` through `end_pat` (both lowercase).
+/// Unclosed opening markers are preserved verbatim instead of truncating the rest of the line.
 fn strip_delimited_ci(input: &str, start_pat: &str, end_pat: &str) -> String {
     let lower = input.to_ascii_lowercase();
     let mut res = String::with_capacity(input.len());
@@ -166,6 +167,7 @@ fn strip_delimited_ci(input: &str, start_pat: &str, end_pat: &str) -> String {
         if let Some(rel_end) = lower[after_start..].find(end_pat) {
             pos = after_start + rel_end + end_pat.len();
         } else {
+            res.push_str(&input[start..]);
             return res;
         }
     }
@@ -174,6 +176,7 @@ fn strip_delimited_ci(input: &str, start_pat: &str, end_pat: &str) -> String {
 }
 
 /// Case-sensitively removes every span from `start_pat` through `end_pat`.
+/// Unclosed opening markers are preserved verbatim instead of truncating the rest of the line.
 fn strip_delimited(input: &str, start_pat: &str, end_pat: &str) -> String {
     let mut res = String::with_capacity(input.len());
     let mut rest = input;
@@ -183,6 +186,7 @@ fn strip_delimited(input: &str, start_pat: &str, end_pat: &str) -> String {
         if let Some(end) = after_start.find(end_pat) {
             rest = &after_start[end + end_pat.len()..];
         } else {
+            res.push_str(&rest[start..]);
             return res;
         }
     }

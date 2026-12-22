@@ -215,8 +215,9 @@ pub fn run_background_check() -> i32 {
 
     if let Some(latest) = fetch_latest_release_version() {
         state.latest_version = Some(latest);
+        state.last_checked_unix = now;
+        let _ = write_state(&path, &state);
     }
-    let _ = write_state(&path, &state);
     0
 }
 
