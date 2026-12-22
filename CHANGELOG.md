@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.2](https://github.com/devxdh/tokrim/compare/v1.14.1...v1.14.2) (2026-12-22)
+
+
+### Performance Improvements
+
+* tighten gh view, docker, git, cargo, pytest, bun, and html compaction ([#104](https://github.com/devxdh/tokrim/issues/104)) ([aba05fc](https://github.com/devxdh/tokrim/commit/aba05fcae273d897d867617e3e31c6e7b309cf1d))
+
 ## [1.14.1](https://github.com/devxdh/tokrim/compare/v1.14.0...v1.14.1) (2026-12-22)
 
 
