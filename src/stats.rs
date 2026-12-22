@@ -96,6 +96,12 @@ pub fn default_stats_path() -> PathBuf {
     {
         return PathBuf::from(state_home).join("tokrim").join("stats.tsv");
     }
+    #[cfg(windows)]
+    {
+        if let Some(local_app) = std::env::var_os("LOCALAPPDATA").filter(|s| !s.is_empty()) {
+            return PathBuf::from(local_app).join("tokrim").join("stats.tsv");
+        }
+    }
     if let Some(home) = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .filter(|s| !s.is_empty())

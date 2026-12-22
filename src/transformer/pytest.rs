@@ -116,7 +116,9 @@ fn compact_pytest(input: &str) -> String {
                 // and strip redundant 4-space pytest indentation while keeping stdout/diffs intact.
                 if let Some(title) = parse_section_banner(trimmed, '_') {
                     out.push_str(&format!("[{}]\n", title));
-                } else if let Some(title) = parse_section_banner(trimmed, '-') {
+                } else if let Some(title) = parse_section_banner(trimmed, '-')
+                    && title.starts_with("Captured ")
+                {
                     let short = title
                         .replace("Captured stdout call", "stdout")
                         .replace("Captured stderr call", "stderr")

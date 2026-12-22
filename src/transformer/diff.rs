@@ -85,7 +85,16 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
 
 /// Parses the destination file path from the remainder of a `diff --git` header line.
 fn extract_diff_path(rest: &str) -> Option<String> {
-    // Format: `a/path/to/file b/path/to/file`
+    let rest = rest.trim_end_matches(['\r', '\n']);
+    // Handle C-quoted Unicode/space paths: `"a/..." "b/..."`
+    if let Some((_, after)) = rest.split_once("\" \"") {
+        let b_part = after.strip_suffix('"').unwrap_or(after);
+        return Some(b_part.strip_prefix("b/").unwrap_or(b_part).to_string());
+    }
+    // Handle unquoted paths with spaces: `a/path with spaces b/path with spaces`
+    if let Some((_, b_part)) = rest.split_once(" b/") {
+        return Some(b_part.to_string());
+    }
     let b_part = rest.split_whitespace().nth(1)?;
     Some(b_part.strip_prefix("b/").unwrap_or(b_part).to_string())
 }

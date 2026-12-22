@@ -335,12 +335,21 @@ pub(in crate::router) fn yarn_should_bypass(args: &[String]) -> bool {
 /// Returns true when `vite` should bypass compaction — only `vite build` (non-watch) is allowlisted.
 pub(in crate::router) fn vite_should_bypass(args: &[String]) -> bool {
     let mut sub: Option<&str> = None;
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--watch" | "-w"
         ) {
             return true;
+        }
+        if matches!(arg.as_str(), "--mode" | "-m" | "--config" | "-c") {
+            skip_next = true;
+            continue;
         }
         if sub.is_none() && !arg.starts_with('-') {
             sub = Some(arg.as_str());

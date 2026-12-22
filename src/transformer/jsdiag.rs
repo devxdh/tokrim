@@ -445,7 +445,16 @@ fn compact_prettier(input: &str) -> String {
             if rest.contains("Code style issues found") {
                 continue;
             }
-            files.push(rest.trim().to_string());
+            let r = rest.trim();
+            if r.starts_with("Ignored unknown option")
+                || r.starts_with("Unknown option")
+                || r.starts_with("Deprecated")
+            {
+                other.push_str(trimmed);
+                other.push('\n');
+                continue;
+            }
+            files.push(r.to_string());
             continue;
         }
         other.push_str(trimmed);

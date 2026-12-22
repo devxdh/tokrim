@@ -204,15 +204,15 @@ fn strip_markdown_noise_images(input: &str) -> String {
         if let Some(close_bracket) = after_bang.find("](") {
             let alt = &after_bang[2..close_bracket];
             let after_paren = &after_bang[close_bracket + 2..];
-            let is_base64 =
-                after_paren.starts_with("data:image/") && after_paren.contains(";base64,");
-            let is_empty_alt_icon = alt.trim().is_empty();
-            if (is_base64 || is_empty_alt_icon)
-                && let Some(close_paren) = after_paren.find(')')
-            {
-                res.push_str(&rest[..idx]);
-                rest = &after_paren[close_paren + 1..];
-                continue;
+            if let Some(close_paren) = after_paren.find(')') {
+                let url = &after_paren[..close_paren];
+                let is_base64 = url.starts_with("data:image/") && url.contains(";base64,");
+                let is_empty_alt_icon = alt.trim().is_empty();
+                if is_base64 || is_empty_alt_icon {
+                    res.push_str(&rest[..idx]);
+                    rest = &after_paren[close_paren + 1..];
+                    continue;
+                }
             }
         }
         res.push_str(&rest[..idx + 2]);

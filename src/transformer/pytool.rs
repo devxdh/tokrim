@@ -78,6 +78,9 @@ fn compact_ruff(input: &str) -> String {
                 let next_t = lines[i].trim();
                 if next_t.starts_with("Found ")
                     || next_t.starts_with("[*] ")
+                    || next_t.starts_with("error:")
+                    || next_t.starts_with("warning:")
+                    || next_t.starts_with("ruff failed")
                     || (parse_ruff_header(next_t).is_some()
                         && i + 1 < lines.len()
                         && parse_ruff_arrow(lines[i + 1].trim()).is_some())

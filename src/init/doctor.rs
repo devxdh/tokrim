@@ -80,12 +80,14 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
                 | AgentTarget::Claude
                 | AgentTarget::Cursor
                 | AgentTarget::Codex
-                | AgentTarget::OpenCode => {
-                    let ok = apply_hook(h, target, true)
-                        .map(|o| matches!(o, InitOutcome::AlreadyPresent(_)))
-                        .unwrap_or(false);
-                    Some(if ok { "ok" } else { "off" }.to_string())
-                }
+                | AgentTarget::OpenCode => match apply_hook(h, target, true) {
+                    Ok(InitOutcome::AlreadyPresent(_)) => Some("ok".to_string()),
+                    Ok(_) => Some("off".to_string()),
+                    Err(e) => {
+                        warnings.push(format!("{}: hook config error ({})", target.name(), e));
+                        Some("error".to_string())
+                    }
+                },
                 _ => None,
             };
             if let Some(ref fix_cmd) = fix {
