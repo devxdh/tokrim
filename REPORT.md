@@ -26,7 +26,7 @@ See every command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md
 ---
 
 
-## Command Output Cuts (78 real commands)
+## Command Output Cuts (83 real commands)
 
 Every command is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
@@ -46,10 +46,11 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 | `go` | 5 | 4,402 B (~1,101 tok) | 1,032 B (76.6%) | 850 B (**80.7%**) | [`reports/go.md`](./reports/go.md) |
 | `pytool` | 5 | 8,088 B (~2,022 tok) | 4,047 B (50.0%) | 2,511 B (**69.0%**) | [`reports/pytool.md`](./reports/pytool.md) |
 | `cpp` | 2 | 2,779 B (~695 tok) | 251 B (91.0%) | 115 B (**95.9%**) | [`reports/cpp.md`](./reports/cpp.md) |
+| `fs` | 5 | 31,081 B (~7,771 tok) | 7,517 B (75.8%) | 6,756 B (**78.3%**) | [`reports/fs.md`](./reports/fs.md) |
 
-**Combined (78 targets):** Raw 2,935,009 B (~733,753 tok) → `tkr` 298,742 B (~74,686 tok) (**89.8%**) | `rtk` 2,880,706 B (~720,177 tok) (1.9%)
+**Combined (83 targets):** Raw 2,966,090 B (~741,523 tok) → `tkr` 305,498 B (~76,375 tok) (**89.7%**) | `rtk` 2,888,223 B (~722,056 tok) (2.6%)
 
-**Where both `rtk` and `tkr` succeeded (76 targets):** Raw 2,926,122 B (~731,531 tok) → `tkr` 291,891 B (~72,973 tok) (**90.0%**) | `rtk` 2,880,706 B (~720,177 tok) (1.6%)
+**Where both `rtk` and `tkr` succeeded (81 targets):** Raw 2,957,203 B (~739,301 tok) → `tkr` 298,647 B (~74,662 tok) (**89.9%**) | `rtk` 2,888,223 B (~722,056 tok) (2.3%)
 
 ---
 
@@ -69,6 +70,7 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 - [Go (`go test`, `go vet`, `go build`) Benchmark Report](./reports/go.md) — 5 targets, **80.7%** saved
 - [Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`) Benchmark Report](./reports/pytool.md) — 5 targets, **69.0%** saved
 - [C/C++ Build & Test (`ninja`, `ctest`) Benchmark Report](./reports/cpp.md) — 2 targets, **95.9%** saved
+- [Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`) Benchmark Report](./reports/fs.md) — 5 targets, **78.3%** saved
 
 ## Agent Head-to-Head Reports (`raw` vs `rtk` vs `tkr`)
 

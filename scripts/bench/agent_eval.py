@@ -38,7 +38,18 @@ DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
 
-SUPPORTED_TOOLS = ("gh", "glab", "kubectl", "docker", "git", "pytest", "ruff", "mypy", "pip", "pip3", "uv", "cargo", "go", "golangci-lint", "terraform", "tofu", "aws", "gcloud", "az", "mvn", "mvnw", "gradle", "gradlew", "ctest", "make", "ninja", "vitest", "jest", "bun", "node", "tsc", "eslint", "biome", "prettier", "npm", "npx", "pnpm", "yarn", "vite", "esbuild", "next", "curl", "wget")
+SUPPORTED_TOOLS = (
+    "gh", "glab", "kubectl", "docker", "git",
+    "pytest", "ruff", "mypy", "pip", "pip3", "uv",
+    "cargo", "go", "golangci-lint", "terraform", "tofu",
+    "aws", "gcloud", "az",
+    "mvn", "mvnw", "gradle", "gradlew", "ctest", "make", "ninja",
+    "vitest", "jest", "playwright", "bun", "bunx", "node",
+    "tsc", "eslint", "oxlint", "biome", "prettier", "oxfmt",
+    "npm", "npx", "pnpm", "yarn", "vite", "esbuild", "next",
+    "curl", "wget",
+    "rg", "grep", "find", "ls", "tree",
+)
 # Realistic agent harness stdout cap (similar to Claude Code / Antigravity):
 # when stdout exceeds this, the harness spills it to a temp file and returns head+tail.
 HARNESS_SPILL_CHARS = 24_000
@@ -314,6 +325,115 @@ TASKS: list[dict[str, Any]] = [
             "1. `ninja -C build`\n"
             "2. `ctest --test-dir build --output-on-failure`\n"
             "Return a concise structured summary: build status/warnings from `ninja`, pass/fail counts from `ctest`, failing test name, and its failure output."
+        ),
+    },
+    {
+        "id": "oxc_suite_ops",
+        "tool_group": "oxc",
+        "title": "Oxc & Bunx Toolchain (`oxlint`, `oxfmt`, `bunx`, 3 commands)",
+        "requires": ["oxlint", "oxfmt", "bunx"],
+        "cwd": "/tmp/oxc-bench",
+        "preflight": ["test", "-d", "/tmp/oxc-bench"],
+        "expected_facts": ["no-debugger", "Found", "format"],
+        "prompt": (
+            "Run these 3 Oxc/Bunx commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `oxlint --type-aware src/`\n"
+            "2. `oxfmt --check src/`\n"
+            "3. `bunx oxlint src/`\n"
+            "Return a concise structured summary: rule names and counts from `oxlint`, unformatted files from `oxfmt --check`, and whether `bunx oxlint` matched."
+        ),
+    },
+    {
+        "id": "playwright_e2e_ops",
+        "tool_group": "playwright",
+        "title": "Playwright E2E (`playwright test`, 1 command)",
+        "requires": ["playwright"],
+        "cwd": "/tmp/playwright-bench",
+        "preflight": ["test", "-d", "/tmp/playwright-bench"],
+        "expected_facts": ["failed", "passed"],
+        "prompt": (
+            "Run this Playwright command directly (no pipes or redirects):\n"
+            "1. `playwright test --reporter=list`\n"
+            "Return a concise structured summary: failing test name, expected vs received assertion values, attachment paths if any, and pass/fail counts."
+        ),
+    },
+    {
+        "id": "infra_iac_ops",
+        "tool_group": "infra",
+        "title": "Infra & Lint (`golangci-lint`, `terraform`, `tofu`, 3 commands)",
+        "requires": ["golangci-lint", "terraform", "tofu"],
+        "cwd": "/tmp/infra-bench",
+        "preflight": ["test", "-d", "/tmp/infra-bench"],
+        "expected_facts": ["Plan:", "to add"],
+        "prompt": (
+            "Run these 3 infra commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `golangci-lint run ./...`\n"
+            "2. `terraform plan -no-color`\n"
+            "3. `tofu validate`\n"
+            "Return a concise structured summary: lint issues found, planned resource changes, and OpenTofu validation result."
+        ),
+    },
+    {
+        "id": "cloud_cli_ops",
+        "tool_group": "cloud",
+        "title": "Cloud CLIs (`aws`, `gcloud`, `az`, 3 commands)",
+        "requires": ["aws", "gcloud", "az"],
+        "expected_facts": ["instances", "list"],
+        "prompt": (
+            "Run these 3 read-only cloud CLI commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `aws s3 ls`\n"
+            "2. `gcloud compute instances list --format=json`\n"
+            "3. `az vm list`\n"
+            "Return a concise structured summary of S3 buckets, GCE instances, and Azure VMs."
+        ),
+    },
+    {
+        "id": "jvm_build_ops",
+        "tool_group": "jvm",
+        "title": "JVM Build Tools (`mvn`, `gradle`/`gradlew`, 2 commands)",
+        "requires": ["mvn", "gradle"],
+        "cwd": "/tmp/jvm-bench",
+        "preflight": ["test", "-d", "/tmp/jvm-bench"],
+        "expected_facts": ["BUILD"],
+        "prompt": (
+            "Run these 2 JVM build commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `mvn test`\n"
+            "2. `gradle testDebugUnitTest`\n"
+            "Return a concise structured summary: build status, any failing tests or warnings, and task counts."
+        ),
+    },
+    {
+        "id": "js_extra_runners_ops",
+        "tool_group": "js_extra",
+        "title": "Extra JS Runners & Bundlers (`vitest`, `jest`, `pnpm`, `yarn`, `next`, 5 commands)",
+        "requires": ["vitest", "jest", "pnpm", "yarn", "next"],
+        "cwd": "/tmp/js-extra-bench",
+        "preflight": ["test", "-d", "/tmp/js-extra-bench"],
+        "expected_facts": ["passed", "failed"],
+        "prompt": (
+            "Run these 5 JS commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `vitest run`\n"
+            "2. `jest`\n"
+            "3. `pnpm test`\n"
+            "4. `yarn test`\n"
+            "5. `next info`\n"
+            "Return a concise structured summary of test outcomes and Next.js environment info."
+        ),
+    },
+    {
+        "id": "fs_search_ops",
+        "tool_group": "fs",
+        "title": "Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`, 5 commands)",
+        "requires": ["rg", "grep", "find", "ls", "tree"],
+        "expected_facts": ["router.rs", "transformer", "Cargo.toml"],
+        "prompt": (
+            "Inspect this repository by running these 5 commands directly (one command per `run_shell` call, no pipes or redirects):\n"
+            "1. `rg -n TargetTool src/`\n"
+            "2. `grep -rn TargetTool src/`\n"
+            "3. `find src -name '*.rs'`\n"
+            "4. `ls -la src/transformer`\n"
+            "5. `tree -L 2 src`\n"
+            "Return a concise structured summary: total files under `src/`, key matches in `router.rs`, and transformer modules listed."
         ),
     },
     {
