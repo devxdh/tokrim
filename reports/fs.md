@@ -12,19 +12,23 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
-| `rg` | `rg -n TargetTool src/` | 13,976 B (~3,494 tok) | 2,755 B (80%) | 2,379 B (**82%**) |
-| `grep` | `grep -rn TargetTool src/` | 13,976 B (~3,494 tok) | 2,755 B (80%) | 2,381 B (**82%**) |
+| `rg` | `rg -n TargetTool src/` | 13,976 B (~3,494 tok) | 2,755 B (80%) | 2,184 B (**84%**) |
+| `grep` | `grep -rn TargetTool src/` | 13,976 B (~3,494 tok) | 2,755 B (80%) | 2,186 B (**84%**) |
 | `find` | `find src tests -name *.rs` | 1,044 B (~261 tok) | 635 B (39%) | 638 B (**38%**) |
-| `ls` | `ls -la src/transformer` | 1,091 B (~273 tok) | 403 B (63%) | 364 B (**66%**) |
-| `tree` | `tree -L 2 src` | 994 B (~249 tok) | 969 B (2%) | 994 B (**0%**) |
+| `ls` | `ls -la src/transformer` | 1,091 B (~273 tok) | 403 B (63%) | 246 B (**77%**) |
+| `tree` | `tree -L 2 src` | 994 B (~249 tok) | 969 B (2%) | 392 B (**60%**) |
 
 ---
 
 ## Totals
 
-- **All 5 targets**: Raw 31,081 B (~7,771 tok) → `tkr` 6,756 B (~1,689 tok) (**78.3%**) | `rtk` 7,517 B (~1,880 tok) (75.8%)
+- **All 5 targets**: Raw 31,081 B (~7,771 tok) → `tkr` 5,646 B (~1,412 tok) (**81.8%**) | `rtk` 7,517 B (~1,880 tok) (75.8%)
 
+---
 
+## Full AI Agent Run (Gemini API)
+
+Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

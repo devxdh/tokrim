@@ -92,7 +92,15 @@ impl Transformer for FsTransformer {
             }
         };
 
-        let compacted = out.len() != input.len() || out.as_bytes() != input;
+        // Never inflate output beyond raw.
+        if out.len() >= input.len() {
+            return TransformResult {
+                output: input.to_vec(),
+                compacted: false,
+            };
+        }
+
+        let compacted = out.as_bytes() != input;
         TransformResult {
             output: out.into_bytes(),
             compacted,
@@ -340,11 +348,46 @@ fn compact_ls_long_line(line: &str) -> Option<String> {
         }
         let slash = if name.ends_with('/') { "" } else { "/" };
         let short_mode = mode_to_octal(mode);
-        Some(format!("{short_mode} {name}{slash}"))
+        if short_mode == "755" {
+            Some(format!("{name}{slash}"))
+        } else {
+            Some(format!("{short_mode} {name}{slash}"))
+        }
     } else {
         let short_mode = mode_to_octal(mode);
-        Some(format!("{short_mode} {size} {name}"))
+        let compact_sz = compact_ls_size(size);
+        if first_ch == '-' && short_mode == "644" {
+            Some(format!("{compact_sz} {name}"))
+        } else {
+            Some(format!("{short_mode} {compact_sz} {name}"))
+        }
     }
+}
+
+/// Humanizes pure-digit byte sizes >= 1024 (`13426` -> `13K`), leaving `-lh` values untouched.
+fn compact_ls_size(size: &str) -> Cow<'_, str> {
+    if !size.bytes().all(|b| b.is_ascii_digit()) {
+        return Cow::Borrowed(size);
+    }
+    let Ok(bytes) = size.parse::<u64>() else {
+        return Cow::Borrowed(size);
+    };
+    if bytes < 1024 {
+        return Cow::Borrowed(size);
+    }
+    if bytes < 1024 * 1024 {
+        let kb = (bytes + 512) / 1024;
+        return Cow::Owned(format!("{kb}K"));
+    }
+    if bytes < 1024 * 1024 * 1024 {
+        let mb_tenths = (bytes * 10 + 512 * 1024) / (1024 * 1024);
+        if mb_tenths % 10 == 0 {
+            return Cow::Owned(format!("{}M", mb_tenths / 10));
+        }
+        return Cow::Owned(format!("{}.{}M", mb_tenths / 10, mb_tenths % 10));
+    }
+    let gb_tenths = (bytes * 10 + 512 * 1024 * 1024) / (1024 * 1024 * 1024);
+    Cow::Owned(format!("{}.{}G", gb_tenths / 10, gb_tenths % 10))
 }
 
 /// Converts a POSIX permission string (e.g. `drwxr-xr-x.` or `-rw-r--r--`) to compact
@@ -405,16 +448,37 @@ fn find_nth_token_offset(line: &str, target_idx: usize) -> Option<usize> {
     None
 }
 
-/// Prunes `NOISE_DIRS` subtrees from `tree` output unless explicitly requested in `args`.
+/// Prunes `NOISE_DIRS` subtrees from `tree` output unless explicitly requested in `args`,
+/// compacts Unicode box-drawing / `\u{a0}` prefixes into 2-space ASCII indentation, and
+/// groups sibling leaf entries at the same depth onto a single line to cut newline/indent tokens.
 fn compact_tree(text: &str, args: &[String]) -> String {
     let roots = explicit_tree_roots(args);
+    let raw_lines: Vec<&str> = text
+        .lines()
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect();
     let mut out = String::with_capacity(text.len());
     let mut pruned_depth: Option<usize> = None;
     let mut pruned_lines = 0usize;
+    let mut leaf_depth: Option<usize> = None;
+    let mut leaf_buf: Vec<&str> = Vec::new();
 
-    for raw_line in text.lines() {
-        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-        if let Some((depth, prefix, name)) = parse_tree_line(line) {
+    let flush_leaves =
+        |out: &mut String, leaf_depth: &mut Option<usize>, leaf_buf: &mut Vec<&str>| {
+            if let Some(d) = leaf_depth.take()
+                && !leaf_buf.is_empty()
+            {
+                for _ in 0..d {
+                    out.push_str("  ");
+                }
+                out.push_str(&leaf_buf.join(" "));
+                out.push('\n');
+                leaf_buf.clear();
+            }
+        };
+
+    for (idx, &line) in raw_lines.iter().enumerate() {
+        if let Some((depth, _prefix, name)) = parse_tree_line(line) {
             if let Some(pd) = pruned_depth {
                 if depth > pd {
                     pruned_lines += 1;
@@ -437,20 +501,43 @@ fn compact_tree(text: &str, args: &[String]) -> String {
                 .unwrap_or(stripped_meta)
                 .trim_end_matches('/');
             if is_noise_dir(base) && !root_targets_noise(&roots, args, base) {
+                flush_leaves(&mut out, &mut leaf_depth, &mut leaf_buf);
                 pruned_depth = Some(depth);
-                let _ = writeln!(out, "{prefix}{base}/ (pruned)");
+                for _ in 0..depth {
+                    out.push_str("  ");
+                }
+                let _ = writeln!(out, "{base}/ (pruned)");
                 continue;
             }
 
-            out.push_str(line);
-            out.push('\n');
+            let next_is_child = raw_lines
+                .get(idx + 1)
+                .and_then(|nl| parse_tree_line(nl))
+                .is_some_and(|(nd, _, _)| nd > depth);
+
+            if next_is_child {
+                flush_leaves(&mut out, &mut leaf_depth, &mut leaf_buf);
+                for _ in 0..depth {
+                    out.push_str("  ");
+                }
+                out.push_str(name);
+                out.push('\n');
+            } else {
+                if leaf_depth != Some(depth) {
+                    flush_leaves(&mut out, &mut leaf_depth, &mut leaf_buf);
+                    leaf_depth = Some(depth);
+                }
+                leaf_buf.push(name);
+            }
         } else {
+            flush_leaves(&mut out, &mut leaf_depth, &mut leaf_buf);
             // Reset pruning on summary footer or blank line.
             pruned_depth = None;
             out.push_str(line);
             out.push('\n');
         }
     }
+    flush_leaves(&mut out, &mut leaf_depth, &mut leaf_buf);
 
     if pruned_lines > 0 {
         let _ = writeln!(out, "... ({pruned_lines} lines pruned; inspect .raw)");

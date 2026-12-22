@@ -425,7 +425,8 @@ TASKS: list[dict[str, Any]] = [
         "tool_group": "fs",
         "title": "Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`, 5 commands)",
         "requires": ["rg", "grep", "find", "ls", "tree"],
-        "expected_facts": ["router.rs", "transformer", "Cargo.toml"],
+        "cwd": str(ROOT),
+        "expected_facts": ["router.rs", "transformer"],
         "prompt": (
             "Inspect this repository by running these 5 commands directly (one command per `run_shell` call, no pipes or redirects):\n"
             "1. `rg -n TargetTool src/`\n"

@@ -553,7 +553,13 @@ src/router.rs:12:    use crate::router::{self, TargetTool};\n\
 src/router.rs:15-    // context line\n\
 src/router.rs:28:    pub enum TargetTool {\n\
 src/hook.rs:235:        \"gh\" => TargetTool::Gh,\n\
-C:\\repo\\main.rs:9:    TargetTool::Unknown\n";
+C:\\repo\\main.rs:9:    TargetTool::Unknown\n\
+src/filler_a.rs:1:    // padding so total exceeds SMALL_SEARCH_PASSTHROUGH_BYTES (512B)\n\
+src/filler_a.rs:2:    // padding line 2 for realistic multi-file search output size\n\
+src/filler_b.rs:1:    // padding line 3 for realistic multi-file search output size\n\
+src/filler_b.rs:2:    // padding line 4 for realistic multi-file search output size\n\
+src/filler_c.rs:1:    // padding line 5 for realistic multi-file search output size\n\
+src/filler_c.rs:2:    // padding line 6 for realistic multi-file search output size\n";
     let res = SearchTransformer.transform(
         raw.as_bytes(),
         &TransformContext {
@@ -563,12 +569,26 @@ C:\\repo\\main.rs:9:    TargetTool::Unknown\n";
     );
     let out = String::from_utf8(res.output).unwrap();
     assert!(res.compacted);
-    assert!(out.contains("5 matches in 3 files:"));
+    assert!(out.contains("11 matches in 6 files:"));
     assert!(out.contains("src/router.rs (3):"));
-    assert!(out.contains("  12: use crate::router::{self, TargetTool};"));
-    assert!(out.contains("  15- // context line"));
-    assert!(out.contains("src/hook.rs (1):"));
-    assert!(out.contains("C:\\repo\\main.rs (1):"));
+    assert!(out.contains("12:use crate::router::{self, TargetTool};"));
+    assert!(out.contains("15-// context line"));
+    // Single-match files must be inlined (no extra header line).
+    assert!(out.contains("src/hook.rs:235:\"gh\" => TargetTool::Gh,"));
+    assert!(!out.contains("src/hook.rs:\n"));
+    assert!(out.contains("C:\\repo\\main.rs:9:TargetTool::Unknown"));
+
+    // Tiny clean search output (< 512 B, no giant lines) passes through untouched.
+    let tiny = "src/hook.rs:235:    \"gh\" => TargetTool::Gh,\n";
+    let tiny_res = SearchTransformer.transform(
+        tiny.as_bytes(),
+        &TransformContext {
+            tool: "rg",
+            args: &s(&["-n", "TargetTool", "src/hook.rs"]),
+        },
+    );
+    assert!(!tiny_res.compacted);
+    assert_eq!(String::from_utf8(tiny_res.output).unwrap(), tiny);
 
     // Giant minified line with multi-byte UTF-8 right around the truncation boundary.
     let utf8_blob = "é".repeat(1200);
@@ -582,7 +602,7 @@ C:\\repo\\main.rs:9:    TargetTool::Unknown\n";
     );
     let g_out = String::from_utf8(g_res.output).unwrap();
     assert!(g_res.compacted);
-    assert!(g_out.contains("dist/app.min.js (1):"));
+    assert!(g_out.contains("dist/app.min.js:1:"));
     assert!(g_out.contains("... [+1000 chars]"));
     assert!(g_out.len() < 500);
 
@@ -601,7 +621,7 @@ C:\\repo\\main.rs:9:    TargetTool::Unknown\n";
     let f_out = String::from_utf8(f_res.output).unwrap();
     assert!(f_res.compacted);
     assert!(f_out.contains("100 matches in 1 file:"));
-    assert!(f_out.contains("... (+75 more in src/big.rs)"));
+    assert!(f_out.contains("... (+75 more)"));
     assert!(f_out.contains("... (75 matches hidden; narrow query or grep .raw)"));
 
     // Single-file `rg -n` / `grep -n` output (no filename prefix) must NOT treat line numbers as files.
@@ -616,6 +636,85 @@ C:\\repo\\main.rs:9:    TargetTool::Unknown\n";
     let s_out = String::from_utf8(s_res.output).unwrap();
     assert!(!s_out.contains("17 (1):"));
     assert!(s_out.contains("17:use tokrim::router;"));
+}
+
+#[test]
+fn search_and_fs_never_inflate_and_group_tree_leaves() {
+    use tokrim::transformer::fs::FsTransformer;
+    use tokrim::transformer::search::SearchTransformer;
+
+    // `rg` with many single-match files must never grow line count or bytes vs raw.
+    let mut single_file_matches = String::new();
+    for i in 0..30 {
+        single_file_matches.push_str(&format!("src/mod_{i:02}.rs:10:pub fn run_{i}() {{}}\n"));
+    }
+    let res = SearchTransformer.transform(
+        single_file_matches.as_bytes(),
+        &TransformContext {
+            tool: "rg",
+            args: &s(&["-n", "pub fn run_", "src/"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(
+        out.len() <= single_file_matches.len(),
+        "output grew: {} > {}",
+        out.len(),
+        single_file_matches.len()
+    );
+    assert!(
+        out.lines().count() <= single_file_matches.lines().count() + 1,
+        "line count grew unexpectedly: {} vs {}",
+        out.lines().count(),
+        single_file_matches.lines().count()
+    );
+
+    // `tree` with `\u{a0}` non-breaking space indentation groups sibling leaves cleanly.
+    let tree_nbsp = "\
+src\n\
+├── init\n\
+│\u{a0}\u{a0} ├── doctor.rs\n\
+│\u{a0}\u{a0} ├── hooks.rs\n\
+│\u{a0}\u{a0} └── rules.rs\n\
+├── lib.rs\n\
+└── main.rs\n\
+\n\
+1 directory, 5 files\n";
+    let t_res = FsTransformer.transform(
+        tree_nbsp.as_bytes(),
+        &TransformContext {
+            tool: "tree",
+            args: &s(&["-L", "2", "src"]),
+        },
+    );
+    let t_out = String::from_utf8(t_res.output).unwrap();
+    assert!(t_res.compacted);
+    assert!(!t_out.contains('\u{a0}'), "nbsp should be removed: {t_out}");
+    assert!(
+        t_out.contains("  doctor.rs hooks.rs rules.rs"),
+        "got: {t_out}"
+    );
+    assert!(t_out.contains("lib.rs main.rs"), "got: {t_out}");
+    assert!(t_out.contains("1 directory, 5 files"));
+
+    // `ls -la` preserves non-default modes (exec, setuid, symlink) and `-lh` human sizes.
+    let ls_modes = "\
+-rwxr-xr-x 1 dev dev  2048 Dec 21 20:30 run.sh\n\
+-rwsr-xr-x 1 dev dev  4096 Dec 21 20:30 suid\n\
+-rw-r--r-- 1 dev dev  4.2K Dec 21 20:30 notes.md\n\
+drwxr-x--- 2 dev dev  4096 Dec 21 20:30 secret\n";
+    let lm_res = FsTransformer.transform(
+        ls_modes.as_bytes(),
+        &TransformContext {
+            tool: "ls",
+            args: &s(&["-la"]),
+        },
+    );
+    let lm_out = String::from_utf8(lm_res.output).unwrap();
+    assert!(lm_out.contains("755 2K run.sh"), "got: {lm_out}");
+    assert!(lm_out.contains("4755 4K suid"), "got: {lm_out}");
+    assert!(lm_out.contains("4.2K notes.md"), "got: {lm_out}");
+    assert!(lm_out.contains("750 secret/"), "got: {lm_out}");
 }
 
 #[test]
@@ -643,16 +742,17 @@ fn fs_transformer_compacts_find_ls_and_tree() {
     assert!(f_out.contains("src/ main.rs router.rs"));
     assert!(!f_out.contains("pkg/index.js"));
 
-    // Explicit noise root must NOT be hidden.
+    // Explicit noise root must NOT be hidden (multiple entries so grouping actually shrinks).
     let f_explicit = FsTransformer.transform(
-        "node_modules/pkg/index.js\n".as_bytes(),
+        "node_modules/pkg/index.js\nnode_modules/pkg/util.js\nnode_modules/pkg/helper.js\n"
+            .as_bytes(),
         &TransformContext {
             tool: "find",
             args: &s(&["node_modules", "-name", "*.js"]),
         },
     );
     let fe_out = String::from_utf8(f_explicit.output).unwrap();
-    assert!(fe_out.contains("node_modules/pkg/ index.js"));
+    assert!(fe_out.contains("node_modules/pkg/ index.js util.js helper.js"));
 
     // 2. `ls -la` drops owner/group/links/timestamps, preserves permissions, sizes, symlinks, and dirs.
     let ls_raw = "\
@@ -676,9 +776,9 @@ lrwxrwxrwx 1 dev dev     9 Dec 21 20:30 link -> README.md\n";
     assert!(!l_out.contains("Dec 21"));
     assert!(!l_out.contains(" ./\n"));
     assert!(!l_out.contains(" ../\n"));
-    assert!(l_out.contains("755 src/"));
-    assert!(l_out.contains("755 .git/"));
-    assert!(l_out.contains("644 15300 README.md"));
+    assert!(l_out.contains("src/"));
+    assert!(l_out.contains(".git/"));
+    assert!(l_out.contains("15K README.md"));
     assert!(l_out.contains("777 9 link -> README.md"));
 
     // 3. `tree` prunes noise subtrees with an explicit marker and footer count.
@@ -702,10 +802,10 @@ lrwxrwxrwx 1 dev dev     9 Dec 21 20:30 link -> README.md\n";
     );
     let t_out = String::from_utf8(t_res.output).unwrap();
     assert!(t_res.compacted);
-    assert!(t_out.contains("├── src\n│   └── main.rs"));
-    assert!(t_out.contains("├── node_modules/ (pruned)"));
+    assert!(t_out.contains("src\n  main.rs"), "got: {t_out}");
+    assert!(t_out.contains("node_modules/ (pruned)"), "got: {t_out}");
     assert!(!t_out.contains("lodash"));
-    assert!(t_out.contains("└── Cargo.toml"));
+    assert!(t_out.contains("Cargo.toml"));
     assert!(t_out.contains("... (3 lines pruned; inspect .raw)"));
 
     // Explicit noise root after `-L 2` must NOT be pruned.
@@ -718,18 +818,18 @@ lrwxrwxrwx 1 dev dev     9 Dec 21 20:30 link -> README.md\n";
     );
     let te_out = String::from_utf8(te_res.output).unwrap();
     assert!(!te_out.contains("(pruned)"));
-    assert!(te_out.contains("├── node_modules\n│   └── lodash"));
+    assert!(te_out.contains("node_modules\n  lodash"), "got: {te_out}");
 
     // `find` trailing slash must not inflate entry count.
     let ts_res = FsTransformer.transform(
-        "./src/\n./src/main.rs\n".as_bytes(),
+        "./src/\n./src/main.rs\n./src/lib.rs\n./src/router.rs\n./src/hook.rs\n".as_bytes(),
         &TransformContext {
             tool: "find",
             args: &s(&["."]),
         },
     );
     let ts_out = String::from_utf8(ts_res.output).unwrap();
-    assert!(ts_out.starts_with("1 entries:"));
+    assert!(ts_out.starts_with("4 entries:"), "got: {ts_out}");
 }
 
 #[test]
@@ -777,9 +877,16 @@ fn pr1_core_tools_accuracy_regressions() {
     assert!(!non_gh_out.contains("=== "), "got: {non_gh_out}");
 
     // 3. search: real `rg -C` context lines `path-line-text` stay grouped with their file.
-    let rg_ctx = "src/app.rs-10-let a: i32 = 1;\n\
-                  src/app.rs:11:let b = 2;\n\
-                  src/app.rs-12-let c = 3;\n";
+    let mut rg_ctx = String::from(
+        "src/app.rs-10-let a: i32 = 1;\n\
+         src/app.rs:11:let b = 2;\n\
+         src/app.rs-12-let c = 3;\n",
+    );
+    for i in 100..115 {
+        rg_ctx.push_str(&format!(
+            "src/other_module.rs:{i}:let value_{i} = \"padding for >512B search test\";\n"
+        ));
+    }
     let rg_res = SearchTransformer.transform(
         rg_ctx.as_bytes(),
         &TransformContext {
@@ -792,7 +899,7 @@ fn pr1_core_tools_accuracy_regressions() {
     assert!(!rg_out.contains("src/app.rs-10-let a"), "got: {rg_out}");
 
     // 4. fs: `find` must keep leaf files named `build` and respect `-path` targeting noise dirs.
-    let find_raw = "./scripts/build\n./node_modules/pkg/index.js\n";
+    let find_raw = "./scripts/build\n./node_modules/pkg/index.js\n./node_modules/pkg/util.js\n./node_modules/pkg/main.js\n";
     let find_res = FsTransformer.transform(
         find_raw.as_bytes(),
         &TransformContext {
@@ -803,7 +910,7 @@ fn pr1_core_tools_accuracy_regressions() {
     let find_out = String::from_utf8(find_res.output).unwrap();
     assert!(find_out.contains("build"), "got: {find_out}");
     assert!(
-        find_out.contains("hidden: node_modules(1)"),
+        find_out.contains("hidden: node_modules(3)"),
         "got: {find_out}"
     );
 
