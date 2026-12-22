@@ -565,3 +565,47 @@ fn github_json_drops_zero_reactions_permissions_and_default_user_type() {
     assert!(parsed.get("reactions").is_none());
     assert!(parsed.get("reactionGroups").is_none());
 }
+
+#[test]
+fn html_pre_strips_highlight_spans_and_handles_redirects() {
+    use tokrim::transformer::html::HtmlTransformer;
+
+    let raw = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://docs.rs/x\r\n\r\n\
+               HTTP/2 200 OK\r\nContent-Type: text/html\r\n\r\n\
+               <html><body><main>\
+               <p>Hello world documentation page with enough length for main selection.</p>\
+               <pre><code class=\"language-rust\"><span class=\"kw\">fn</span> foo() -&gt; Vec&lt;String&gt; {}</code></pre>\
+               </main></body></html>";
+    let res = HtmlTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "curl",
+            args: &s(&["-iL", "https://docs.rs/x"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.starts_with("HTTP/2 200 OK"), "got: {out}");
+    assert!(!out.contains("<span"), "got: {out}");
+    assert!(out.contains("fn foo() -> Vec<String> {}"), "got: {out}");
+}
+
+#[test]
+fn json_strips_http_headers_from_curl_i_and_il() {
+    let raw = b"HTTP/1.1 301 Moved\r\nLocation: /v2\r\n\r\n\
+                HTTP/2 200 OK\nContent-Type: application/json\n\n\
+                {\"id\": 1, \"empty\": null, \"name\": \"tokrim\"}";
+    let res = JsonTransformer {
+        profile: JsonProfile::Generic,
+    }
+    .transform(
+        raw,
+        &TransformContext {
+            tool: "curl",
+            args: &s(&["-iL", "https://api.example.com/v1"]),
+        },
+    );
+    assert!(res.compacted);
+    let parsed: serde_json::Value = serde_json::from_slice(&res.output).unwrap();
+    assert_eq!(parsed["name"], "tokrim");
+    assert!(parsed.get("empty").is_none());
+}

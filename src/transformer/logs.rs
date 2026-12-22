@@ -12,7 +12,7 @@ use crate::transformer::{TransformContext, TransformResult, Transformer};
 pub struct LogsTransformer;
 
 impl Transformer for LogsTransformer {
-    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
+    fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult {
         let Ok(text) = std::str::from_utf8(input) else {
             return TransformResult {
                 output: input.to_vec(),
@@ -34,12 +34,28 @@ impl Transformer for LogsTransformer {
 
             // `gh run view --log` prepends `<job>\t<step>\t` to every single line.
             // We emit `[job / step]` once per transition instead of repeating it thousands of times.
-            let (scope, rest) = split_gh_log_prefix(&no_ansi);
+            let (scope, rest) = if ctx.tool == "gh" || looks_like_gh_log_line(&no_ansi) {
+                split_gh_log_prefix(&no_ansi)
+            } else {
+                (None, no_ansi.as_str())
+            };
             let rest = rest.trim_start_matches('\u{feff}');
             let no_ts = strip_iso_timestamp(rest);
             let trimmed = no_ts.trim_end();
 
-            if trimmed.starts_with("##[group]") || trimmed == "##[endgroup]" {
+            if trimmed == "##[endgroup]" {
+                continue;
+            }
+            if let Some(group_label) = trimmed.strip_prefix("##[group]") {
+                // Keep `Run <cmd>` labels so multi-command CI steps preserve which command failed.
+                if group_label.starts_with("Run ") {
+                    if let Some(prev) = prev_line.take() {
+                        flush_line(&mut out, &prev, repeat_count);
+                        repeat_count = 0;
+                    }
+                    out.push_str(group_label);
+                    out.push('\n');
+                }
                 continue;
             }
 
@@ -77,6 +93,18 @@ impl Transformer for LogsTransformer {
             compacted,
         }
     }
+}
+
+/// Returns true when a tabbed line has non-empty job/step fields followed by an RFC3339 timestamp.
+fn looks_like_gh_log_line(line: &str) -> bool {
+    if let Some((job, after_job)) = line.split_once('\t')
+        && let Some((step, rest)) = after_job.split_once('\t')
+    {
+        return !job.trim().is_empty()
+            && !step.trim().is_empty()
+            && starts_with_rfc3339_timestamp(rest.trim_start_matches('\u{feff}'));
+    }
+    false
 }
 
 /// Splits a `gh run view --log` line into `((job, step), rest)` on its first two tabs.

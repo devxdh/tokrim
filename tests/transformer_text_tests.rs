@@ -731,3 +731,106 @@ lrwxrwxrwx 1 dev dev     9 Dec 21 20:30 link -> README.md\n";
     let ts_out = String::from_utf8(ts_res.output).unwrap();
     assert!(ts_out.starts_with("1 entries:"));
 }
+
+#[test]
+fn pr1_core_tools_accuracy_regressions() {
+    use tokrim::transformer::fs::FsTransformer;
+    use tokrim::transformer::git::GitTransformer;
+    use tokrim::transformer::logs::LogsTransformer;
+    use tokrim::transformer::markdown::MarkdownTransformer;
+    use tokrim::transformer::search::SearchTransformer;
+
+    // 1. markdown: `<td>` prose mentioning "badge" must NOT be deleted.
+    let md_raw = "<table><tr>\n<td>Adds unread badge count</td>\n</tr></table>\n";
+    let md_res = MarkdownTransformer.transform(
+        md_raw.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["pr", "view"]),
+        },
+    );
+    let md_out = String::from_utf8(md_res.output).unwrap();
+    assert!(md_out.contains("Adds unread badge count"), "got: {md_out}");
+
+    // 2. logs: keep `Run <cmd>` headers and don't split non-gh tabbed lines.
+    let log_raw = "build\ttest\t2026-12-22T10:00:00Z ##[group]Run cargo test\n\
+                   build\ttest\t2026-12-22T10:00:01Z test failed\n";
+    let log_res = LogsTransformer.transform(
+        log_raw.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["run", "view", "--log"]),
+        },
+    );
+    let log_out = String::from_utf8(log_res.output).unwrap();
+    assert!(log_out.contains("Run cargo test"), "got: {log_out}");
+
+    let non_gh = "\t\treturn x\n";
+    let non_gh_res = LogsTransformer.transform(
+        non_gh.as_bytes(),
+        &TransformContext {
+            tool: "pipe",
+            args: &[],
+        },
+    );
+    let non_gh_out = String::from_utf8(non_gh_res.output).unwrap();
+    assert!(!non_gh_out.contains("=== "), "got: {non_gh_out}");
+
+    // 3. search: real `rg -C` context lines `path-line-text` stay grouped with their file.
+    let rg_ctx = "src/app.rs-10-let a: i32 = 1;\n\
+                  src/app.rs:11:let b = 2;\n\
+                  src/app.rs-12-let c = 3;\n";
+    let rg_res = SearchTransformer.transform(
+        rg_ctx.as_bytes(),
+        &TransformContext {
+            tool: "rg",
+            args: &s(&["-C", "1", "let b"]),
+        },
+    );
+    let rg_out = String::from_utf8(rg_res.output).unwrap();
+    assert!(rg_out.contains("src/app.rs (3):"), "got: {rg_out}");
+    assert!(!rg_out.contains("src/app.rs-10-let a"), "got: {rg_out}");
+
+    // 4. fs: `find` must keep leaf files named `build` and respect `-path` targeting noise dirs.
+    let find_raw = "./scripts/build\n./node_modules/pkg/index.js\n";
+    let find_res = FsTransformer.transform(
+        find_raw.as_bytes(),
+        &TransformContext {
+            tool: "find",
+            args: &s(&["."]),
+        },
+    );
+    let find_out = String::from_utf8(find_res.output).unwrap();
+    assert!(find_out.contains("build"), "got: {find_out}");
+    assert!(
+        find_out.contains("hidden: node_modules(1)"),
+        "got: {find_out}"
+    );
+
+    let tree_h = ".\n├── [4.0K]  node_modules\n│   └── [1.0K]  pkg\n└── [1.0K]  src\n";
+    let tree_res = FsTransformer.transform(
+        tree_h.as_bytes(),
+        &TransformContext {
+            tool: "tree",
+            args: &s(&["-h"]),
+        },
+    );
+    let tree_out = String::from_utf8(tree_res.output).unwrap();
+    assert!(tree_out.contains("(pruned)"), "got: {tree_out}");
+
+    // 5. git log: body line starting with `commit ` (non-hex) must not split into a fake commit.
+    let git_log = "commit 1234567890abcdef\n\
+                   Author: Dev <dev@example.com>\n\
+                   Date: Mon Dec 22 10:00:00 2026 +0000\n\n\
+                       feat: real subject\n\n\
+                       commit foo should be reverted later\n";
+    let git_res = GitTransformer.transform(
+        git_log.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["log"]),
+        },
+    );
+    let git_out = String::from_utf8(git_res.output).unwrap();
+    assert_eq!(git_out.lines().count(), 1, "got: {git_out}");
+}

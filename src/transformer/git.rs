@@ -126,11 +126,15 @@ fn compact_git_log(input: &str) -> String {
     for raw_line in input.lines() {
         let line = raw_line.trim_end_matches('\r');
         if let Some(rest) = line.strip_prefix("commit ") {
-            flush(&mut out, &mut sha, &mut author, &mut date, &mut subject);
             let token = rest.split_whitespace().next().unwrap_or("");
-            sha = token.to_string();
-            in_body = false;
-            continue;
+            // Inside a commit body, only treat `commit <hex-sha>` (>=7 hex chars) as a new commit header.
+            let looks_like_sha = token.len() >= 7 && token.bytes().all(|b| b.is_ascii_hexdigit());
+            if !in_body || looks_like_sha {
+                flush(&mut out, &mut sha, &mut author, &mut date, &mut subject);
+                sha = token.to_string();
+                in_body = false;
+                continue;
+            }
         }
         if !in_body {
             if let Some(rest) = line.strip_prefix("Author:") {
