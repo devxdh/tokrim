@@ -27,7 +27,7 @@ src/
   main.rs                   # CLI entrypoint, built-in commands, `run_proxy`, `run_pipe`, `apply_pipeline`
   runner.rs                 # `$PATH` upstream lookup (`X_OK`), `fstat`/Win32 redirect check, `Stdio::null()` capture, 32 MB & idle-flush streaming
   router.rs                 # Canonical `PRIMARY_BINARIES`/`ALL_COMMAND_NAMES` registry & core routing (`parse_invocation`, `should_bypass`, `select_pipeline`, `sniff_pipe_pipeline`)
-  router/tools.rs           # Tool-specific flag parsers and allowlists (45 primary tools / 48 commands)
+  router/tools.rs           # Tool-specific flag parsers and allowlists (49 primary tools / 52 commands)
   router/tools/fs.rs        # Allowlist/bypass parsers for `rg`, `grep`, `find`, `ls`, `tree`
   router/tools/infra.rs     # Allowlist/bypass parsers for `golangci-lint`, `terraform`/`tofu`, `aws`/`gcloud`/`az`, `mvn`/`gradle`, `ctest`/`make`/`ninja`
   router/tools/js.rs        # Allowlist/bypass parsers for JS/TS tests, diagnostics, pkg managers, and bundlers
@@ -58,7 +58,7 @@ src/
     infra.rs                # `golangci-lint` and `terraform`/`tofu` dual-stream cleaner (drops refresh/unchanged attrs)
     build.rs                # `mvn`/`gradle`, `ctest`, `make`, and `ninja` dual-stream cleaner (drops downloads/steps, groups warnings)
     jstest.rs               # `vitest`/`jest`/`bun test`/`node --test` dual-stream cleaner (strips passes & internal frames)
-    jsdiag.rs               # `tsc`/`eslint`/`biome`/`prettier --check` dual-stream cleaner (keeps locations, codes, hints)
+    jsdiag.rs               # `tsc`/`eslint`/`oxlint`/`biome`/`prettier`/`oxfmt --check` dual-stream cleaner (keeps locations, codes, hints)
     jspkg.rs                # `npm`/`npx`/`pnpm`/`yarn`/`bun` runner, pkg ops, and `vite`/`esbuild`/`next` build cleaner
     list.rs                 # Tabular `gh`/`glab`/`kubectl`/`aws s3 ls` list and `gh pr checks` compactor
     search.rs               # `rg`/`grep` file-grouped search compactor (caps minified lines)

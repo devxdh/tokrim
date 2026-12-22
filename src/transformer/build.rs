@@ -361,11 +361,12 @@ fn compact_jvm(input: &str) -> String {
             continue;
         }
 
-        // Gradle unchanged tasks.
+        // Gradle unchanged or skipped tasks.
         if trimmed.starts_with("> Task ")
             && (trimmed.ends_with(" UP-TO-DATE")
                 || trimmed.ends_with(" NO-SOURCE")
-                || trimmed.ends_with(" FROM-CACHE"))
+                || trimmed.ends_with(" FROM-CACHE")
+                || trimmed.ends_with(" SKIPPED"))
         {
             skipped_tasks += 1;
             continue;

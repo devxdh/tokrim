@@ -1,15 +1,16 @@
-//! Compacts JavaScript/TypeScript test runner output (`vitest`, `jest`, `bun test`, `node --test`)
-//! while preserving 100% of failing test names, assertion diffs, user stack frames, captured
-//! `console.log`/stdout lines, and summary counts.
+//! Compacts JavaScript/TypeScript test runner output (`vitest`, `jest`, `playwright test`,
+//! `bun test`, `node --test`) while preserving 100% of failing test names, assertion diffs,
+//! user stack frames, captured `console.log`/stdout lines, attachment paths, and summary counts.
 //!
-//! Strips ANSI escapes, `\r` progress overwrites, runner banners, passing/skipped test rows,
-//! zero-value `node --test` summary rows, and internal runner stack frames (`node:internal/test_runner`,
-//! `node_modules/vitest`, `node_modules/jest-*`, etc.).
+//! Strips ANSI escapes, `\r` progress overwrites, runner banners, dot-grid progress lines,
+//! passing/skipped test rows, zero-value `node --test` summary rows, and internal runner stack
+//! frames (`node:internal/test_runner`, `node_modules/vitest`, `node_modules/jest-*`,
+//! `node_modules/@playwright/`, etc.).
 
 use crate::transformer::logs::strip_ansi;
 use crate::transformer::{TransformContext, TransformResult, Transformer, collapse_blank_lines};
 
-/// Compacts `vitest`, `jest`, `bun test`, and `node --test` output without dropping failures.
+/// Compacts `vitest`, `jest`, `playwright test`, `bun test`, and `node --test` output without dropping failures.
 pub struct JsTestTransformer;
 
 impl Transformer for JsTestTransformer {
@@ -197,6 +198,8 @@ fn looks_like_jstest(input: &str) -> bool {
         || input.contains("PASS ")
         || input.contains("(pass) ")
         || input.contains("✔ ")
+        || (input.contains("Running ") && input.contains(" worker"))
+        || (input.contains(" › ") && (input.contains(" passed") || input.contains(" failed")))
 }
 
 fn is_banner_noise(trimmed: &str) -> bool {
@@ -207,6 +210,16 @@ fn is_banner_noise(trimmed: &str) -> bool {
         || trimmed.starts_with("PASS ")
         || trimmed == "generatedMessage: true,"
         || trimmed == "generatedMessage: false,"
+        || is_playwright_dot_grid(trimmed)
+}
+
+/// Matches Playwright dot-reporter progress rows (e.g. `···F·S·`).
+fn is_playwright_dot_grid(trimmed: &str) -> bool {
+    trimmed.len() >= 4
+        && trimmed
+            .chars()
+            .all(|c| matches!(c, '.' | '·' | 'F' | 'T' | 'S' | '×' | '±' | '-'))
+        && trimmed.chars().any(|c| matches!(c, '.' | '·'))
 }
 
 /// Matches Bun numbered source-context lines (`2 | import ...`) and caret markers (`^`).
@@ -240,8 +253,7 @@ fn is_bun_summary_line(trimmed: &str) -> bool {
 }
 
 fn is_passing_or_skipped_line(trimmed: &str) -> bool {
-    // Strip optional duplicate failure summary lines before `✖ failing tests:` in node --test?
-    // Keep `✖` / `✗` / `×` / `FAIL` lines; drop only pass/skip/todo rows.
+    // Keep `✖` / `✗` / `×` / `✘` / `FAIL` lines; drop only pass/skip/todo rows.
     trimmed.starts_with("(pass) ")
         || trimmed.starts_with("(skip) ")
         || trimmed.starts_with("(todo) ")
@@ -250,6 +262,15 @@ fn is_passing_or_skipped_line(trimmed: &str) -> bool {
         || trimmed.starts_with("↓ ")
         || trimmed.starts_with("○ ")
         || (trimmed.starts_with("▶ ") && !trimmed.contains("fail"))
+        || is_playwright_passing_row(trimmed)
+}
+
+/// Matches Playwright list-reporter passing/skipped rows:
+/// `[1/5] chromium > checkout.spec.ts > flow .... PASSED`
+/// `  -  2 [chromium] › auth.spec.ts:12:5 › skipped test`
+fn is_playwright_passing_row(trimmed: &str) -> bool {
+    (trimmed.starts_with('[') && trimmed.ends_with(" PASSED"))
+        || (trimmed.starts_with("- ") && trimmed.contains(" › "))
 }
 
 fn is_internal_stack_frame(trimmed: &str) -> bool {
@@ -264,4 +285,7 @@ fn is_internal_stack_frame(trimmed: &str) -> bool {
         || trimmed.contains("node_modules/jest-")
         || trimmed.contains("node_modules/@jest/")
         || trimmed.contains("node_modules/tinybench/")
+        || trimmed.contains("node_modules/playwright/")
+        || trimmed.contains("node_modules/playwright-core/")
+        || trimmed.contains("node_modules/@playwright/")
 }

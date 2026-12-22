@@ -222,6 +222,127 @@ pub(in crate::router) fn npm_should_bypass(args: &[String]) -> bool {
     }
 }
 
+/// Returns true when `oxlint` should bypass compaction (fix, machine/agent formats,
+/// init, print-config, debug, lsp, rules, help, version).
+pub(in crate::router) fn oxlint_should_bypass(args: &[String]) -> bool {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if matches!(
+            arg.as_str(),
+            "--help"
+                | "-h"
+                | "--version"
+                | "-V"
+                | "--fix"
+                | "--fix-suggestions"
+                | "--fix-dangerously"
+                | "--init"
+                | "--print-config"
+                | "--debug"
+                | "--lsp"
+                | "--rules"
+        ) || is_oxlint_machine_format_eq(arg)
+        {
+            return true;
+        }
+        if matches!(arg.as_str(), "--format" | "-f")
+            && iter.next().is_some_and(|v| {
+                matches!(
+                    v.as_str(),
+                    "json"
+                        | "junit"
+                        | "checkstyle"
+                        | "sarif"
+                        | "unix"
+                        | "github"
+                        | "gitlab"
+                        | "agent"
+                ) || v.contains("json")
+            })
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_oxlint_machine_format_eq(arg: &str) -> bool {
+    let val = arg
+        .strip_prefix("--format=")
+        .or_else(|| arg.strip_prefix("-f="))
+        .or_else(|| {
+            if arg.starts_with("-f") && arg.len() > 2 && !arg.starts_with("--") {
+                Some(&arg[2..])
+            } else {
+                None
+            }
+        });
+    val.is_some_and(|v| {
+        matches!(
+            v,
+            "json" | "junit" | "checkstyle" | "sarif" | "unix" | "github" | "gitlab" | "agent"
+        ) || v.contains("json")
+    })
+}
+
+/// Returns true when `oxfmt` should bypass compaction — only read-only `--check` or
+/// `--list-different` without `--write`/`--init`/`--migrate`/`--lsp`/`--stdin-filepath` are allowlisted.
+pub(in crate::router) fn oxfmt_should_bypass(args: &[String]) -> bool {
+    let mut is_read_only = false;
+    for arg in args {
+        if matches!(
+            arg.as_str(),
+            "--help"
+                | "-h"
+                | "--version"
+                | "-V"
+                | "--write"
+                | "--init"
+                | "--migrate"
+                | "--lsp"
+                | "--stdin-filepath"
+        ) || arg.starts_with("--stdin-filepath=")
+        {
+            return true;
+        }
+        if matches!(arg.as_str(), "--check" | "--list-different") {
+            is_read_only = true;
+        }
+    }
+    !is_read_only
+}
+
+/// Returns true when `playwright` should bypass compaction — only non-interactive
+/// `playwright test` runs without UI/debug/headed/list or machine/HTML reporters are allowlisted.
+pub(in crate::router) fn playwright_should_bypass(args: &[String]) -> bool {
+    let mut sub: Option<&str> = None;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if matches!(
+            arg.as_str(),
+            "--help" | "-h" | "--version" | "-V" | "--ui" | "--debug" | "--headed" | "--list"
+        ) || arg.starts_with("--reporter=json")
+            || arg.starts_with("--reporter=junit")
+            || arg.starts_with("--reporter=html")
+            || arg.starts_with("--reporter=blob")
+            || arg.starts_with("--reporter=github")
+        {
+            return true;
+        }
+        if arg == "--reporter"
+            && iter.next().is_some_and(|v| {
+                matches!(v.as_str(), "json" | "junit" | "html" | "blob" | "github")
+            })
+        {
+            return true;
+        }
+        if sub.is_none() && !arg.starts_with('-') {
+            sub = Some(arg.as_str());
+        }
+    }
+    sub != Some("test")
+}
+
 /// Returns true when `npx` should bypass compaction — only allowlists delegating to known `tkr` tools.
 pub(in crate::router) fn npx_should_bypass(args: &[String]) -> bool {
     let mut skip_next = false;
@@ -244,10 +365,13 @@ pub(in crate::router) fn npx_should_bypass(args: &[String]) -> bool {
         return match arg.as_str() {
             "tsc" => tsc_should_bypass(rest),
             "eslint" => eslint_should_bypass(rest),
+            "oxlint" => oxlint_should_bypass(rest),
             "biome" => biome_should_bypass(rest),
             "prettier" => prettier_should_bypass(rest),
+            "oxfmt" => oxfmt_should_bypass(rest),
             "vitest" => vitest_should_bypass(rest),
             "jest" => jest_should_bypass(rest),
+            "playwright" => playwright_should_bypass(rest),
             "vite" => vite_should_bypass(rest),
             "esbuild" => esbuild_should_bypass(rest),
             "next" => next_should_bypass(rest),
@@ -255,6 +379,11 @@ pub(in crate::router) fn npx_should_bypass(args: &[String]) -> bool {
         };
     }
     true
+}
+
+/// Returns true when `bunx` should bypass compaction — reuses `npx` allowlist delegation.
+pub(in crate::router) fn bunx_should_bypass(args: &[String]) -> bool {
+    npx_should_bypass(args)
 }
 
 /// Returns true when `pnpm` should bypass compaction (allows `test`/`t`, `lint`, `typecheck`,

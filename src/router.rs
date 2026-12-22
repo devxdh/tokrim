@@ -11,20 +11,22 @@ pub(crate) use tools::gh_positional_subcommands;
 pub(crate) use tools::git_positional_subcommands;
 use tools::{
     aws_should_bypass, az_should_bypass, biome_should_bypass, bun_should_bypass,
-    cargo_should_bypass, cpp_build_should_bypass, curl_has_bypass_flag, docker_format_value,
-    docker_positional_subcommands, esbuild_should_bypass, eslint_should_bypass, find_should_bypass,
-    gcloud_should_bypass, glab_positional_subcommands, go_should_bypass,
-    golangci_lint_should_bypass, gradle_should_bypass, grep_should_bypass, is_docker_allowlisted,
-    is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted, is_kubectl_allowlisted,
-    jest_should_bypass, kubectl_output_format, kubectl_positional_subcommands, ls_should_bypass,
-    mvn_should_bypass, mypy_should_bypass, next_should_bypass, node_should_bypass,
-    npm_should_bypass, npx_should_bypass, pip_should_bypass, pnpm_should_bypass,
-    prettier_should_bypass, pytest_should_bypass, rg_should_bypass, ruff_should_bypass,
-    terraform_should_bypass, tree_should_bypass, tsc_should_bypass, uv_should_bypass,
-    vite_should_bypass, vitest_should_bypass, wget_should_bypass, yarn_should_bypass,
+    bunx_should_bypass, cargo_should_bypass, cpp_build_should_bypass, curl_has_bypass_flag,
+    docker_format_value, docker_positional_subcommands, esbuild_should_bypass,
+    eslint_should_bypass, find_should_bypass, gcloud_should_bypass, glab_positional_subcommands,
+    go_should_bypass, golangci_lint_should_bypass, gradle_should_bypass, grep_should_bypass,
+    is_docker_allowlisted, is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted,
+    is_kubectl_allowlisted, jest_should_bypass, kubectl_output_format,
+    kubectl_positional_subcommands, ls_should_bypass, mvn_should_bypass, mypy_should_bypass,
+    next_should_bypass, node_should_bypass, npm_should_bypass, npx_should_bypass,
+    oxfmt_should_bypass, oxlint_should_bypass, pip_should_bypass, playwright_should_bypass,
+    pnpm_should_bypass, prettier_should_bypass, pytest_should_bypass, rg_should_bypass,
+    ruff_should_bypass, terraform_should_bypass, tree_should_bypass, tsc_should_bypass,
+    uv_should_bypass, vite_should_bypass, vitest_should_bypass, wget_should_bypass,
+    yarn_should_bypass,
 };
 
-/// Canonical list of all primary tool binary names supported by `tkr` (45 tools).
+/// Canonical list of all primary tool binary names supported by `tkr` (49 tools).
 pub const PRIMARY_BINARIES: &[&str] = &[
     "gh",
     "glab",
@@ -51,12 +53,16 @@ pub const PRIMARY_BINARIES: &[&str] = &[
     "ninja",
     "vitest",
     "jest",
+    "playwright",
     "bun",
+    "bunx",
     "node",
     "tsc",
     "eslint",
+    "oxlint",
     "biome",
     "prettier",
+    "oxfmt",
     "npm",
     "npx",
     "pnpm",
@@ -103,12 +109,16 @@ pub const ALL_COMMAND_NAMES: &[&str] = &[
     "ninja",
     "vitest",
     "jest",
+    "playwright",
     "bun",
+    "bunx",
     "node",
     "tsc",
     "eslint",
+    "oxlint",
     "biome",
     "prettier",
+    "oxfmt",
     "npm",
     "npx",
     "pnpm",
@@ -153,12 +163,16 @@ pub enum TargetTool {
     Ninja,
     Vitest,
     Jest,
+    Playwright,
     Bun,
+    Bunx,
     Node,
     Tsc,
     Eslint,
+    Oxlint,
     Biome,
     Prettier,
+    Oxfmt,
     Npm,
     Npx,
     Pnpm,
@@ -205,12 +219,16 @@ impl TargetTool {
             TargetTool::Ninja => "ninja",
             TargetTool::Vitest => "vitest",
             TargetTool::Jest => "jest",
+            TargetTool::Playwright => "playwright",
             TargetTool::Bun => "bun",
+            TargetTool::Bunx => "bunx",
             TargetTool::Node => "node",
             TargetTool::Tsc => "tsc",
             TargetTool::Eslint => "eslint",
+            TargetTool::Oxlint => "oxlint",
             TargetTool::Biome => "biome",
             TargetTool::Prettier => "prettier",
+            TargetTool::Oxfmt => "oxfmt",
             TargetTool::Npm => "npm",
             TargetTool::Npx => "npx",
             TargetTool::Pnpm => "pnpm",
@@ -263,12 +281,16 @@ impl TargetTool {
             "ninja" => TargetTool::Ninja,
             "vitest" => TargetTool::Vitest,
             "jest" => TargetTool::Jest,
+            "playwright" => TargetTool::Playwright,
             "bun" => TargetTool::Bun,
+            "bunx" => TargetTool::Bunx,
             "node" => TargetTool::Node,
             "tsc" => TargetTool::Tsc,
             "eslint" => TargetTool::Eslint,
+            "oxlint" => TargetTool::Oxlint,
             "biome" => TargetTool::Biome,
             "prettier" => TargetTool::Prettier,
+            "oxfmt" => TargetTool::Oxfmt,
             "npm" => TargetTool::Npm,
             "npx" => TargetTool::Npx,
             "pnpm" => TargetTool::Pnpm,
@@ -570,12 +592,16 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
         }
         TargetTool::Vitest => vitest_should_bypass(args),
         TargetTool::Jest => jest_should_bypass(args),
+        TargetTool::Playwright => playwright_should_bypass(args),
         TargetTool::Bun => bun_should_bypass(args),
+        TargetTool::Bunx => bunx_should_bypass(args),
         TargetTool::Node => node_should_bypass(args),
         TargetTool::Tsc => tsc_should_bypass(args),
         TargetTool::Eslint => eslint_should_bypass(args),
+        TargetTool::Oxlint => oxlint_should_bypass(args),
         TargetTool::Biome => biome_should_bypass(args),
         TargetTool::Prettier => prettier_should_bypass(args),
+        TargetTool::Oxfmt => oxfmt_should_bypass(args),
         TargetTool::Npm => npm_should_bypass(args),
         TargetTool::Npx => npx_should_bypass(args),
         TargetTool::Pnpm => pnpm_should_bypass(args),
@@ -764,11 +790,15 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
         | TargetTool::Ctest
         | TargetTool::Make
         | TargetTool::Ninja => Pipeline::Build,
-        TargetTool::Tsc | TargetTool::Eslint | TargetTool::Biome | TargetTool::Prettier => {
-            Pipeline::JsDiag
-        }
+        TargetTool::Tsc
+        | TargetTool::Eslint
+        | TargetTool::Oxlint
+        | TargetTool::Biome
+        | TargetTool::Prettier
+        | TargetTool::Oxfmt => Pipeline::JsDiag,
         TargetTool::Npm
         | TargetTool::Npx
+        | TargetTool::Bunx
         | TargetTool::Pnpm
         | TargetTool::Yarn
         | TargetTool::Vite
@@ -785,7 +815,9 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
                 Pipeline::JsPkg
             }
         }
-        TargetTool::Vitest | TargetTool::Jest | TargetTool::Node => Pipeline::JsTest,
+        TargetTool::Vitest | TargetTool::Jest | TargetTool::Playwright | TargetTool::Node => {
+            Pipeline::JsTest
+        }
         TargetTool::Curl | TargetTool::Wget => {
             let body = strip_http_headers_if_present(payload);
             let trimmed = trim_ascii_start(body);

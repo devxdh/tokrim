@@ -70,12 +70,18 @@ fn looks_like_jstest_output(text: &str) -> bool {
         || text.contains("Test Suites:")
         || (text.contains("Ran ") && text.contains(" tests across "))
         || text.contains("RUN  v")
+        || (text.contains("Running ") && text.contains(" worker"))
+        || (text.contains(" › ") && (text.contains(" passed") || text.contains(" failed")))
 }
 
 fn looks_like_jsdiag_output(text: &str) -> bool {
     text.contains(": error TS")
         || text.contains(" - error TS")
         || text.contains("Checking formatting...")
+        || text.contains("Format issues found")
+        || text.contains("All matched files use the correct format")
+        || text.contains("╭─[")
+        || (text.contains("Found ") && text.contains("Finished in "))
         || (text.contains("FIXABLE") && text.contains('━'))
         || (text.contains("lint/") && text.contains('━'))
         || (text.contains("Checked ") && text.contains(" file"))
