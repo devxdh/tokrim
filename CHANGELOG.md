@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.13.0](https://github.com/devxdh/tokrim/compare/v1.12.0...v1.13.0) (2026-12-22)
+
+
+### Features
+
+* add routing for rg --files/-l, tree -a, git grep, gh graphql, and curl profiles ([#98](https://github.com/devxdh/tokrim/issues/98)) ([d7d1a33](https://github.com/devxdh/tokrim/commit/d7d1a33d6a89a57bf65f04c3589265ff1e951bac))
+
+
+### Bug Fixes
+
+* improve accuracy for curl, gh, git, rg, and find compaction ([#95](https://github.com/devxdh/tokrim/issues/95)) ([675a808](https://github.com/devxdh/tokrim/commit/675a808472350da44c60567b1f68bddef6e2b71c))
+
+
+### Performance Improvements
+
+* cut diff, git status/branch, gh paginate/graphql, html, and fs  ([#97](https://github.com/devxdh/tokrim/issues/97)) ([41f8d34](https://github.com/devxdh/tokrim/commit/41f8d3496f2dd28b7419d434992a1d6326f207b7))
+
 ## [1.12.0](https://github.com/devxdh/tokrim/compare/v1.11.1...v1.12.0) (2026-12-22)
 
 
