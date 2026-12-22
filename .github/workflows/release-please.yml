@@ -29,14 +29,5 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-
-  publish:
-    name: Build Artifacts, Homebrew & crates.io
-    needs: release-please
-    if: ${{ needs.release-please.outputs.release_created == 'true' }}
-    permissions:
-      contents: write
-    uses: ./.github/workflows/release.yml
-    with:
-      tag_name: ${{ needs.release-please.outputs.tag_name }}
-    secrets: inherit
+# Note: `release-please` runs with `RELEASE_PLEASE_TOKEN` (PAT), so creating a `v*` tag
+# automatically triggers `.github/workflows/release.yml` via `on: push: tags: ["v*"]`.
