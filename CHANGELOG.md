@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.1](https://github.com/devxdh/tokrim/compare/v1.11.0...v1.11.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* close stdin during buffered capture and resolve audit bugs ([#91](https://github.com/devxdh/tokrim/issues/91)) ([b0839dd](https://github.com/devxdh/tokrim/commit/b0839dd3ef108140e41de1a1433dfb3fade2c338))
+
 ## [1.11.0](https://github.com/devxdh/tokrim/compare/v1.10.0...v1.11.0) (2026-12-21)
 
 
