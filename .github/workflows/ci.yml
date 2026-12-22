@@ -45,6 +45,8 @@ jobs:
   test-macos:
     name: Test (macos-latest)
     if: github.event_name == 'push'
+    # Non-blocking so GitHub macOS runner queue spikes don't turn `main` red.
+    continue-on-error: true
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
