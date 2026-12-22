@@ -977,3 +977,36 @@ fn runner_idle_flush_switches_to_streaming_when_partial_output_stalls() {
     assert!(streamed, "expected idle timeout to switch to streaming");
     assert!(captured.is_empty());
 }
+
+#[test]
+fn recall_extracts_errors_queries_and_line_ranges_with_cap() {
+    use tokrim::recall::extract_recall;
+
+    let mut text = String::new();
+    for i in 1..=50 {
+        if i == 12 {
+            text.push_str("error[E0308]: mismatched types\n");
+        } else if i == 35 {
+            text.push_str("NeedleValue: secret_token_42\n");
+        } else {
+            text.push_str(&format!("log line {i}\n"));
+        }
+    }
+
+    let errs = extract_recall(&text, None, 1, true, None, 4096);
+    assert!(errs.contains(">   12: error[E0308]: mismatched types"));
+    assert!(errs.contains("    11: log line 11"));
+    assert!(errs.contains("    13: log line 13"));
+
+    let found = extract_recall(&text, Some("needlevalue"), 1, false, None, 4096);
+    assert!(found.contains(">   35: NeedleValue: secret_token_42"));
+
+    let range = extract_recall(&text, None, 0, false, Some((11, 13)), 4096);
+    assert_eq!(
+        range,
+        "   11: log line 11\n   12: error[E0308]: mismatched types\n   13: log line 13\n"
+    );
+
+    let capped = extract_recall(&text, Some("log line"), 0, false, None, 160);
+    assert!(capped.contains("[tkr recall: capped at 160B"));
+}

@@ -349,7 +349,7 @@ fn count_lines_and_errors(bytes: &[u8]) -> (usize, usize) {
 }
 
 /// Matches common compiler, test-runner, and CI failure markers without allocating.
-fn is_error_line(line: &str) -> bool {
+pub fn is_error_line(line: &str) -> bool {
     let b = line.as_bytes();
     contains_ascii_icase(b, b"error[")
         || contains_ascii_icase(b, b"error:")

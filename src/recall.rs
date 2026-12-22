@@ -1,0 +1,303 @@
+//! Targeted recovery CLI (`tkr recall`) for inspecting spilled `.raw` files
+//! without dumping megabytes back into an AI agent's context window.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::spill::{is_error_line, resolve_spill_dir};
+
+const DEFAULT_MAX_BYTES: usize = 16_384;
+const DEFAULT_CONTEXT: usize = 2;
+
+/// Metadata for a saved `.raw` file in the spill directory.
+#[derive(Debug, Clone)]
+pub struct SpillEntry {
+    pub path: PathBuf,
+    pub tool: String,
+    pub bytes: u64,
+    pub age_secs: u64,
+}
+
+/// Runs `tkr recall <list | latest | tool | path> [query] [options]`.
+pub fn run_recall(args: &[String]) -> i32 {
+    if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
+        print_help();
+        return 0;
+    }
+
+    let dir = resolve_spill_dir();
+    let target = args[0].as_str();
+    if target == "list" || target == "--list" {
+        let entries = list_spills(&dir, 20);
+        if entries.is_empty() {
+            println!("No .raw spill files found in {}", dir.display());
+            return 0;
+        }
+        for e in entries {
+            println!(
+                "{:<10} {:>8} {:>7}  {}",
+                e.tool,
+                fmt_bytes_u64(e.bytes),
+                fmt_age(e.age_secs),
+                e.path.display()
+            );
+        }
+        return 0;
+    }
+
+    let Some(path) = resolve_target(&dir, target) else {
+        eprintln!(
+            "tkr recall: no .raw file matching '{target}' in {}",
+            dir.display()
+        );
+        return 1;
+    };
+
+    let mut query: Option<&str> = None;
+    let mut context = DEFAULT_CONTEXT;
+    let mut errors_only = false;
+    let mut line_range: Option<(usize, usize)> = None;
+    let mut max_bytes = DEFAULT_MAX_BYTES;
+
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--errors" | "-e" => errors_only = true,
+            "--context" | "-C" => {
+                let Some(val) = args.get(i + 1).and_then(|v| v.parse::<usize>().ok()) else {
+                    eprintln!("tkr recall: --context expects a non-negative integer");
+                    return 2;
+                };
+                context = val;
+                i += 1;
+            }
+            "--lines" | "-L" => {
+                let Some(spec) = args.get(i + 1) else {
+                    eprintln!("tkr recall: --lines expects START-END (e.g. 10-40)");
+                    return 2;
+                };
+                let Some(range) = parse_line_range(spec) else {
+                    eprintln!("tkr recall: invalid --lines range '{spec}' (expected START-END)");
+                    return 2;
+                };
+                line_range = Some(range);
+                i += 1;
+            }
+            "--max-bytes" => {
+                let Some(val) = args.get(i + 1).and_then(|v| v.parse::<usize>().ok()) else {
+                    eprintln!("tkr recall: --max-bytes expects a positive integer");
+                    return 2;
+                };
+                max_bytes = val.max(128);
+                i += 1;
+            }
+            other if !other.starts_with('-') && query.is_none() => {
+                query = Some(other);
+            }
+            other => {
+                eprintln!("tkr recall: unknown option '{other}'");
+                return 2;
+            }
+        }
+        i += 1;
+    }
+
+    let raw = match fs::read(&path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("tkr recall: failed to read '{}': {e}", path.display());
+            return 1;
+        }
+    };
+    let text = String::from_utf8_lossy(&raw);
+    let out = extract_recall(&text, query, context, errors_only, line_range, max_bytes);
+    print!("{out}");
+    0
+}
+
+/// Lists `.raw` files in `dir`, newest first, up to `limit`.
+pub fn list_spills(dir: &Path, limit: usize) -> Vec<SpillEntry> {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let now = SystemTime::now();
+    let mut items: Vec<(SystemTime, SpillEntry)> = Vec::new();
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("raw") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        let age_secs = now.duration_since(modified).unwrap_or_default().as_secs();
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let tool = stem.split('-').next().unwrap_or("raw").to_string();
+        items.push((
+            modified,
+            SpillEntry {
+                path,
+                tool,
+                bytes: meta.len(),
+                age_secs,
+            },
+        ));
+    }
+    items.sort_by_key(|a| std::cmp::Reverse(a.0));
+    items.into_iter().take(limit).map(|(_, e)| e).collect()
+}
+
+/// Searches or slices a raw text buffer, keeping output bounded by `max_bytes`.
+pub fn extract_recall(
+    text: &str,
+    query: Option<&str>,
+    context: usize,
+    errors_only: bool,
+    line_range: Option<(usize, usize)>,
+    max_bytes: usize,
+) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+
+    if let Some((start, end)) = line_range {
+        let s_idx = start.saturating_sub(1).min(lines.len());
+        let e_idx = end.min(lines.len());
+        let mut out = String::new();
+        for (i, line) in lines.iter().enumerate().take(e_idx).skip(s_idx) {
+            let formatted = format!("{:>5}: {line}\n", i + 1);
+            if out.len() + formatted.len() > max_bytes {
+                out.push_str(&format!(
+                    "... [tkr recall: capped at {max_bytes}B, showing up to L{i}]\n"
+                ));
+                break;
+            }
+            out.push_str(&formatted);
+        }
+        return out;
+    }
+
+    let q_lower = query.map(|q| q.to_ascii_lowercase());
+    let mut matches: Vec<usize> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let hit = if errors_only {
+            is_error_line(line)
+        } else if let Some(ref ql) = q_lower {
+            line.to_ascii_lowercase().contains(ql)
+        } else {
+            true
+        };
+        if hit {
+            matches.push(i);
+        }
+    }
+
+    if matches.is_empty() {
+        return "[tkr recall: 0 matches]\n".to_string();
+    }
+
+    let mut out = String::new();
+    let mut last_end = 0usize;
+    let mut omitted_matches = 0usize;
+    let mut capped = false;
+
+    for (m_pos, &idx) in matches.iter().enumerate() {
+        let w_start = idx.saturating_sub(context).max(last_end);
+        let w_end = (idx + context + 1).min(lines.len());
+        if w_start >= w_end {
+            continue;
+        }
+        if m_pos > 0 && w_start > last_end {
+            out.push_str("---\n");
+        }
+        for (i, line) in lines.iter().enumerate().take(w_end).skip(w_start) {
+            let marker = if i == idx && (errors_only || q_lower.is_some()) {
+                '>'
+            } else {
+                ' '
+            };
+            let formatted = format!("{marker}{:>5}: {line}\n", i + 1);
+            if out.len() + formatted.len() > max_bytes {
+                omitted_matches = matches.len().saturating_sub(m_pos);
+                capped = true;
+                break;
+            }
+            out.push_str(&formatted);
+        }
+        if capped {
+            break;
+        }
+        last_end = w_end;
+    }
+
+    if capped {
+        out.push_str(&format!(
+            "... [tkr recall: capped at {max_bytes}B, {omitted_matches} more match(es)]\n"
+        ));
+    }
+    out
+}
+
+fn resolve_target(dir: &Path, target: &str) -> Option<PathBuf> {
+    let direct = Path::new(target);
+    if direct.is_file() {
+        return Some(direct.to_path_buf());
+    }
+    let entries = list_spills(dir, 200);
+    if target == "latest" {
+        return entries.into_iter().next().map(|e| e.path);
+    }
+    entries
+        .into_iter()
+        .find(|e| e.tool == target || e.path.file_name().is_some_and(|n| n == target))
+        .map(|e| e.path)
+}
+
+fn parse_line_range(spec: &str) -> Option<(usize, usize)> {
+    let (a, b) = spec.split_once('-')?;
+    let start: usize = a.trim().parse().ok()?;
+    let end: usize = b.trim().parse().ok()?;
+    if start == 0 || end < start {
+        return None;
+    }
+    Some((start, end))
+}
+
+fn fmt_bytes_u64(n: u64) -> String {
+    if n >= 1024 * 1024 {
+        format!("{:.1}MB", n as f64 / (1024.0 * 1024.0))
+    } else if n >= 1024 {
+        format!("{:.1}KB", n as f64 / 1024.0)
+    } else {
+        format!("{n}B")
+    }
+}
+
+fn fmt_age(secs: u64) -> String {
+    if secs < 60 {
+        format!("{secs}s ago")
+    } else if secs < 3600 {
+        format!("{}m ago", secs / 60)
+    } else {
+        format!("{}h ago", secs / 3600)
+    }
+}
+
+fn print_help() {
+    println!(
+        "Usage: tkr recall <list | latest | tool | path> [query] [options]\n\n\
+         Inspect spilled .raw files without dumping megabytes into context.\n\n\
+         Options:\n  \
+           -e, --errors          Show error-like lines with context\n  \
+           -C, --context <N>     Context lines around each match (default: 2)\n  \
+           -L, --lines <A-B>     Print 1-indexed inclusive line range\n  \
+               --max-bytes <N>   Cap output bytes (default: 16384)\n  \
+           -h, --help            Print help"
+    );
+}

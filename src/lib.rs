@@ -12,6 +12,7 @@
 pub mod completions;
 pub mod hook;
 pub mod init;
+pub mod recall;
 pub mod router;
 pub mod runner;
 pub mod spill;
