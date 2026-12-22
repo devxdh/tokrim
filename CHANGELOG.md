@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/devxdh/tokrim/compare/v1.11.1...v1.12.0) (2026-12-22)
+
+
+### Features
+
+* add idle-read flush, Windows redirect check, canonical tool registry, and Release PR CI token ([#93](https://github.com/devxdh/tokrim/issues/93)) ([4eabdc6](https://github.com/devxdh/tokrim/commit/4eabdc68df7b1769746442f9830450de868bbd92))
+
 ## [1.11.1](https://github.com/devxdh/tokrim/compare/v1.11.0...v1.11.1) (2026-12-22)
 
 
