@@ -473,7 +473,7 @@ Date:   Fri Dec 18 19:38:00 2026 +0530\n\
     assert!(res.compacted);
     assert_eq!(
         out.trim(),
-        "1ecda9e123 | 2026-12-18 | Dev Dhanadiya | feat: expand read-only subcommands"
+        "1ecda9e 2026-12-18 Dev Dhanadiya: feat: expand read-only subcommands"
     );
 }
 
@@ -496,7 +496,7 @@ Date:   2026-12-aø\n\
     assert!(res.compacted);
     assert_eq!(
         out.trim(),
-        "1ecda9e123 | 2026-12-aø | Dev | fix: utf8 date handling"
+        "1ecda9e 2026-12-aø Dev: fix: utf8 date handling"
     );
 }
 
@@ -518,8 +518,19 @@ kindest/node@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7
     let d_out = String::from_utf8(d_res.output).unwrap();
     assert!(d_res.compacted);
     assert!(d_out.len() * 2 < docker_raw.len());
-    assert!(d_out.contains("alpine:latest | f59abe656b69 | 14MB"));
-    assert!(d_out.contains("kindest/node@sha256:3489c7674813"));
+    assert!(
+        d_out.contains("alpine:latest f59abe656b69 14MB"),
+        "got: {d_out}"
+    );
+    assert!(
+        d_out.contains("kindest/node 3489c7674813 1.31GB"),
+        "got: {d_out}"
+    );
+    assert!(
+        !d_out.contains("@sha256:"),
+        "duplicate digest should be deduped: {d_out}"
+    );
+    assert!(!d_out.contains("CONTENT SIZE"), "got: {d_out}");
     assert!(!d_out.contains("EXTRA"));
 
     let git_raw = "\
@@ -973,4 +984,209 @@ fn pr2_diff_strips_index_redundant_headers_and_binary_patches() {
     assert!(out.contains("+new"), "got: {out}");
     assert!(out.contains("omitted binary patch"), "got: {out}");
     assert!(!out.contains("zcmV+abc"), "got: {out}");
+}
+
+#[test]
+fn helium_8_optimizations_regression_suite() {
+    use tokrim::transformer::cargo::CargoTransformer;
+    use tokrim::transformer::describe::DescribeTransformer;
+    use tokrim::transformer::diff::DiffTransformer;
+    use tokrim::transformer::html::HtmlTransformer;
+    use tokrim::transformer::jstest::JsTestTransformer;
+    use tokrim::transformer::markdown::MarkdownTransformer;
+    use tokrim::transformer::pytest::PytestTransformer;
+
+    // 1. gh release view: strips default-false flags, empty keys, RFC3339 time, folds >4 assets.
+    let gh_rel = "\
+title:\t14.1.0\n\
+tag:\t14.1.0\n\
+draft:\tfalse\n\
+prerelease:\tfalse\n\
+immutable:\tfalse\n\
+assignees:\t\n\
+created:\t2024-01-06T19:33:27Z\n\
+published:\t2024-01-06T19:41:59Z\n\
+asset:\tripgrep-linux.tar.gz\n\
+asset:\tripgrep-macos.tar.gz\n\
+asset:\tripgrep-win.zip\n\
+asset:\tripgrep-arm.tar.gz\n\
+asset:\tripgrep-musl.tar.gz\n\
+--\n\
+Release highlights here.\n";
+    let gh_res = MarkdownTransformer.transform(
+        gh_rel.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["release", "view", "14.1.0"]),
+        },
+    );
+    let gh_out = String::from_utf8(gh_res.output).unwrap();
+    assert!(!gh_out.contains("draft:"), "got: {gh_out}");
+    assert!(!gh_out.contains("assignees:"), "got: {gh_out}");
+    assert!(gh_out.contains("created:\t2024-01-06"), "got: {gh_out}");
+    assert!(gh_out.contains("assets:\t5 files"), "got: {gh_out}");
+    assert!(gh_out.contains("Release highlights here."));
+
+    // 2. docker info: collapses Plugins block, drops default-false/inactive/zero noise.
+    let d_info = concat!(
+        "Client: Docker Engine - Community\n",
+        " Version:    29.10.1\n",
+        " Context:    default\n",
+        " Debug Mode: false\n",
+        " Plugins:\n",
+        "  buildx: Docker Buildx\n",
+        "    Version:  v0.39.1\n",
+        "    Path:     /usr/libexec/docker/cli-plugins/docker-buildx\n",
+        "  compose: Docker Compose\n",
+        "    Version:  v2.30.0\n",
+        "Server:\n",
+        " Containers: 2\n",
+        " Paused: 0\n",
+        " Stopped: 0\n",
+        " Swarm: inactive\n",
+        " Experimental: false\n",
+        " Storage Driver: overlayfs\n",
+    );
+    let di_res = DescribeTransformer.transform(
+        d_info.as_bytes(),
+        &TransformContext {
+            tool: "docker",
+            args: &s(&["info"]),
+        },
+    );
+    let di_out = String::from_utf8(di_res.output).unwrap();
+    assert!(
+        di_out.contains("Plugins: buildx v0.39.1, compose v2.30.0"),
+        "got: {di_out}"
+    );
+    assert!(!di_out.contains("Debug Mode:"), "got: {di_out}");
+    assert!(!di_out.contains("Swarm: inactive"), "got: {di_out}");
+    assert!(
+        di_out.contains("Storage Driver: overlayfs"),
+        "got: {di_out}"
+    );
+
+    // 3. git show: compacts commit preamble while preserving message & diff.
+    let g_show = "\
+commit 97ee467c91a7c8d507531d1362121716acb3d1d2\n\
+Author: github-actions[bot] <41898282+bot@users.noreply.github.com>\n\
+Date:   Mon Dec 21 12:09:52 2026 +0530\n\
+\n\
+    chore(main): release 1.7.0 (#76)\n\
+    Co-authored-by: someone <s@example.com>\n\
+diff --git a/Cargo.toml b/Cargo.toml\n\
+index 1111..2222 100644\n\
+--- a/Cargo.toml\n\
++++ b/Cargo.toml\n\
+@@ -1 +1 @@\n\
+-version = \"1.6.0\"\n\
++version = \"1.7.0\"\n";
+    let gs_res = DiffTransformer.transform(
+        g_show.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["show", "HEAD"]),
+        },
+    );
+    let gs_out = String::from_utf8(gs_res.output).unwrap();
+    assert!(
+        gs_out.contains("97ee467c91 | 2026-12-21 | github-actions[bot]"),
+        "got: {gs_out}"
+    );
+    assert!(!gs_out.contains("Co-authored-by:"), "got: {gs_out}");
+    assert!(gs_out.contains("+version = \"1.7.0\""));
+
+    // 4. cargo test/clippy: collapses multi-suite ok line and shortens clean Finished.
+    let c_raw = "\
+running 9 tests\n\
+test a ... ok\n\
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\
+running 20 tests\n\
+test b ... ok\n\
+test result: ok. 20 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.02s\n\
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s\n";
+    let c_res = CargoTransformer.transform(
+        c_raw.as_bytes(),
+        &TransformContext {
+            tool: "cargo",
+            args: &s(&["test"]),
+        },
+    );
+    let c_out = String::from_utf8(c_res.output).unwrap();
+    assert!(
+        c_out.contains("ok: 29 passed, 2 ignored (2 suites)"),
+        "got: {c_out}"
+    );
+    assert!(c_out.contains("ok (0.04s)"), "got: {c_out}");
+
+    // 5. pytest: deduplicates identical warnings across different line numbers.
+    let p_raw = "\
+============================= test session starts ==============================\n\
+collecting ... collected 2 items\n\
+test_pass.py::test_a PASSED\n\
+test_pass.py::test_b PASSED\n\
+=============================== warnings summary ===============================\n\
+test_pass.py::test_a\n\
+  /tmp/test_pass.py:3: DeprecationWarning: deprecated helper\n\
+test_pass.py::test_b\n\
+  /tmp/test_pass.py:7: DeprecationWarning: deprecated helper\n\
+======================== 2 passed, 2 warnings in 0.02s =========================\n";
+    let p_res = PytestTransformer.transform(
+        p_raw.as_bytes(),
+        &TransformContext {
+            tool: "pytest",
+            args: &s(&["-v"]),
+        },
+    );
+    let p_out = String::from_utf8(p_res.output).unwrap();
+    assert!(
+        p_out.contains("warning: DeprecationWarning: deprecated helper (x2)"),
+        "got: {p_out}"
+    );
+
+    // 6. bun test: banner-only stdout becomes empty; assertion key padding trimmed.
+    let bun_banner = JsTestTransformer.transform(
+        b"bun test v1.3.14 (0d9b296a)\n",
+        &TransformContext {
+            tool: "bun",
+            args: &s(&["test"]),
+        },
+    );
+    assert!(
+        bun_banner.output.is_empty(),
+        "expected empty stdout for banner-only"
+    );
+
+    let bun_fail = "\
+bun test v1.3.14 (0d9b296a)\n\
+debug before assert\n\
+fail.test.mjs:\n\
+     actual: 4,\n\
+   expected: 5,\n\
+   operator: \"strictEqual\",\n\
+       code: \"ERR_ASSERTION\"\n";
+    let bf_res = JsTestTransformer.transform(
+        bun_fail.as_bytes(),
+        &TransformContext {
+            tool: "bun",
+            args: &s(&["test"]),
+        },
+    );
+    let bf_out = String::from_utf8(bf_res.output).unwrap();
+    assert!(bf_out.contains("\nactual: 4,\n"), "got: {bf_out}");
+    assert!(bf_out.contains("debug before assert"), "got: {bf_out}");
+
+    // 8. html.rs: strips rustdoc UI chrome while keeping headings & content.
+    let html_raw = "<main><h1>Crate serde Copy item path</h1><p><a href=\"../src/serde/lib.rs.html#1\">Source</a></p><p>Expand description</p><p>Real docs.</p></main>";
+    let h_res = HtmlTransformer.transform(
+        html_raw.as_bytes(),
+        &TransformContext {
+            tool: "curl",
+            args: &s(&["-sL", "https://docs.rs/serde/latest/serde/"]),
+        },
+    );
+    let h_out = String::from_utf8(h_res.output).unwrap();
+    assert!(!h_out.contains("Copy item path"), "got: {h_out}");
+    assert!(!h_out.contains("Expand description"), "got: {h_out}");
+    assert!(h_out.contains("Real docs."), "got: {h_out}");
 }

@@ -103,8 +103,14 @@ fn compact_jstest(input: &str, is_bun_context: bool) -> String {
             out.push('\n');
         }
 
-        // Compact trailing micro-second precision on `bun`/`node` summary lines.
-        out.push_str(line);
+        // Compact trailing micro-second precision on `bun`/`node` summary lines, and trim
+        // verbose right-aligned padding on Bun assertion keys (`     actual: 4,` -> `actual: 4,`).
+        let out_line = if is_bun_context && is_bun_assertion_key(trimmed) {
+            trimmed
+        } else {
+            line
+        };
+        out.push_str(out_line);
         out.push('\n');
     }
 
@@ -119,10 +125,30 @@ fn compact_jstest(input: &str, is_bun_context: bool) -> String {
 
     let collapsed = collapse_blank_lines(&out);
     if collapsed.trim().is_empty() {
+        // When `bun test` puts only its `bun test v...` banner on stdout (results on stderr),
+        // return empty instead of falling back to the raw banner.
+        let non_empty: Vec<&str> = input
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        if is_bun_context
+            && !non_empty.is_empty()
+            && non_empty.iter().all(|l| l.starts_with("bun test v"))
+        {
+            return String::new();
+        }
         input.to_string()
     } else {
         collapsed
     }
+}
+
+fn is_bun_assertion_key(trimmed: &str) -> bool {
+    trimmed.starts_with("actual: ")
+        || trimmed.starts_with("expected: ")
+        || trimmed.starts_with("operator: ")
+        || trimmed.starts_with("code: ")
 }
 
 #[derive(Default)]

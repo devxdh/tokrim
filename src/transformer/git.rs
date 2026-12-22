@@ -120,18 +120,18 @@ fn compact_git_log(input: &str) -> String {
         if sha.is_empty() {
             return;
         }
-        let short_sha = sha.get(..10).unwrap_or(sha.as_str());
+        let short_sha = sha.get(..7).unwrap_or(sha.as_str());
         out.push_str(short_sha);
         if !date.is_empty() {
-            out.push_str(" | ");
+            out.push(' ');
             out.push_str(date);
         }
         if !author.is_empty() {
-            out.push_str(" | ");
+            out.push(' ');
             out.push_str(author);
         }
         if !subject.is_empty() {
-            out.push_str(" | ");
+            out.push_str(": ");
             out.push_str(subject);
         }
         out.push('\n');
@@ -192,7 +192,7 @@ fn strip_email(author: &str) -> &str {
     }
 }
 
-fn normalize_git_date(raw: &str) -> String {
+pub(crate) fn normalize_git_date(raw: &str) -> String {
     // ISO-like (`2026-12-18 ...` or `2026-12-18T...`)
     let bytes = raw.as_bytes();
     if bytes.len() >= 10

@@ -540,7 +540,49 @@ fn html_to_markdown(html: &str) -> String {
         i = next_lt;
     }
 
-    collapse_blank_lines(&state.out)
+    strip_doc_ui_chrome(&collapse_blank_lines(&state.out))
+}
+
+/// Strips repetitive rustdoc / documentation UI-chrome lines (`Copy item path`,
+/// `Expand description`, `Show declaration`, and relative `[Source](...html...)` links)
+/// while never altering fenced code blocks.
+fn strip_doc_ui_chrome(md: &str) -> String {
+    let mut out = String::with_capacity(md.len());
+    let mut in_fence = false;
+    for line in md.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        if !in_fence {
+            if matches!(
+                trimmed,
+                "Copy item path"
+                    | "Expand description"
+                    | "Collapse description"
+                    | "Show declaration"
+            ) {
+                continue;
+            }
+            if trimmed.starts_with("[Source](")
+                && trimmed.ends_with(')')
+                && trimmed.contains(".html")
+            {
+                continue;
+            }
+            if let Some(clean) = line.strip_suffix(" Copy item path") {
+                out.push_str(clean);
+                out.push('\n');
+                continue;
+            }
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 
 /// Finds the closing `</tag>` position inside raw-text elements like `<script>` or `<style>`.
