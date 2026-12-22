@@ -1190,3 +1190,58 @@ fail.test.mjs:\n\
     assert!(!h_out.contains("Expand description"), "got: {h_out}");
     assert!(h_out.contains("Real docs."), "got: {h_out}");
 }
+
+#[test]
+fn diff_prepends_file_summary_only_when_exceeding_inline_budget() {
+    use tokrim::transformer::diff::DiffTransformer;
+
+    let small_diff = "\
+diff --git a/src/a.rs b/src/a.rs
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -1 +1 @@
+-old
++new
+diff --git a/src/b.rs b/src/b.rs
+--- a/src/b.rs
++++ b/src/b.rs
+@@ -1 +1 @@
+-foo
++bar
+";
+    let small_res = DiffTransformer.transform(
+        small_diff.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["diff"]),
+        },
+    );
+    let small_out = String::from_utf8(small_res.output).unwrap();
+    assert!(!small_out.contains("[tkr: diff summary"));
+
+    let mut big_diff = String::new();
+    big_diff.push_str("diff --git a/src/big.rs b/src/big.rs\n--- a/src/big.rs\n+++ b/src/big.rs\n@@ -1,1 +1,400 @@\n");
+    for i in 0..400 {
+        big_diff.push_str(&format!(
+            "+pub fn generated_example_line_{i}() -> usize {{ {i} * 2 + 12345 }}\n"
+        ));
+    }
+    big_diff.push_str(
+        "diff --git a/Cargo.lock b/Cargo.lock\n--- a/Cargo.lock\n+++ b/Cargo.lock\n@@ -1 +1 @@\n-v1\n+v2\n",
+    );
+    let big_res = DiffTransformer.transform(
+        big_diff.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["diff"]),
+        },
+    );
+    let big_out = String::from_utf8(big_res.output).unwrap();
+    assert!(
+        big_out.starts_with("[tkr: diff summary (2 files, +400 -0)]\n"),
+        "got:\n{}",
+        &big_out[..big_out.len().min(300)]
+    );
+    assert!(big_out.contains("  src/big.rs (+400 -0)\n"));
+    assert!(big_out.contains("  Cargo.lock (lockfile)\n"));
+}

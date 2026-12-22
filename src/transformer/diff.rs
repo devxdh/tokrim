@@ -23,13 +23,21 @@ impl Transformer for DiffTransformer {
         let mut current_chunk = String::new();
         let mut current_file: Option<String> = None;
         let mut kept_non_noise_chunks = 0usize;
+        let mut stats: Vec<DiffFileStat> = Vec::new();
 
         for line in text.split_inclusive('\n') {
             if let Some(rest) = line.strip_prefix("diff --git ") {
                 if current_file.is_none() {
                     out.push_str(&compact_commit_preamble(&current_chunk));
-                } else if flush_chunk(&mut out, &current_chunk, current_file.as_deref()) {
-                    kept_non_noise_chunks += 1;
+                } else {
+                    if let Some(stat) =
+                        flush_chunk_with_stat(&mut out, &current_chunk, current_file.as_deref())
+                    {
+                        if stat.omitted.is_none() {
+                            kept_non_noise_chunks += 1;
+                        }
+                        stats.push(stat);
+                    }
                 }
                 current_chunk.clear();
                 current_file = extract_diff_path(rest);
@@ -38,8 +46,13 @@ impl Transformer for DiffTransformer {
         }
         if current_file.is_none() {
             out.push_str(&compact_commit_preamble(&current_chunk));
-        } else if flush_chunk(&mut out, &current_chunk, current_file.as_deref()) {
-            kept_non_noise_chunks += 1;
+        } else if let Some(stat) =
+            flush_chunk_with_stat(&mut out, &current_chunk, current_file.as_deref())
+        {
+            if stat.omitted.is_none() {
+                kept_non_noise_chunks += 1;
+            }
+            stats.push(stat);
         }
 
         // Why: For tiny lockfile-only PRs (e.g. a 17-line Dependabot bump), omitting the
@@ -49,6 +62,14 @@ impl Transformer for DiffTransformer {
                 output: input.to_vec(),
                 compacted: false,
             };
+        }
+
+        // Why: When a large diff exceeds the inline budget and will be Tier-2 capped,
+        // prepend a compact file-stat header so the agent always sees every changed file.
+        if stats.len() >= 2 && out.len() > crate::spill::default_max_output_bytes() {
+            let mut with_header = format_diff_summary(&stats);
+            with_header.push_str(&out);
+            out = with_header;
         }
 
         let compacted = out.len() != input.len() || out.as_bytes() != input;
@@ -123,11 +144,45 @@ fn compact_commit_preamble(chunk: &str) -> String {
     header
 }
 
+struct DiffFileStat {
+    path: String,
+    added: usize,
+    removed: usize,
+    omitted: Option<&'static str>,
+}
+
+fn format_diff_summary(stats: &[DiffFileStat]) -> String {
+    let total_added: usize = stats.iter().map(|s| s.added).sum();
+    let total_removed: usize = stats.iter().map(|s| s.removed).sum();
+    let mut header = format!(
+        "[tkr: diff summary ({} files, +{total_added} -{total_removed})]\n",
+        stats.len()
+    );
+    const MAX_SUMMARY_FILES: usize = 30;
+    for s in stats.iter().take(MAX_SUMMARY_FILES) {
+        if let Some(reason) = s.omitted {
+            header.push_str(&format!("  {} ({reason})\n", s.path));
+        } else {
+            header.push_str(&format!("  {} (+{} -{})\n", s.path, s.added, s.removed));
+        }
+    }
+    let extra = stats.len().saturating_sub(MAX_SUMMARY_FILES);
+    if extra > 0 {
+        header.push_str(&format!("  ... +{extra} more files\n"));
+    }
+    header.push('\n');
+    header
+}
+
 /// Emits either a one-line summary (for lockfiles/generated artifacts) or the full `diff --git` chunk.
-/// Returns `true` when a non-omitted chunk was kept.
-fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
+/// Returns per-file stats for oversized diff overviews.
+fn flush_chunk_with_stat(
+    out: &mut String,
+    chunk: &str,
+    path: Option<&str>,
+) -> Option<DiffFileStat> {
     if chunk.is_empty() {
-        return false;
+        return None;
     }
     if let Some(p) = path {
         if is_lockfile_path(p) {
@@ -136,7 +191,12 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
                 "[tkr: omitted lockfile diff {} ({} lines)]\n",
                 p, line_count
             ));
-            return false;
+            return Some(DiffFileStat {
+                path: p.to_string(),
+                added: 0,
+                removed: 0,
+                omitted: Some("lockfile"),
+            });
         }
         if is_generated_noise_path(p) {
             let line_count = chunk.lines().count();
@@ -144,7 +204,12 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
                 "[tkr: omitted generated diff {} ({} lines)]\n",
                 p, line_count
             ));
-            return false;
+            return Some(DiffFileStat {
+                path: p.to_string(),
+                added: 0,
+                removed: 0,
+                omitted: Some("generated"),
+            });
         }
     }
     // Trim pure diff metadata noise (`index <sha>..<sha>`, redundant `---`/`+++` headers,
@@ -152,6 +217,8 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
     let mut in_binary_patch = false;
     let mut binary_lines = 0usize;
     let mut saw_same_minus = false;
+    let mut added = 0usize;
+    let mut removed = 0usize;
     let p_a = path.map(|p| format!("a/{p}"));
     let p_b = path.map(|p| format!("b/{p}"));
 
@@ -195,6 +262,11 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
                 out.push_str(&format!("--- {a}\n"));
             }
         }
+        if no_eol.starts_with('+') && !no_eol.starts_with("+++ ") {
+            added += 1;
+        } else if no_eol.starts_with('-') && !no_eol.starts_with("--- ") {
+            removed += 1;
+        }
         out.push_str(line);
     }
     if in_binary_patch && binary_lines > 0 {
@@ -205,7 +277,12 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
     if saw_same_minus && let Some(a) = p_a.as_deref() {
         out.push_str(&format!("--- {a}\n"));
     }
-    true
+    Some(DiffFileStat {
+        path: path.unwrap_or("<unknown>").to_string(),
+        added,
+        removed,
+        omitted: None,
+    })
 }
 
 /// Parses the destination file path from the remainder of a `diff --git` header line.
