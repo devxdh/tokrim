@@ -52,16 +52,23 @@ impl Transformer for HtmlTransformer {
     }
 }
 
-/// Separates `curl -i` HTTP response headers from the HTML body, keeping only
-/// the HTTP status line so the agent still sees 200/404/500 status codes.
-fn split_http_headers(text: &str) -> (Option<&str>, &str) {
-    if text.starts_with("HTTP/")
-        && let Some(pos) = text.find("\r\n\r\n")
-    {
-        let status = text.lines().next();
-        return (status, &text[pos + 4..]);
+/// Separates one or more `curl -i` / `curl -iL` HTTP response header blocks from the HTML body,
+/// returning the **final** HTTP status line so the agent sees the terminal 200/404/500 status.
+fn split_http_headers(mut text: &str) -> (Option<&str>, &str) {
+    let mut final_status: Option<&str> = None;
+    while text.starts_with("HTTP/") {
+        let crlf = text.find("\r\n\r\n");
+        let lf = text.find("\n\n");
+        let (end_pos, skip) = match (crlf, lf) {
+            (Some(c), Some(l)) if c <= l => (c, 4),
+            (_, Some(l)) => (l, 2),
+            (Some(c), None) => (c, 4),
+            (None, None) => break,
+        };
+        final_status = text.lines().next();
+        text = &text[end_pos + skip..];
     }
-    (None, text)
+    (final_status, text)
 }
 
 /// Readability-lite region selector: prefers `<main>` or `<article>` when it
@@ -335,6 +342,54 @@ fn strip_pre_code_wrapper(raw: &str) -> (Option<String>, &str) {
     (None, raw)
 }
 
+/// Strips inner syntax-highlighting tags (`<span>`, `<a>`, `<b>`, `<i>`, `<em>`, `<strong>`, etc.)
+/// inside `<pre><code>...</code></pre>` while preserving code generics like `Vec<String>` verbatim.
+fn strip_pre_highlight_tags(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let Some(lt_rel) = memchr(b'<', &bytes[i..]) else {
+            out.push_str(&raw[i..]);
+            break;
+        };
+        out.push_str(&raw[i..i + lt_rel]);
+        i += lt_rel;
+        let Some(gt_rel) = memchr(b'>', &bytes[i..]) else {
+            out.push_str(&raw[i..]);
+            break;
+        };
+        let tag_body = raw[i + 1..i + gt_rel].trim();
+        let name_raw = tag_body
+            .trim_start_matches('/')
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()
+            .unwrap_or("");
+        if is_highlight_tag(name_raw) {
+            i += gt_rel + 1;
+            continue;
+        }
+        out.push_str(&raw[i..i + gt_rel + 1]);
+        i += gt_rel + 1;
+    }
+    out
+}
+
+fn is_highlight_tag(name: &str) -> bool {
+    name.eq_ignore_ascii_case("span")
+        || name.eq_ignore_ascii_case("a")
+        || name.eq_ignore_ascii_case("b")
+        || name.eq_ignore_ascii_case("i")
+        || name.eq_ignore_ascii_case("em")
+        || name.eq_ignore_ascii_case("strong")
+        || name.eq_ignore_ascii_case("u")
+        || name.eq_ignore_ascii_case("mark")
+        || name.eq_ignore_ascii_case("font")
+        || name.eq_ignore_ascii_case("small")
+        || name.eq_ignore_ascii_case("code")
+        || name.eq_ignore_ascii_case("wbr")
+}
+
 /// Converts an HTML fragment into clean Markdown while skipping noise subtrees.
 fn html_to_markdown(html: &str) -> String {
     let mut state = HtmlScanState::new(html.len() / 2);
@@ -362,6 +417,14 @@ fn html_to_markdown(html: &str) -> String {
                 break;
             };
             i += lt_rel;
+            if html[i..].starts_with("<!--") {
+                if let Some(end) = html[i + 4..].find("-->") {
+                    i += 4 + end + 3;
+                    continue;
+                } else {
+                    break;
+                }
+            }
             let Some(gt_rel) = memchr(b'>', &bytes[i..]) else {
                 break;
             };
@@ -404,7 +467,8 @@ fn html_to_markdown(html: &str) -> String {
                     state.out.push_str(&lang);
                     state.out.push('\n');
                 }
-                let decoded = decode_entities(inner);
+                let cleaned_pre = strip_pre_highlight_tags(inner);
+                let decoded = decode_entities(&cleaned_pre);
                 state.out.push_str(&decoded);
                 i += end_pos;
                 state.handle_close_tag("pre");

@@ -182,26 +182,63 @@ fn parse_search_line(line: &str) -> Option<(&str, Option<&str>, &str)> {
         0
     };
 
-    let sep_offset = bytes[search_start..].iter().position(|&b| b == b':')?;
-    let sep_idx = search_start + sep_offset;
-    let path = &line[..sep_idx];
-    // Reject empty paths, pure line-number prefixes (single-file `rg -n` / `grep -n`),
-    // leading whitespace (prose), or URLs.
-    if path.is_empty()
-        || path.bytes().all(|b| b.is_ascii_digit())
-        || path.starts_with(char::is_whitespace)
-        || path.contains("://")
-    {
-        return None;
+    let sep_offset = bytes[search_start..].iter().position(|&b| b == b':');
+    // Also support real `rg -C` / `grep -C` context lines formatted as `path-123-text`.
+    if let Some(off) = sep_offset {
+        let sep_idx = search_start + off;
+        let path = &line[..sep_idx];
+        if !path.is_empty()
+            && !path.bytes().all(|b| b.is_ascii_digit())
+            && !path.starts_with(char::is_whitespace)
+            && !path.contains("://")
+        {
+            // Check if `path` itself is actually `real_path-123-code_with_colon`.
+            if let Some(ctx_parsed) = parse_context_line(line, search_start)
+                && ctx_parsed.0.len() < path.len()
+            {
+                return Some(ctx_parsed);
+            }
+            let rest = &line[sep_idx + 1..];
+            // Only parse `123:` or `123-` as a line number when `123` is followed by `:` (match)
+            // or `-` (context line), rejecting dates like `2026-12-21` after non-numbered matches.
+            if let Some((num_part, after_num)) = split_line_number(rest) {
+                return Some((path, Some(num_part), after_num));
+            }
+            return Some((path, None, rest));
+        }
     }
+    parse_context_line(line, search_start)
+}
 
-    let rest = &line[sep_idx + 1..];
-    // Check `file:123:content` or `file:123-content`.
-    if let Some((num_part, after_num)) = split_line_number(rest) {
-        return Some((path, Some(num_part), after_num));
+/// Parses real `rg -C` / `grep -C` context lines: `path/to/file.rs-42-let x = 1;`.
+fn parse_context_line(line: &str, search_start: usize) -> Option<(&str, Option<&str>, &str)> {
+    let bytes = line.as_bytes();
+    let mut pos = search_start;
+    while pos < bytes.len() {
+        let rel = bytes[pos..].iter().position(|&b| b == b'-')?;
+        let dash1 = pos + rel;
+        let after_d1 = dash1 + 1;
+        let digit_len = bytes[after_d1..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        if digit_len > 0 && digit_len <= 9 {
+            let dash2 = after_d1 + digit_len;
+            if bytes.get(dash2) == Some(&b'-') {
+                let path = &line[..dash1];
+                if !path.is_empty()
+                    && !path.bytes().all(|b| b.is_ascii_digit())
+                    && !path.starts_with(char::is_whitespace)
+                    && !path.contains("://")
+                    && !path.contains(' ')
+                {
+                    return Some((path, Some(&line[after_d1..=dash2]), &line[dash2 + 1..]));
+                }
+            }
+        }
+        pos = dash1 + 1;
     }
-
-    Some((path, None, rest))
+    None
 }
 
 /// Splits `"123:text"` into `Some(("123:", "text"))` when leading bytes are ASCII digits
@@ -220,7 +257,8 @@ fn split_line_number(s: &str) -> Option<(&str, &str)> {
     }
 }
 
-/// Truncates oversized/minified lines cleanly on a UTF-8 char boundary.
+/// Truncates oversized/minified lines cleanly on a UTF-8 char boundary,
+/// refusing to inflate lines where the `... [+N chars]` marker would be longer than the omitted tail.
 fn truncate_giant_line(line: &str) -> Cow<'_, str> {
     if line.len() <= MAX_LINE_CHARS {
         return Cow::Borrowed(line);
@@ -232,6 +270,9 @@ fn truncate_giant_line(line: &str) -> Cow<'_, str> {
             MAX_LINE_CHARS
         };
         let omitted = line.len() - limit;
+        if omitted <= 20 {
+            return Cow::Borrowed(line);
+        }
         return Cow::Owned(format!("{}... [+{} chars]", &line[..limit], omitted));
     }
     let char_count = line.chars().count();
@@ -243,11 +284,14 @@ fn truncate_giant_line(line: &str) -> Cow<'_, str> {
         return Cow::Borrowed(line);
     };
 
+    let omitted = char_count - limit;
+    if omitted <= 20 {
+        return Cow::Borrowed(line);
+    }
     let cut_byte = line
         .char_indices()
         .nth(limit)
         .map(|(idx, _)| idx)
         .unwrap_or(line.len());
-    let omitted = char_count - limit;
     Cow::Owned(format!("{}... [+{} chars]", &line[..cut_byte], omitted))
 }

@@ -131,11 +131,15 @@ fn explicit_tree_roots(args: &[String]) -> Vec<&str> {
     roots
 }
 
-/// Returns true when any explicit search root already names `noise_name`.
-fn root_targets_noise(roots: &[&str], noise_name: &str) -> bool {
+/// Returns true when any explicit search root or `-path`/`-name` expression names `noise_name`.
+fn root_targets_noise(roots: &[&str], args: &[String], noise_name: &str) -> bool {
     roots
         .iter()
         .any(|root| root.split(['/', '\\']).any(|seg| seg == noise_name))
+        || args.windows(2).any(|w| {
+            matches!(w[0].as_str(), "-path" | "-ipath" | "-name" | "-iname")
+                && w[1].contains(noise_name)
+        })
 }
 
 struct DirBucket<'a> {
@@ -158,9 +162,16 @@ fn compact_find(text: &str, args: &[String]) -> String {
         }
 
         let normalized = line.strip_prefix("./").unwrap_or(line);
-        if let Some(noise) = normalized
+        // Only match directory segments (exclude leaf filename unless it ends with `/`)
+        // so scripts/binaries like `./scripts/build` aren't falsely hidden.
+        let dir_part = match normalized.rfind(['/', '\\']) {
+            Some(pos) => &normalized[..pos],
+            None => "",
+        };
+        if let Some(noise) = dir_part
             .split(['/', '\\'])
-            .find(|seg| is_noise_dir(seg) && !root_targets_noise(&roots, seg))
+            .filter(|seg| !seg.is_empty())
+            .find(|seg| is_noise_dir(seg) && !root_targets_noise(&roots, args, seg))
         {
             *hidden_counts.entry(noise).or_insert(0) += 1;
             continue;
@@ -394,12 +405,20 @@ fn compact_tree(text: &str, args: &[String]) -> String {
                 pruned_depth = None;
             }
 
-            let base = name
+            // Strip optional `[4.0K]  ` / `[drwxr-xr-x]  ` prefix from `tree -h/-s/-p`.
+            let stripped_meta = if name.starts_with('[')
+                && let Some(close) = name.find(']')
+            {
+                name[close + 1..].trim_start()
+            } else {
+                name
+            };
+            let base = stripped_meta
                 .split(" -> ")
                 .next()
-                .unwrap_or(name)
+                .unwrap_or(stripped_meta)
                 .trim_end_matches('/');
-            if is_noise_dir(base) && !root_targets_noise(&roots, base) {
+            if is_noise_dir(base) && !root_targets_noise(&roots, args, base) {
                 pruned_depth = Some(depth);
                 let _ = writeln!(out, "{prefix}{base}/ (pruned)");
                 continue;

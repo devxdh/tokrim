@@ -8,20 +8,20 @@ use std::path::Path;
 
 mod tools;
 pub(crate) use tools::gh_positional_subcommands;
+pub(crate) use tools::git_positional_subcommands;
 use tools::{
     aws_should_bypass, az_should_bypass, biome_should_bypass, bun_should_bypass,
     cargo_should_bypass, cpp_build_should_bypass, curl_has_bypass_flag, docker_format_value,
     docker_positional_subcommands, esbuild_should_bypass, eslint_should_bypass, find_should_bypass,
-    gcloud_should_bypass, git_positional_subcommands, glab_positional_subcommands,
-    go_should_bypass, golangci_lint_should_bypass, gradle_should_bypass, grep_should_bypass,
-    is_docker_allowlisted, is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted,
-    is_kubectl_allowlisted, jest_should_bypass, kubectl_output_format,
-    kubectl_positional_subcommands, ls_should_bypass, mvn_should_bypass, mypy_should_bypass,
-    next_should_bypass, node_should_bypass, npm_should_bypass, npx_should_bypass,
-    pip_should_bypass, pnpm_should_bypass, prettier_should_bypass, pytest_should_bypass,
-    rg_should_bypass, ruff_should_bypass, terraform_should_bypass, tree_should_bypass,
-    tsc_should_bypass, uv_should_bypass, vite_should_bypass, vitest_should_bypass,
-    wget_should_bypass, yarn_should_bypass,
+    gcloud_should_bypass, glab_positional_subcommands, go_should_bypass,
+    golangci_lint_should_bypass, gradle_should_bypass, grep_should_bypass, is_docker_allowlisted,
+    is_gh_allowlisted, is_git_allowlisted, is_glab_allowlisted, is_kubectl_allowlisted,
+    jest_should_bypass, kubectl_output_format, kubectl_positional_subcommands, ls_should_bypass,
+    mvn_should_bypass, mypy_should_bypass, next_should_bypass, node_should_bypass,
+    npm_should_bypass, npx_should_bypass, pip_should_bypass, pnpm_should_bypass,
+    prettier_should_bypass, pytest_should_bypass, rg_should_bypass, ruff_should_bypass,
+    terraform_should_bypass, tree_should_bypass, tsc_should_bypass, uv_should_bypass,
+    vite_should_bypass, vitest_should_bypass, wget_should_bypass, yarn_should_bypass,
 };
 
 /// Canonical list of all primary tool binary names supported by `tkr` (45 tools).
@@ -507,6 +507,7 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
         }
         TargetTool::Git => {
             let is_status = git_positional_subcommands(args).0 == "status";
+            let has_patch = args.iter().any(|a| a == "-p" || a == "--patch");
             let mut after_double_dash = false;
             for arg in args {
                 if arg == "--" {
@@ -529,13 +530,12 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
                         | "--name-status"
                         | "--numstat"
                         | "--shortstat"
-                        | "--stat"
                         | "--raw"
                         | "--show-current"
                         | "--output"
                         | "-z"
-                ) || arg.starts_with("--porcelain=")
-                    || arg.starts_with("--stat=")
+                ) || (!has_patch && (arg == "--stat" || arg.starts_with("--stat=")))
+                    || arg.starts_with("--porcelain=")
                     || arg.starts_with("--output=")
                     || arg.starts_with("--format=")
                     || arg.starts_with("--pretty=")
@@ -867,12 +867,18 @@ fn has_rfc3339_timestamp(sample: &str) -> bool {
         .any(crate::transformer::logs::starts_with_rfc3339_timestamp)
 }
 
-/// Strips leading `HTTP/...` response headers (`curl -i`) so content sniffing inspects the body.
-fn strip_http_headers_if_present(payload: &[u8]) -> &[u8] {
-    if payload.starts_with(b"HTTP/")
-        && let Some(pos) = payload.windows(4).position(|w| w == b"\r\n\r\n")
-    {
-        return &payload[pos + 4..];
+/// Strips all leading `HTTP/...` response header blocks (`curl -i` / `curl -iL`)
+/// supporting both CRLF (`\r\n\r\n`) and LF (`\n\n`) terminators.
+pub(crate) fn strip_http_headers_if_present(mut payload: &[u8]) -> &[u8] {
+    while payload.starts_with(b"HTTP/") {
+        let crlf = payload.windows(4).position(|w| w == b"\r\n\r\n");
+        let lf = payload.windows(2).position(|w| w == b"\n\n");
+        match (crlf, lf) {
+            (Some(c), Some(l)) if c <= l => payload = &payload[c + 4..],
+            (_, Some(l)) => payload = &payload[l + 2..],
+            (Some(c), None) => payload = &payload[c + 4..],
+            (None, None) => break,
+        }
     }
     payload
 }

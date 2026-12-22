@@ -250,6 +250,7 @@ fn is_noise_html_line(trimmed: &str) -> bool {
         return true;
     }
     if (lower.starts_with("<td") || lower.starts_with("<th"))
+        && (lower.contains("<img ") || lower.contains("!["))
         && (lower.contains("img.shields.io") || lower.contains("badge"))
     {
         return true;

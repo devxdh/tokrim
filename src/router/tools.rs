@@ -315,7 +315,7 @@ fn git_flag_takes_value(flag: &str) -> bool {
 }
 
 /// Extracts the first two positional subcommands from `git` arguments (e.g. `("stash", "list")`).
-pub(super) fn git_positional_subcommands(args: &[String]) -> (&str, &str) {
+pub(crate) fn git_positional_subcommands(args: &[String]) -> (&str, &str) {
     two_positional_subcommands(args, git_flag_takes_value)
 }
 

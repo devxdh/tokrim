@@ -32,7 +32,9 @@ impl Transformer for ListTransformer {
             compact_whitespace_table(text)
         } else if ctx.tool == "docker" {
             compact_docker_table(text)
-        } else if ctx.tool == "git" && ctx.args.iter().any(|a| a == "branch") {
+        } else if ctx.tool == "git"
+            && crate::router::git_positional_subcommands(ctx.args).0 == "branch"
+        {
             compact_git_branches(text)
         } else if ctx.tool == "glab" {
             compact_glab_table(text)
@@ -222,8 +224,14 @@ fn compact_git_branches(text: &str) -> String {
                 remote_only.push(trimmed.to_string());
             }
         } else {
-            let name = trimmed.trim_start_matches("* ").trim();
-            local_names.push(name.to_string());
+            let stripped = trimmed
+                .strip_prefix("* ")
+                .or_else(|| trimmed.strip_prefix("+ "))
+                .unwrap_or(trimmed);
+            let name = stripped.split_whitespace().next().unwrap_or("");
+            if !name.is_empty() {
+                local_names.push(name.to_string());
+            }
             locals.push(trimmed.to_string());
         }
     }

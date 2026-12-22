@@ -20,8 +20,9 @@ pub struct JsonTransformer {
 
 impl Transformer for JsonTransformer {
     fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
-        // If upstream returned malformed JSON, pass through untouched rather than corrupting data.
-        let Ok(mut val) = serde_json::from_slice::<Value>(input) else {
+        // Strip leading HTTP headers (e.g. `curl -i` / `curl -iL`) before parsing JSON.
+        let body = crate::router::strip_http_headers_if_present(input);
+        let Ok(mut val) = serde_json::from_slice::<Value>(body) else {
             return TransformResult {
                 output: input.to_vec(),
                 compacted: false,
