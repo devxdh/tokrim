@@ -12,20 +12,102 @@ use crate::transformer::{TransformContext, TransformResult, Transformer, collaps
 pub struct MarkdownTransformer;
 
 impl Transformer for MarkdownTransformer {
-    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
+    fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult {
         let Ok(text) = std::str::from_utf8(input) else {
             return TransformResult {
                 output: input.to_vec(),
                 compacted: false,
             };
         };
-        let out = compact(text);
+        let is_gh_view = ctx.tool == "gh"
+            && matches!(
+                crate::router::gh_positional_subcommands(ctx.args),
+                ("issue", "view") | ("release", "view") | ("pr", "view")
+            );
+        let preprocessed = if is_gh_view {
+            compact_gh_view_header(text)
+        } else {
+            text.to_string()
+        };
+        let out = compact(&preprocessed);
         let compacted = out.len() != input.len() || out.as_bytes() != input;
         TransformResult {
             output: out.into_bytes(),
             compacted,
         }
     }
+}
+
+/// Cleans the tab-separated key-value header preamble emitted by `gh issue/pr/release view`
+/// (before the first `--` body separator):
+/// - Drops empty fields (`assignees:`, `projects:`, `milestone:`, `issue-type:`, `parent:`, etc.)
+/// - Drops default-false release flags (`draft: false`, `prerelease: false`, `immutable: false`)
+/// - Shortens `created:` / `published:` RFC3339 timestamps to `YYYY-MM-DD`
+/// - Folds `asset:` lists when > 4 assets into a single summary line.
+fn compact_gh_view_header(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_header = true;
+    let mut assets: Vec<String> = Vec::new();
+
+    let flush_assets = |out: &mut String, assets: &mut Vec<String>| {
+        if assets.is_empty() {
+            return;
+        }
+        if assets.len() <= 4 {
+            for a in assets.iter() {
+                out.push_str("asset:\t");
+                out.push_str(a);
+                out.push('\n');
+            }
+        } else {
+            out.push_str(&format!(
+                "assets:\t{} files (e.g. {}, ...; inspect .raw)\n",
+                assets.len(),
+                assets[0]
+            ));
+        }
+        assets.clear();
+    };
+
+    for line in input.split_inclusive('\n') {
+        let no_eol = line.trim_end_matches(['\r', '\n']);
+        if in_header {
+            if no_eol == "--" {
+                flush_assets(&mut out, &mut assets);
+                in_header = false;
+                out.push_str(line);
+                continue;
+            }
+            if let Some((key, val)) = no_eol.split_once(":\t") {
+                let k = key.trim();
+                let v = val.trim();
+                if v.is_empty() {
+                    continue;
+                }
+                if matches!(k, "draft" | "prerelease" | "immutable") && v == "false" {
+                    continue;
+                }
+                if k == "asset" {
+                    assets.push(v.to_string());
+                    continue;
+                }
+                if matches!(k, "created" | "published")
+                    && v.len() >= 10
+                    && v.as_bytes()[4] == b'-'
+                    && v.as_bytes()[7] == b'-'
+                {
+                    out.push_str(&format!("{k}:\t{}\n", &v[..10]));
+                    continue;
+                }
+            } else if no_eol.ends_with(':') {
+                // Bare empty header key like `assignees:` with no tab/value.
+                continue;
+            }
+        }
+        out.push_str(line);
+    }
+    flush_assets(&mut out, &mut assets);
+    out
 }
 
 /// Strips bot telemetry, base64 assets, inline `<svg>`, and badge

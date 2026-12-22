@@ -167,9 +167,13 @@ fn compact_whitespace_table(text: &str) -> String {
 }
 
 /// Formats `docker images` / `docker ps` / `docker network ls` tables by collapsing
-/// huge column padding and shortening 64-hex `@sha256:` digests to 12 hex chars.
+/// huge column padding, shortening 64-hex `@sha256:` digests to 12 hex chars, and
+/// omitting redundant `CONTENT SIZE` and duplicate `@sha256:<id>` suffixes on `docker images`.
 fn compact_docker_table(text: &str) -> String {
     let mut out = String::with_capacity(text.len() / 2);
+    let mut drop_content_size: Option<usize> = None;
+    let mut is_images_header = false;
+
     for line in text.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -179,15 +183,44 @@ fn compact_docker_table(text: &str) -> String {
         if cols.is_empty() {
             continue;
         }
-        let cleaned: Vec<String> = cols
-            .into_iter()
-            .filter(|c| *c != "EXTRA" && !c.is_empty())
-            .map(shorten_sha256_ref)
-            .collect();
-        out.push_str(&cleaned.join(" | "));
+        if drop_content_size.is_none() && cols[0] == "IMAGE" {
+            is_images_header = true;
+            drop_content_size = cols.iter().position(|&c| c == "CONTENT SIZE");
+        }
+        let mut cleaned: Vec<String> = Vec::with_capacity(cols.len());
+        let id_col = if is_images_header {
+            cols.get(1).copied().unwrap_or("")
+        } else {
+            ""
+        };
+        for (idx, c) in cols.into_iter().enumerate() {
+            if c == "EXTRA" || c.is_empty() || drop_content_size == Some(idx) {
+                continue;
+            }
+            if is_images_header && idx == 0 {
+                cleaned.push(shorten_or_dedupe_sha256(c, id_col));
+            } else {
+                cleaned.push(shorten_sha256_ref(c));
+            }
+        }
+        let sep = if is_images_header { " " } else { " | " };
+        out.push_str(&cleaned.join(sep));
         out.push('\n');
     }
     out
+}
+
+fn shorten_or_dedupe_sha256(cell: &str, id_col: &str) -> String {
+    if let Some((repo, hex)) = cell.split_once("@sha256:")
+        && hex.len() >= 12
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        if !id_col.is_empty() && hex.starts_with(id_col) {
+            return repo.to_string();
+        }
+        return format!("{repo}@sha256:{}", &hex[..12]);
+    }
+    cell.to_string()
 }
 
 fn shorten_sha256_ref(cell: &str) -> String {

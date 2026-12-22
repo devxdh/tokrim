@@ -171,6 +171,16 @@ fn compact_cargo(input: &str) -> String {
             continue;
         }
 
+        // Shorten clean `Finished 'dev' profile [...] target(s) in 0.04s` lines when no errors/warnings exist.
+        if !has_error_or_warning
+            && trimmed.starts_with("Finished ")
+            && let Some((_, dur)) = trimmed.rsplit_once(" in ")
+        {
+            out.push_str(&format!("ok ({dur})\n"));
+            i += 1;
+            continue;
+        }
+
         // Keep warning summary lines, `Finished`, `test ... FAILED`, etc.
         out.push_str(line);
         out.push('\n');
@@ -178,29 +188,22 @@ fn compact_cargo(input: &str) -> String {
     }
 
     if !ok_suites.is_empty() {
-        // Keep one ultra-compact line per non-empty suite so agents still see per-suite counts.
-        let summary: Vec<String> = ok_suites
-            .iter()
-            .map(|&(p, ig)| {
-                if ig > 0 {
-                    format!("{p} passed, {ig} ignored")
-                } else {
-                    format!("{p} passed")
-                }
-            })
-            .collect();
-        if summary.len() == 1 {
-            out.push_str(&format!("ok: {}\n", summary[0]));
+        let total_p: usize = ok_suites.iter().map(|&(p, _)| p).sum();
+        let total_ig: usize = ok_suites.iter().map(|&(_, ig)| ig).sum();
+        if ok_suites.len() == 1 {
+            if total_ig > 0 {
+                out.push_str(&format!("ok: {total_p} passed, {total_ig} ignored\n"));
+            } else {
+                out.push_str(&format!("ok: {total_p} passed\n"));
+            }
         } else {
-            let total_p: usize = ok_suites.iter().map(|&(p, _)| p).sum();
-            let total_ig: usize = ok_suites.iter().map(|&(_, ig)| ig).sum();
+            let n = ok_suites.len();
             if total_ig > 0 {
                 out.push_str(&format!(
-                    "ok: {total_p} passed, {total_ig} ignored [{}]\n",
-                    summary.join("; ")
+                    "ok: {total_p} passed, {total_ig} ignored ({n} suites)\n"
                 ));
             } else {
-                out.push_str(&format!("ok: {total_p} passed [{}]\n", summary.join("; ")));
+                out.push_str(&format!("ok: {total_p} passed ({n} suites)\n"));
             }
         }
     }

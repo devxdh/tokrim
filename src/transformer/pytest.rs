@@ -187,17 +187,23 @@ fn compact_pytest(input: &str) -> String {
                 }
             }
         } else {
-            // Surface up to 2 folded unique warning messages on passing runs so agents
-            // don't spend a full `read_file` turn inspecting `.raw` just to check warnings.
-            let project_warnings: Vec<_> = warnings
-                .iter()
-                .filter(|(msg, _)| {
-                    (msg.contains("Warning:") || msg.contains("warning:"))
-                        && !msg.contains("site-packages")
-                })
-                .collect();
+            // Surface up to 2 folded unique warning messages on passing runs (deduped across
+            // line numbers by `(warning_type, message)`) so agents don't inspect `.raw` unnecessarily.
+            let mut deduped: Vec<(String, usize)> = Vec::new();
+            for (msg, count) in &warnings {
+                if (msg.contains("Warning:") || msg.contains("warning:"))
+                    && !msg.contains("site-packages")
+                {
+                    let key = warning_dedupe_key(msg);
+                    if let Some((_, c)) = deduped.iter_mut().find(|(k, _)| k == &key) {
+                        *c += *count;
+                    } else {
+                        deduped.push((key, *count));
+                    }
+                }
+            }
             let mut emitted = 0usize;
-            for (msg, count) in project_warnings.iter().take(2) {
+            for (msg, count) in deduped.iter().take(2) {
                 emitted += 1;
                 if *count > 1 {
                     out.push_str(&format!("warning: {msg} (x{count})\n"));
@@ -205,11 +211,8 @@ fn compact_pytest(input: &str) -> String {
                     out.push_str(&format!("warning: {msg}\n"));
                 }
             }
-            if project_warnings.len() > 2 {
-                out.push_str(&format!(
-                    "... (+{} more warnings)\n",
-                    project_warnings.len() - 2
-                ));
+            if deduped.len() > 2 {
+                out.push_str(&format!("... (+{} more warnings)\n", deduped.len() - 2));
             }
             if emitted == 0 && !summary_line.contains("warning") {
                 let unique = warnings.len();
@@ -230,6 +233,18 @@ fn compact_pytest(input: &str) -> String {
     } else {
         collapsed
     }
+}
+
+/// Strips leading `path:line: ` prefix so identical warnings across different lines fold together.
+fn warning_dedupe_key(msg: &str) -> String {
+    if let Some((loc, rest)) = msg.split_once(": ")
+        && let Some((_, line)) = loc.rsplit_once(':')
+        && !line.is_empty()
+        && line.bytes().all(|b| b.is_ascii_digit())
+    {
+        return rest.to_string();
+    }
+    msg.to_string()
 }
 
 fn looks_like_pytest(input: &str) -> bool {

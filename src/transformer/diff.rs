@@ -26,7 +26,9 @@ impl Transformer for DiffTransformer {
 
         for line in text.split_inclusive('\n') {
             if let Some(rest) = line.strip_prefix("diff --git ") {
-                if flush_chunk(&mut out, &current_chunk, current_file.as_deref()) {
+                if current_file.is_none() {
+                    out.push_str(&compact_commit_preamble(&current_chunk));
+                } else if flush_chunk(&mut out, &current_chunk, current_file.as_deref()) {
                     kept_non_noise_chunks += 1;
                 }
                 current_chunk.clear();
@@ -34,7 +36,9 @@ impl Transformer for DiffTransformer {
             }
             current_chunk.push_str(line);
         }
-        if flush_chunk(&mut out, &current_chunk, current_file.as_deref()) {
+        if current_file.is_none() {
+            out.push_str(&compact_commit_preamble(&current_chunk));
+        } else if flush_chunk(&mut out, &current_chunk, current_file.as_deref()) {
             kept_non_noise_chunks += 1;
         }
 
@@ -53,6 +57,70 @@ impl Transformer for DiffTransformer {
             compacted,
         }
     }
+}
+
+/// Condenses the `git show` commit preamble (`commit <40-hex>\nAuthor: ...\nDate: ...`)
+/// into `<sha10> | <YYYY-MM-DD> | <author>` while preserving the commit message and trailers.
+fn compact_commit_preamble(chunk: &str) -> String {
+    if !chunk.starts_with("commit ") {
+        return chunk.to_string();
+    }
+    let mut sha = "";
+    let mut author = "";
+    let mut date = String::new();
+    let mut body_start: Option<usize> = None;
+    let mut offset = 0usize;
+
+    for line in chunk.split_inclusive('\n') {
+        let no_eol = line.trim_end_matches(['\r', '\n']);
+        if let Some(rest) = no_eol.strip_prefix("commit ")
+            && sha.is_empty()
+        {
+            sha = rest.split_whitespace().next().unwrap_or("");
+        } else if let Some(rest) = no_eol.strip_prefix("Author:") {
+            let a = rest.trim();
+            author = match a.find('<') {
+                Some(idx) => a[..idx].trim(),
+                None => a,
+            };
+        } else if let Some(rest) = no_eol.strip_prefix("Date:") {
+            date = crate::transformer::git::normalize_git_date(rest.trim());
+        } else if no_eol.starts_with("Merge:") {
+            // Skip redundant merge line.
+        } else if no_eol.trim().is_empty() {
+            body_start = Some(offset + line.len());
+            break;
+        } else {
+            return chunk.to_string();
+        }
+        offset += line.len();
+    }
+
+    if sha.len() < 7 {
+        return chunk.to_string();
+    }
+    let short_sha = sha.get(..10).unwrap_or(sha);
+    let mut header = short_sha.to_string();
+    if !date.is_empty() {
+        header.push_str(" | ");
+        header.push_str(&date);
+    }
+    if !author.is_empty() {
+        header.push_str(" | ");
+        header.push_str(author);
+    }
+    header.push('\n');
+
+    if let Some(start) = body_start {
+        for line in chunk[start..].split_inclusive('\n') {
+            let trimmed = line.trim();
+            if trimmed.starts_with("Co-authored-by:") {
+                continue;
+            }
+            header.push_str(line.strip_prefix("    ").unwrap_or(line));
+        }
+    }
+    header
 }
 
 /// Emits either a one-line summary (for lockfiles/generated artifacts) or the full `diff --git` chunk.
