@@ -40,7 +40,6 @@ fn search_should_bypass(args: &[String], is_rg: bool) -> bool {
                     | "--silent"
                     | "--count"
                     | "--count-matches"
-                    | "--files-with-matches"
                     | "--files-without-match"
                     | "--json"
                     | "--vimgrep"
@@ -48,11 +47,13 @@ fn search_should_bypass(args: &[String], is_rg: bool) -> bool {
                     | "--null-data"
                     | "--only-matching"
                     | "--max-count"
-                    | "--files"
                     | "--type-list"
                     | "--stats"
             ) || arg.starts_with("--max-count=")
             {
+                return true;
+            }
+            if !is_rg && arg == "--files-with-matches" {
                 return true;
             }
             if is_rg && matches!(arg.as_str(), "--heading" | "--pretty") {
@@ -98,7 +99,9 @@ fn search_should_bypass(args: &[String], is_rg: bool) -> bool {
             // Bundled short flags like `-rnq`, `-l`, `-c`, `-o`, `-m5`.
             if arg.starts_with('-') && !arg.starts_with("--") && arg.len() > 1 {
                 for ch in arg[1..].chars() {
-                    if matches!(ch, 'q' | 'c' | 'l' | 'L' | 'o' | 'Z' | 'z' | 'm') {
+                    if matches!(ch, 'q' | 'c' | 'L' | 'o' | 'Z' | 'z' | 'm')
+                        || (!is_rg && ch == 'l')
+                    {
                         return true;
                     }
                     // Remaining chars after value-taking short flag belong to its value (e.g. `-eabc`).
@@ -202,7 +205,7 @@ pub(in crate::router) fn tree_should_bypass(args: &[String]) -> bool {
         }
         if matches!(
             arg.as_str(),
-            "--help" | "--version" | "-J" | "-X" | "-H" | "-f" | "-a" | "-o" | "--output"
+            "--help" | "--version" | "-J" | "-X" | "-H" | "-f" | "-o" | "--output"
         ) || arg.starts_with("--output=")
         {
             return true;
@@ -213,7 +216,7 @@ pub(in crate::router) fn tree_should_bypass(args: &[String]) -> bool {
         }
         if arg.starts_with('-') && !arg.starts_with("--") && arg.len() > 1 {
             for ch in arg[1..].chars() {
-                if matches!(ch, 'J' | 'X' | 'H' | 'f' | 'a' | 'o') {
+                if matches!(ch, 'J' | 'X' | 'H' | 'f' | 'o') {
                     return true;
                 }
                 if matches!(ch, 'I' | 'P' | 'L') {

@@ -606,7 +606,17 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
             let has_json_flag = args
                 .iter()
                 .any(|a| a == "--json" || a.starts_with("--json="));
-            if cmd == "api" || has_json_flag {
+            if cmd == "api" {
+                let wants_diff = args.iter().any(|a| {
+                    let lower = a.to_ascii_lowercase();
+                    lower.contains("vnd.github.diff") || lower.contains("vnd.github.patch")
+                });
+                if wants_diff {
+                    return Pipeline::Diff;
+                }
+                return Pipeline::Json(JsonProfile::GitHub);
+            }
+            if has_json_flag {
                 return Pipeline::Json(JsonProfile::GitHub);
             }
             if cmd == "pr" && sub == "diff" {
@@ -728,6 +738,7 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
             let has_patch = args.iter().any(|a| a == "-p" || a == "--patch");
             match (cmd, sub) {
                 ("diff" | "show", _) => Pipeline::Diff,
+                ("grep", _) => Pipeline::Search,
                 ("stash", "show") if has_patch => Pipeline::Diff,
                 ("log", _) if has_patch => Pipeline::Diff,
                 ("status" | "log", _) => Pipeline::Git,
@@ -779,14 +790,39 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
             let body = strip_http_headers_if_present(payload);
             let trimmed = trim_ascii_start(body);
             if trimmed.starts_with(b"{") || trimmed.starts_with(b"[") {
-                return Pipeline::Json(JsonProfile::Generic);
+                let profile = if args.iter().any(|a| a.contains("api.github.com")) {
+                    JsonProfile::GitHub
+                } else if args.iter().any(|a| a.contains("/api/v4/")) {
+                    JsonProfile::GitLab
+                } else {
+                    JsonProfile::Generic
+                };
+                return Pipeline::Json(profile);
             }
             if looks_like_html(trimmed) {
                 return Pipeline::Html;
             }
+            if args.iter().any(|a| {
+                let lower = a.to_ascii_lowercase();
+                lower.contains("raw.githubusercontent.com")
+                    || lower.ends_with(".md")
+                    || lower.ends_with("/llms.txt")
+            }) {
+                return Pipeline::Markdown;
+            }
             Pipeline::Passthrough
         }
-        TargetTool::Rg | TargetTool::Grep => Pipeline::Search,
+        TargetTool::Rg => {
+            let is_file_list = args
+                .iter()
+                .any(|a| matches!(a.as_str(), "--files" | "-l" | "--files-with-matches"));
+            if is_file_list {
+                Pipeline::Fs
+            } else {
+                Pipeline::Search
+            }
+        }
+        TargetTool::Grep => Pipeline::Search,
         TargetTool::Find | TargetTool::Ls | TargetTool::Tree => Pipeline::Fs,
         TargetTool::Unknown => Pipeline::Passthrough,
     }
