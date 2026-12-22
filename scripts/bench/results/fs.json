@@ -16,7 +16,7 @@
       "raw_bytes": 13976,
       "rtk_bytes": 2755,
       "rtk_exit": 0,
-      "tkr_bytes": 2379
+      "tkr_bytes": 2184
     },
     {
       "category": "grep",
@@ -25,7 +25,7 @@
       "raw_bytes": 13976,
       "rtk_bytes": 2755,
       "rtk_exit": 0,
-      "tkr_bytes": 2381
+      "tkr_bytes": 2186
     },
     {
       "category": "find",
@@ -43,7 +43,7 @@
       "raw_bytes": 1091,
       "rtk_bytes": 403,
       "rtk_exit": 0,
-      "tkr_bytes": 364
+      "tkr_bytes": 246
     },
     {
       "category": "tree",
@@ -52,7 +52,7 @@
       "raw_bytes": 994,
       "rtk_bytes": 969,
       "rtk_exit": 0,
-      "tkr_bytes": 994
+      "tkr_bytes": 392
     }
   ]
 }

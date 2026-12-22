@@ -11,6 +11,8 @@ use std::fmt::Write as _;
 use crate::transformer::logs::strip_ansi;
 use crate::transformer::{TransformContext, TransformResult, Transformer};
 
+/// Below this raw byte size, clean search outputs (no giant lines) pass through untouched.
+const SMALL_SEARCH_PASSTHROUGH_BYTES: usize = 512;
 /// Per-line character cap for normal match lines before truncation.
 const MAX_LINE_CHARS: usize = 300;
 /// Tighter cap when a single line is clearly minified/bundled (`> 1000` chars).
@@ -40,6 +42,16 @@ impl Transformer for SearchTransformer {
             };
         }
 
+        // Fast path: pass tiny, clean outputs straight through with zero formatting overhead.
+        if raw_text.len() < SMALL_SEARCH_PASSTHROUGH_BYTES
+            && raw_text.lines().all(|l| l.len() <= MAX_LINE_CHARS)
+        {
+            return TransformResult {
+                output: input.to_vec(),
+                compacted: false,
+            };
+        }
+
         // Fast path: avoid allocating a stripped copy when there are no ANSI escapes.
         let text: Cow<'_, str> = if raw_text.as_bytes().contains(&b'\x1b') {
             Cow::Owned(strip_ansi(raw_text))
@@ -48,7 +60,13 @@ impl Transformer for SearchTransformer {
         };
 
         let out = compact_search(&text);
-        let compacted = out.len() != input.len() || out.as_bytes() != input;
+        if out.len() >= input.len() {
+            return TransformResult {
+                output: input.to_vec(),
+                compacted: false,
+            };
+        }
+        let compacted = out.as_bytes() != input;
         TransformResult {
             output: out.into_bytes(),
             compacted,
@@ -124,6 +142,17 @@ fn compact_search(text: &str) -> String {
     }
 
     for group in &groups {
+        if group.lines.len() == 1 {
+            // Inline single-match files to avoid adding an extra header line & newline token.
+            let item = &group.lines[0];
+            let content = truncate_giant_line(item.content.trim_start());
+            if let Some(prefix) = item.line_num {
+                let _ = writeln!(out, "{}:{}{}", group.path, prefix, content);
+            } else {
+                let _ = writeln!(out, "{}:{}", group.path, content);
+            }
+            continue;
+        }
         let _ = writeln!(out, "{} ({}):", group.path, group.lines.len());
         let limit = if apply_cap {
             MAX_MATCHES_PER_FILE
@@ -134,15 +163,15 @@ fn compact_search(text: &str) -> String {
         for item in &group.lines[..shown] {
             let content = truncate_giant_line(item.content.trim_start());
             if let Some(prefix) = item.line_num {
-                let _ = writeln!(out, "  {} {}", prefix, content);
+                let _ = writeln!(out, "{}{}", prefix, content);
             } else {
-                let _ = writeln!(out, "  {}", content);
+                let _ = writeln!(out, "{}", content);
             }
         }
         if group.lines.len() > shown {
             let hidden = group.lines.len() - shown;
             hidden_total += hidden;
-            let _ = writeln!(out, "  ... (+{} more in {})", hidden, group.path);
+            let _ = writeln!(out, "... (+{} more)", hidden);
         }
     }
 

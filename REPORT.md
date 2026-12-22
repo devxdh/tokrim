@@ -13,13 +13,13 @@ This page shows **two** numbers side by side so you can see both what `tkr` trim
 
 ## Full AI Agent Run (5 tasks, Gemini API)
 
-**`tkr` saved 22.4% total API tokens vs `raw`** (92,178 vs 118,746) and used **62.3% fewer than `rtk`** (244,782) — **0 repeated calls, 0 cut-off outputs**.
+**`tkr` saved 28.7% total API tokens vs `raw`** (78,823 vs 110,544) and used **67.1% fewer than `rtk`** (239,436) — **0 repeated calls, 0 cut-off outputs**.
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 118,746 (baseline) | 12 | 25 | 0 | 0 | 12 | 11/13 |
-| `rtk` | 244,782 (**-106.1%**) | 22 | 25 | 0 | 0 | 10 | 12/13 |
-| `tkr` | 92,178 (**22.4%**) | 12 | 25 | 0 | 0 | 0 | 11/13 |
+| `raw` | 110,544 (baseline) | 10 | 29 | 0 | 0 | 11 | 10/12 |
+| `rtk` | 239,436 (**-116.6%**) | 24 | 29 | 0 | 0 | 9 | 11/12 |
+| `tkr` | 78,823 (**28.7%**) | 8 | 24 | 0 | 0 | 0 | 8/10 |
 
 See every command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
 
@@ -46,11 +46,11 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 | `go` | 5 | 4,402 B (~1,101 tok) | 1,032 B (76.6%) | 850 B (**80.7%**) | [`reports/go.md`](./reports/go.md) |
 | `pytool` | 5 | 8,088 B (~2,022 tok) | 4,047 B (50.0%) | 2,511 B (**69.0%**) | [`reports/pytool.md`](./reports/pytool.md) |
 | `cpp` | 2 | 2,779 B (~695 tok) | 251 B (91.0%) | 115 B (**95.9%**) | [`reports/cpp.md`](./reports/cpp.md) |
-| `fs` | 5 | 31,081 B (~7,771 tok) | 7,517 B (75.8%) | 6,756 B (**78.3%**) | [`reports/fs.md`](./reports/fs.md) |
+| `fs` | 5 | 31,081 B (~7,771 tok) | 7,517 B (75.8%) | 5,646 B (**81.8%**) | [`reports/fs.md`](./reports/fs.md) |
 
-**Combined (83 targets):** Raw 2,966,090 B (~741,523 tok) → `tkr` 305,498 B (~76,375 tok) (**89.7%**) | `rtk` 2,888,223 B (~722,056 tok) (2.6%)
+**Combined (83 targets):** Raw 2,966,090 B (~741,523 tok) → `tkr` 304,388 B (~76,097 tok) (**89.7%**) | `rtk` 2,888,223 B (~722,056 tok) (2.6%)
 
-**Where both `rtk` and `tkr` succeeded (81 targets):** Raw 2,957,203 B (~739,301 tok) → `tkr` 298,647 B (~74,662 tok) (**89.9%**) | `rtk` 2,888,223 B (~722,056 tok) (2.3%)
+**Where both `rtk` and `tkr` succeeded (81 targets):** Raw 2,957,203 B (~739,301 tok) → `tkr` 297,537 B (~74,385 tok) (**89.9%**) | `rtk` 2,888,223 B (~722,056 tok) (2.3%)
 
 ---
 
@@ -70,7 +70,7 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 - [Go (`go test`, `go vet`, `go build`) Benchmark Report](./reports/go.md) — 5 targets, **80.7%** saved
 - [Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`) Benchmark Report](./reports/pytool.md) — 5 targets, **69.0%** saved
 - [C/C++ Build & Test (`ninja`, `ctest`) Benchmark Report](./reports/cpp.md) — 2 targets, **95.9%** saved
-- [Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`) Benchmark Report](./reports/fs.md) — 5 targets, **78.3%** saved
+- [Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`) Benchmark Report](./reports/fs.md) — 5 targets, **81.8%** saved
 
 ## Agent Head-to-Head Reports (`raw` vs `rtk` vs `tkr`)
 
