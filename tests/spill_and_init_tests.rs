@@ -116,7 +116,8 @@ fn spill_pointer_reports_dropped_lines_and_unshown_errors_for_text_only() {
         cap_utf8_on_overflow: true,
     };
 
-    // Two distinct error clusters separated by noise: Tier-2 keeps the first, drops the second.
+    // Two distinct error clusters separated by noise: multi-cluster Tier-2 fits the first
+    // and part of the second inside the 200B error budget, leaving 1 error unshown.
     let mut log = String::new();
     for i in 0..40 {
         log.push_str(&format!("info step {i}\n"));
@@ -138,7 +139,7 @@ fn spill_pointer_reports_dropped_lines_and_unshown_errors_for_text_only() {
         "expected line delta in {pointer}"
     );
     assert!(
-        pointer.contains("2 err-like in raw not shown"),
+        pointer.contains("1 err-like in raw not shown"),
         "expected unshown error count in {pointer}"
     );
 
@@ -976,4 +977,37 @@ fn runner_idle_flush_switches_to_streaming_when_partial_output_stalls() {
     .unwrap();
     assert!(streamed, "expected idle timeout to switch to streaming");
     assert!(captured.is_empty());
+}
+
+#[test]
+fn spill_tier2_preserves_multiple_distinct_error_clusters() {
+    use tokrim::spill::error_focused_cap_utf8;
+
+    let mut log = String::new();
+    for i in 0..80 {
+        log.push_str(&format!("step {i}: compiling module ok\n"));
+    }
+    log.push_str("error[E0001]: first failure in parser\n");
+    for i in 80..200 {
+        log.push_str(&format!("step {i}: running unrelated task\n"));
+    }
+    log.push_str("fatal: second failure in linker\n");
+    for i in 200..280 {
+        log.push_str(&format!("step {i}: cleanup complete ok\n"));
+    }
+
+    let capped = error_focused_cap_utf8(log.as_bytes(), 2048);
+    let out = String::from_utf8(capped).unwrap();
+    assert!(
+        out.contains("error[E0001]: first failure in parser"),
+        "missing first cluster:\n{out}"
+    );
+    assert!(
+        out.contains("fatal: second failure in linker"),
+        "missing second cluster:\n{out}"
+    );
+    assert!(
+        out.contains("skipped L"),
+        "expected skipped line-range marker between clusters:\n{out}"
+    );
 }

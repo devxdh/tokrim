@@ -24,7 +24,7 @@ impl Transformer for InfraTransformer {
         let cleaned = match ctx.tool {
             "golangci-lint" => compact_golangci_lint(&text),
             "terraform" | "tofu" => compact_terraform(&text),
-            _ => text,
+            _ => text.into_owned(),
         };
         let out = cleaned.into_bytes();
         let compacted = out.len() != input.len() || out.as_slice() != input;
