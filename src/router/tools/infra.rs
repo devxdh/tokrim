@@ -241,14 +241,23 @@ pub(in crate::router) fn gradle_should_bypass(args: &[String]) -> bool {
     for arg in args {
         if matches!(
             arg.as_str(),
-            "--help" | "-h" | "--version" | "-v" | "-q" | "--quiet" | "publish"
+            "--help" | "-h" | "--version" | "-v" | "-q" | "--quiet" | "publish" | "uploadArchives"
         ) {
             return true;
         }
+        // Strip leading Gradle project path prefix (e.g. `:app:testDebugUnitTest`).
+        let task = arg.rsplit(':').next().unwrap_or(arg.as_str());
         if matches!(
-            arg.as_str(),
+            task,
             "test" | "check" | "build" | "compileJava" | "compileKotlin" | "classes"
-        ) {
+        ) || task.starts_with("assemble")
+            || task.starts_with("compile")
+            || task.starts_with("lint")
+            || (task.starts_with("test")
+                && (task.ends_with("UnitTest")
+                    || task.ends_with("Debug")
+                    || task.ends_with("Release")))
+        {
             has_allowed = true;
         }
     }

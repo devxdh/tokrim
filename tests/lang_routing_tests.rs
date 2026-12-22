@@ -526,3 +526,155 @@ fn infra_cloud_and_build_allowlists_bypasses_and_hooks() {
         Some("tkr ninja -C build".to_string())
     );
 }
+
+#[test]
+fn oxlint_oxfmt_bunx_playwright_and_android_gradle_routing() {
+    use tokrim::hook::rewrite_command;
+
+    // oxlint
+    assert!(!should_bypass(TargetTool::Oxlint, &s(&[])));
+    assert!(!should_bypass(TargetTool::Oxlint, &s(&["--type-aware"])));
+    assert!(!should_bypass(
+        TargetTool::Oxlint,
+        &s(&["--type-aware", "src/"])
+    ));
+    assert!(should_bypass(TargetTool::Oxlint, &s(&["--fix"])));
+    assert!(should_bypass(
+        TargetTool::Oxlint,
+        &s(&["--fix-dangerously"])
+    ));
+    assert!(should_bypass(TargetTool::Oxlint, &s(&["--format=json"])));
+    assert!(should_bypass(TargetTool::Oxlint, &s(&["-f", "sarif"])));
+    assert!(should_bypass(TargetTool::Oxlint, &s(&["-fjson"])));
+    assert!(should_bypass(TargetTool::Oxlint, &s(&["--format=agent"])));
+    assert!(should_bypass(TargetTool::Oxlint, &s(&["--init"])));
+    assert!(should_bypass(TargetTool::Oxlint, &s(&["--version"])));
+    assert_eq!(
+        select_pipeline(TargetTool::Oxlint, &s(&["--type-aware"]), b""),
+        Pipeline::JsDiag
+    );
+    assert_eq!(
+        rewrite_command("oxlint --type-aware src/").as_deref(),
+        Some("tkr oxlint --type-aware src/")
+    );
+    assert_eq!(rewrite_command("oxlint --fix"), None);
+
+    // oxfmt (read-only only; default without flags is --write)
+    assert!(should_bypass(TargetTool::Oxfmt, &s(&[])));
+    assert!(should_bypass(TargetTool::Oxfmt, &s(&["--write"])));
+    assert!(should_bypass(
+        TargetTool::Oxfmt,
+        &s(&["--check", "--write"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Oxfmt,
+        &s(&["--check", "--stdin-filepath=a.ts"])
+    ));
+    assert!(!should_bypass(TargetTool::Oxfmt, &s(&["--check"])));
+    assert!(!should_bypass(
+        TargetTool::Oxfmt,
+        &s(&["--list-different", "src/"])
+    ));
+    assert_eq!(
+        select_pipeline(TargetTool::Oxfmt, &s(&["--check"]), b""),
+        Pipeline::JsDiag
+    );
+    assert_eq!(
+        rewrite_command("oxfmt --check").as_deref(),
+        Some("tkr oxfmt --check")
+    );
+    assert_eq!(rewrite_command("oxfmt src/"), None);
+
+    // playwright (read-only non-interactive `test` only)
+    assert!(!should_bypass(TargetTool::Playwright, &s(&["test"])));
+    assert!(!should_bypass(
+        TargetTool::Playwright,
+        &s(&["test", "--reporter=list", "e2e/auth.spec.ts"])
+    ));
+    assert!(should_bypass(TargetTool::Playwright, &s(&["install"])));
+    assert!(should_bypass(TargetTool::Playwright, &s(&["codegen"])));
+    assert!(should_bypass(TargetTool::Playwright, &s(&["test", "--ui"])));
+    assert!(should_bypass(
+        TargetTool::Playwright,
+        &s(&["test", "--debug"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Playwright,
+        &s(&["test", "--headed"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Playwright,
+        &s(&["test", "--list"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Playwright,
+        &s(&["test", "--reporter=json"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Playwright,
+        &s(&["test", "--reporter", "html"])
+    ));
+    assert_eq!(
+        select_pipeline(TargetTool::Playwright, &s(&["test"]), b""),
+        Pipeline::JsTest
+    );
+    assert_eq!(
+        rewrite_command("playwright test").as_deref(),
+        Some("tkr playwright test")
+    );
+    assert_eq!(rewrite_command("playwright test --ui"), None);
+
+    // bunx / npx delegation to new tools
+    assert!(!should_bypass(TargetTool::Bunx, &s(&["oxlint"])));
+    assert!(!should_bypass(TargetTool::Bunx, &s(&["oxfmt", "--check"])));
+    assert!(!should_bypass(TargetTool::Bunx, &s(&["tsc", "--noEmit"])));
+    assert!(!should_bypass(
+        TargetTool::Bunx,
+        &s(&["playwright", "test"])
+    ));
+    assert!(should_bypass(TargetTool::Bunx, &s(&["oxlint", "--fix"])));
+    assert!(should_bypass(TargetTool::Bunx, &s(&["oxfmt"])));
+    assert!(should_bypass(
+        TargetTool::Bunx,
+        &s(&["drizzle-kit", "push"])
+    ));
+    assert!(!should_bypass(TargetTool::Npx, &s(&["oxlint"])));
+    assert!(!should_bypass(TargetTool::Npx, &s(&["oxfmt", "--check"])));
+    assert!(!should_bypass(TargetTool::Npx, &s(&["playwright", "test"])));
+    assert_eq!(
+        select_pipeline(TargetTool::Bunx, &s(&["oxlint"]), b""),
+        Pipeline::JsPkg
+    );
+    assert_eq!(
+        rewrite_command("bunx oxlint --type-aware").as_deref(),
+        Some("tkr bunx oxlint --type-aware")
+    );
+    assert_eq!(rewrite_command("bunx drizzle-kit push"), None);
+
+    // Android Gradle tasks (with and without `:module:` prefix)
+    for args in [
+        vec!["testDebugUnitTest"],
+        vec![":app:testDebugUnitTest"],
+        vec!["testReleaseUnitTest"],
+        vec!["assembleDebug"],
+        vec!["assembleRelease"],
+        vec![":app:assembleDebug"],
+        vec!["compileDebugKotlin"],
+        vec!["lintDebug"],
+    ] {
+        assert!(
+            !should_bypass(TargetTool::Gradle, &s(&args)),
+            "expected Android gradle task allowlisted: {:?}",
+            args
+        );
+    }
+    assert!(should_bypass(
+        TargetTool::Gradle,
+        &s(&[":app:publishRelease"])
+    ));
+    assert!(should_bypass(TargetTool::Gradle, &s(&["publish"])));
+    assert_eq!(
+        rewrite_command("./gradlew testDebugUnitTest").as_deref(),
+        Some("tkr ./gradlew testDebugUnitTest")
+    );
+}

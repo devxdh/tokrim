@@ -202,10 +202,15 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         TargetTool::Ruff | TargetTool::Mypy | TargetTool::Pip | TargetTool::Uv => {
             Some(Pipeline::PyTool)
         }
-        TargetTool::Vitest | TargetTool::Jest | TargetTool::Node => Some(Pipeline::JsTest),
-        TargetTool::Tsc | TargetTool::Eslint | TargetTool::Biome | TargetTool::Prettier => {
-            Some(Pipeline::JsDiag)
+        TargetTool::Vitest | TargetTool::Jest | TargetTool::Playwright | TargetTool::Node => {
+            Some(Pipeline::JsTest)
         }
+        TargetTool::Tsc
+        | TargetTool::Eslint
+        | TargetTool::Oxlint
+        | TargetTool::Biome
+        | TargetTool::Prettier
+        | TargetTool::Oxfmt => Some(Pipeline::JsDiag),
         TargetTool::Bun => {
             let sub = args
                 .iter()
@@ -219,6 +224,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         }
         TargetTool::Npm
         | TargetTool::Npx
+        | TargetTool::Bunx
         | TargetTool::Pnpm
         | TargetTool::Yarn
         | TargetTool::Vite
@@ -530,9 +536,9 @@ fn print_help() {
            pytest       Wrap pytest (collapse passes/warnings, keep all failures/errors)\n  \
            cargo        Wrap cargo (test/build/check/clippy/doc/bench/fmt --check)\n  \
            go           Wrap go (test/build/vet/doc, dual-stream)\n  \
-           vitest/jest  Wrap JS/TS test runners (keep all failures & stdout)\n  \
-           bun/node     Wrap `bun test` and `node --test` (dual-stream)\n  \
-           tsc/eslint   Wrap `tsc`, `eslint`, `biome`, and `prettier --check`\n  \
+           vitest/jest  Wrap JS/TS test runners & `playwright test` (keep failures)\n  \
+           bun/node     Wrap `bun test`, `bunx`, and `node --test` (dual-stream)\n  \
+           tsc/eslint   Wrap `tsc`, `eslint`, `oxlint`, `biome`, `prettier`/`oxfmt --check`\n  \
            npm/pnpm     Wrap scripts, `install`, `audit`, `outdated`, `npx`, `yarn`\n  \
            vite/esbuild Wrap `vite build`, `esbuild`, and `next build/lint/info`\n  \
            curl         Wrap curl HTTP requests (HTML/JSON)\n  \

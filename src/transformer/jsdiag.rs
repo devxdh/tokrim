@@ -1,4 +1,5 @@
-//! Deep compactor for JavaScript/TypeScript diagnostic tools (`tsc`, `eslint`, `biome`, `prettier --check`).
+//! Deep compactor for JavaScript/TypeScript diagnostic tools (`tsc`, `eslint`, `oxlint`, `biome`,
+//! `prettier --check`, `oxfmt --check`).
 //!
 //! Groups repeated identical diagnostics per file/rule/error-code with line references instead of
 //! dumping hundreds of duplicated type-expansion trees, snippet gutters, or spacing-padded rows.
@@ -7,7 +8,7 @@
 use crate::transformer::logs::strip_ansi;
 use crate::transformer::{TransformContext, TransformResult, Transformer, collapse_blank_lines};
 
-/// Compacts `tsc`, `eslint`, `biome`, and `prettier --check` diagnostics.
+/// Compacts `tsc`, `eslint`, `oxlint`, `biome`, `prettier --check`, and `oxfmt --check` diagnostics.
 pub struct JsDiagTransformer;
 
 impl Transformer for JsDiagTransformer {
@@ -23,8 +24,10 @@ impl Transformer for JsDiagTransformer {
         let cleaned = match ctx.tool {
             "tsc" => compact_tsc(&text),
             "eslint" => compact_eslint(&text),
+            "oxlint" => compact_oxlint(&text),
             "biome" => compact_biome(&text),
             "prettier" => compact_prettier(&text),
+            "oxfmt" => compact_oxfmt(&text),
             _ => compact_auto(&text),
         };
         let out = cleaned.into_bytes();
@@ -40,8 +43,16 @@ fn compact_auto(input: &str) -> String {
     if input.contains(": error TS") || input.contains(" - error TS") {
         return compact_tsc(input);
     }
+    if input.contains("Format issues found")
+        || input.contains("All matched files use the correct format")
+    {
+        return compact_oxfmt(input);
+    }
     if input.contains("Checking formatting...") || input.contains("[warn] ") {
         return compact_prettier(input);
+    }
+    if input.contains("╭─[") || (input.contains("Found ") && input.contains("Finished in ")) {
+        return compact_oxlint(input);
     }
     if input.contains("Checked ") && input.contains(" file") {
         return compact_biome(input);
@@ -420,6 +431,225 @@ struct BiomeGroup {
     messages: Vec<String>,
     fix_hint: String,
     lines: Vec<String>,
+}
+
+/// Compacts `oxlint` diagnostic blocks (including `--type-aware` / `oxlint-tsgolint`):
+/// extracts `(severity, rule, message, file:line:col, help)`, drops box-drawing snippet gutters,
+/// groups repeated identical `(file, rule, severity, message)` hits, and preserves summary lines.
+fn compact_oxlint(input: &str) -> String {
+    let lines: Vec<&str> = input.lines().collect();
+    let mut groups: Vec<OxlintGroup> = Vec::new();
+    let mut footer: Vec<String> = Vec::new();
+    let mut saw_diag = false;
+    let mut i = 0;
+
+    while i < lines.len() {
+        let trimmed = clean_line(lines[i]).trim();
+        if let Some((sev, rule, msg)) = parse_oxlint_header(trimmed) {
+            saw_diag = true;
+            let mut file = String::new();
+            let mut line_col = String::new();
+            let mut help = String::new();
+            i += 1;
+            while i < lines.len() {
+                let next = clean_line(lines[i]).trim();
+                if parse_oxlint_header(next).is_some()
+                    || next.starts_with("Found ")
+                    || next.starts_with("Finished in ")
+                {
+                    break;
+                }
+                if file.is_empty()
+                    && let Some((f, lc)) = parse_oxlint_location(next)
+                {
+                    file = f.to_string();
+                    line_col = lc.to_string();
+                } else if help.is_empty()
+                    && let Some(h) = extract_oxlint_help(next)
+                {
+                    help = h.to_string();
+                }
+                i += 1;
+            }
+            if file.is_empty() {
+                file = "<unknown>".to_string();
+            }
+            if let Some(g) = groups
+                .iter_mut()
+                .find(|g| g.file == file && g.rule == rule && g.severity == sev && g.message == msg)
+            {
+                if !line_col.is_empty() {
+                    g.locs.push(line_col);
+                }
+                if g.help.is_empty() && !help.is_empty() {
+                    g.help = help;
+                }
+            } else {
+                let locs = if line_col.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![line_col]
+                };
+                groups.push(OxlintGroup {
+                    file,
+                    severity: sev,
+                    rule: rule.to_string(),
+                    message: msg.to_string(),
+                    help,
+                    locs,
+                });
+            }
+            continue;
+        }
+        if trimmed.starts_with("Found ") || trimmed.starts_with("Finished in ") {
+            footer.push(trimmed.to_string());
+        }
+        i += 1;
+    }
+
+    if !saw_diag && footer.is_empty() {
+        return input.to_string();
+    }
+
+    let mut out = String::with_capacity(input.len() / 4);
+    for g in &groups {
+        let loc_str = match g.locs.as_slice() {
+            [] => String::new(),
+            [single] => format!(":{single}"),
+            many => format!(" (x{}, lines {})", many.len(), fmt_line_list(many)),
+        };
+        out.push_str(&format!(
+            "{} {}{} {} — {}",
+            g.severity, g.file, loc_str, g.rule, g.message
+        ));
+        if !g.help.is_empty() {
+            out.push_str(&format!(" (help: {})", g.help));
+        }
+        out.push('\n');
+    }
+    for line in footer {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    collapse_blank_lines(&out)
+}
+
+struct OxlintGroup {
+    file: String,
+    severity: &'static str,
+    rule: String,
+    message: String,
+    help: String,
+    locs: Vec<String>,
+}
+
+/// Parses an Oxlint header line such as:
+/// - `✖ eslint(no-debugger): \`debugger\` statement is not allowed`
+/// - `⚠ eslint(no-unused-vars): Variable 'unused' is declared...`
+/// - `× typescript-eslint(no-floating-promises): Promises must be awaited`
+fn parse_oxlint_header(trimmed: &str) -> Option<(&'static str, &str, &str)> {
+    let (sev, rest) = if let Some(r) = trimmed.strip_prefix("✖ ") {
+        ("err", r)
+    } else if let Some(r) = trimmed.strip_prefix("× ") {
+        ("err", r)
+    } else if let Some(r) = trimmed.strip_prefix("⚠ ") {
+        ("warn", r)
+    } else {
+        let r = trimmed.strip_prefix("! ")?;
+        ("warn", r)
+    };
+    let (rule, msg) = rest.split_once(": ")?;
+    let rule = rule.trim();
+    let msg = msg.trim();
+    if rule.is_empty() || msg.is_empty() || rule.contains(' ') {
+        return None;
+    }
+    Some((sev, rule, msg))
+}
+
+/// Parses Oxlint location box line `╭─[src/app.ts:12:5]` or `,-[src/app.ts:12:5]`.
+fn parse_oxlint_location(trimmed: &str) -> Option<(&str, &str)> {
+    let inner = trimmed
+        .strip_prefix("╭─[")
+        .or_else(|| trimmed.strip_prefix(",-["))
+        .and_then(|s| s.strip_suffix(']'))?;
+    // Split off trailing `:line:col` or `:line`.
+    let mut parts = inner.rsplitn(3, ':');
+    let p1 = parts.next()?;
+    let p2 = parts.next()?;
+    if let Some(file) = parts.next()
+        && !file.is_empty()
+        && p1.bytes().all(|b| b.is_ascii_digit())
+        && p2.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Some((file, &inner[file.len() + 1..]));
+    }
+    if !p2.is_empty() && p1.bytes().all(|b| b.is_ascii_digit()) {
+        return Some((p2, p1));
+    }
+    None
+}
+
+fn extract_oxlint_help(trimmed: &str) -> Option<&str> {
+    let idx = trimmed.find("help: ")?;
+    let help = trimmed[idx + "help: ".len()..].trim();
+    if help.is_empty() { None } else { Some(help) }
+}
+
+/// Compacts `oxfmt --check` output (stripping `Checking formatting...` and summarizing files),
+/// while preserving all unformatted file paths, summaries, and parse/config errors.
+fn compact_oxfmt(input: &str) -> String {
+    let mut files: Vec<String> = Vec::new();
+    let mut other = String::new();
+    let mut saw_oxfmt = false;
+
+    for raw_line in input.lines() {
+        let trimmed = clean_line(raw_line).trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed == "Checking formatting..." {
+            saw_oxfmt = true;
+            continue;
+        }
+        if trimmed.contains("All matched files use the correct format") {
+            return "oxfmt --check: ok (all files formatted)\n".to_string();
+        }
+        if trimmed.starts_with("Format issues found") {
+            saw_oxfmt = true;
+            continue;
+        }
+        if trimmed.starts_with("Finished in ") {
+            saw_oxfmt = true;
+            other.push_str(trimmed);
+            other.push('\n');
+            continue;
+        }
+        // Unformatted file path lines (no spaces, contains path sep or dot extension).
+        if !trimmed.contains(' ') && (trimmed.contains('/') || trimmed.contains('.')) {
+            files.push(trimmed.to_string());
+            continue;
+        }
+        other.push_str(trimmed);
+        other.push('\n');
+    }
+
+    if !saw_oxfmt {
+        return input.to_string();
+    }
+
+    let mut out = String::new();
+    if !files.is_empty() {
+        out.push_str(&format!(
+            "oxfmt --check: {} file(s) need formatting\n",
+            files.len()
+        ));
+        for f in files {
+            out.push_str(&format!("  {f}\n"));
+        }
+    }
+    out.push_str(&other);
+    out
 }
 
 /// Compacts `prettier --check`, handling Prettier's inline `path[warn] path` output when piped.

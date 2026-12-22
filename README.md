@@ -210,7 +210,7 @@ You can run `tkr` automatically via `tkr init`, or put `tkr` in front of any com
 | **Web & APIs** | `curl`, `wget -O-` | Navbars, scripts, footers, and empty JSON fields (keeps main content as clean Markdown or valid JSON). |
 | **Git** | `status`, `log`, `diff`, `show`, `branch`, `stash` | Beginner hints, multi-line log stanzas, and giant lockfile diffs. |
 | **Rust** | `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`) | Long compile lists and passing test noise (keeps suite counts, warnings, and failures). |
-| **JS & TypeScript** | `vitest`, `jest`, `bun`, `node --test`, `tsc`, `eslint`, `biome`, `prettier --check`, `npm`, `npx`, `pnpm`, `yarn`, `vite build`, `esbuild`, `next` | Passing tests, funding notices, repeated errors, and bundler asset dumps. |
+| **JS & TypeScript** | `vitest`, `jest`, `playwright test`, `bun`, `bunx`, `node --test`, `tsc`, `eslint`, `oxlint`, `biome`, `prettier --check`, `oxfmt --check`, `npm`, `npx`, `pnpm`, `yarn`, `vite build`, `esbuild`, `next` | Passing tests, funding notices, repeated errors, and bundler asset dumps. |
 | **Python** | `pytest`, `ruff`, `mypy`, `pip`/`pip3`, `uv` | Passing tests, gutters, download bars, and repeated lint codes (keeps failures and captured `print()`). |
 | **Go** | `go` (`test`, `build`, `vet`, `doc`), `golangci-lint` | Verbose passing logs and no-test packages (keeps `FAIL` logs and exact `file:line:col`). |
 | **Infra & Cloud** | `terraform`/`tofu`, `aws`, `gcloud`, `az` | `Refreshing state...` lines, unchanged attributes, and empty cloud JSON fields. |
@@ -218,7 +218,7 @@ You can run `tkr` automatically via `tkr init`, or put `tkr` in front of any com
 | **Containers** | `docker`, `kubectl` (read-only) | Empty table padding and repeated metadata (keeps names, statuses, and errors). |
 | **Any script** | `<cmd> \| tkr pipe` | Auto-detects JSON, HTML, diffs, logs, or Markdown from `stdin`. |
 
-**What `tkr` never touches:** commands that edit or publish (`git commit`, `gh api -X POST`, `eslint --fix`, `prettier --write`), custom formatting flags (`--jq`, `--template`, `-o`), redirects to files (`> out.txt`), and binary downloads.
+**What `tkr` never touches:** commands that edit or publish (`git commit`, `gh api -X POST`, `eslint --fix`, `oxlint --fix`, `prettier --write`, `oxfmt --write`), custom formatting flags (`--jq`, `--template`, `-o`), redirects to files (`> out.txt`), and binary downloads.
 
 ---
 

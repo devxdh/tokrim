@@ -1033,3 +1033,200 @@ fn eslint_and_biome_merge_duplicate_rule_identifiers() {
     let out = String::from_utf8(res.output).unwrap();
     assert!(out.contains("'foo', 'bar', 'baz'"), "got: {out}");
 }
+
+#[test]
+fn oxlint_compacts_box_drawing_groups_and_preserves_help_and_summary() {
+    use tokrim::transformer::jsdiag::JsDiagTransformer;
+
+    let raw = "\
+  ✖ eslint(no-debugger): `debugger` statement is not allowed\n\
+   ╭─[src/app.ts:5:1]\n\
+ 4 │\n\
+ 5 │ debugger;\n\
+   · ─────────\n\
+   ╰──── help: Remove the debugger statement\n\
+\n\
+  ✖ eslint(no-debugger): `debugger` statement is not allowed\n\
+   ╭─[src/app.ts:12:3]\n\
+11 │\n\
+12 │ debugger;\n\
+   · ─────────\n\
+   ╰──── help: Remove the debugger statement\n\
+\n\
+  ⚠ typescript-eslint(no-floating-promises): Promises must be awaited.\n\
+   ╭─[src/server.ts:22:7]\n\
+21 │ async function run() {\n\
+22 │   doWork();\n\
+   ·   ───┬───\n\
+   ·      ╰── unhandled promise\n\
+   ╰──── help: Add `await` or handle rejection.\n\
+\n\
+Found 1 warning and 2 errors.\n\
+Finished in 6ms on 2 files with 101 rules using 10 threads.\n";
+
+    let res = JsDiagTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "oxlint",
+            args: &s(&["--type-aware"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(out.len() < raw.len());
+    assert!(!out.contains("╭─["), "box gutter should be stripped: {out}");
+    assert!(
+        !out.contains("─────────"),
+        "underline should be stripped: {out}"
+    );
+    assert!(
+        out.contains("err src/app.ts (x2, lines 5:1, 12:3) eslint(no-debugger)"),
+        "got: {out}"
+    );
+    assert!(
+        out.contains("help: Remove the debugger statement"),
+        "got: {out}"
+    );
+    assert!(
+        out.contains("warn src/server.ts:22:7 typescript-eslint(no-floating-promises)"),
+        "got: {out}"
+    );
+    assert!(out.contains("Found 1 warning and 2 errors."), "got: {out}");
+}
+
+#[test]
+fn oxfmt_check_compacts_clean_and_dirty_outputs() {
+    use tokrim::transformer::jsdiag::JsDiagTransformer;
+
+    let clean = "Checking formatting...\nAll matched files use the correct format.\n";
+    let clean_res = JsDiagTransformer.transform(
+        clean.as_bytes(),
+        &TransformContext {
+            tool: "oxfmt",
+            args: &s(&["--check"]),
+        },
+    );
+    assert_eq!(
+        String::from_utf8(clean_res.output).unwrap(),
+        "oxfmt --check: ok (all files formatted)\n"
+    );
+
+    let dirty = "\
+Checking formatting...\n\
+src/a.ts\n\
+src/b.ts\n\
+Format issues found in above 2 files.\n";
+    let dirty_res = JsDiagTransformer.transform(
+        dirty.as_bytes(),
+        &TransformContext {
+            tool: "oxfmt",
+            args: &s(&["--check"]),
+        },
+    );
+    let out = String::from_utf8(dirty_res.output).unwrap();
+    assert!(dirty_res.compacted);
+    assert!(
+        out.contains("oxfmt --check: 2 file(s) need formatting"),
+        "got: {out}"
+    );
+    assert!(out.contains("src/a.ts"));
+    assert!(out.contains("src/b.ts"));
+}
+
+#[test]
+fn playwright_test_strips_passes_and_preserves_failures_and_attachments() {
+    use tokrim::transformer::jstest::JsTestTransformer;
+
+    let raw = "\
+Running 5 tests using 3 workers\n\
+···F·\n\
+  [1/5] chromium > checkout.spec.ts > purchase flow ............ PASSED\n\
+  -  2 [chromium] › auth.spec.ts:12:5 › skipped test\n\
+  1) [chromium] › cart.spec.ts:42:5 › should update quantity ───────────\n\
+    Error: Timed out 5000ms waiting for expect(locator).toHaveText(expected)\n\
+    Locator: locator('.cart-total-price')\n\
+    Expected string: \"$45.00\"\n\
+    Received string: \"$30.00\"\n\
+    at cart.spec.ts:48:5\n\
+    at Runner.run (/repo/node_modules/playwright-core/lib/runner.js:10:2)\n\
+    Attachments:\n\
+      - screenshot ── test-results/cart/test-failed-1.png\n\
+  1 failed\n\
+    cart.spec.ts:42:5 › should update quantity\n\
+  3 passed (12.4s)\n";
+
+    let res = JsTestTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "playwright",
+            args: &s(&["test"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(!out.contains("···F·"), "dot grid should be stripped: {out}");
+    assert!(
+        !out.contains("PASSED"),
+        "passing row should be stripped: {out}"
+    );
+    assert!(
+        !out.contains("skipped test"),
+        "skipped row should be stripped: {out}"
+    );
+    assert!(
+        !out.contains("node_modules/playwright-core"),
+        "internal frame should be stripped: {out}"
+    );
+    assert!(out.contains("cart.spec.ts:42:5"));
+    assert!(out.contains("Expected string: \"$45.00\""));
+    assert!(out.contains("Received string: \"$30.00\""));
+    assert!(out.contains("at cart.spec.ts:48:5"));
+    assert!(out.contains("test-results/cart/test-failed-1.png"));
+    assert!(out.contains("1 failed"));
+    assert!(out.contains("3 passed (12.4s)"));
+}
+
+#[test]
+fn jspkg_delegates_oxlint_and_playwright_outputs_and_gradle_omits_skipped() {
+    use tokrim::transformer::build::BuildTransformer;
+    use tokrim::transformer::jspkg::JsPkgTransformer;
+
+    let oxlint_raw = "\
+  ✖ eslint(no-debugger): `debugger` statement is not allowed\n\
+   ╭─[src/app.ts:5:1]\n\
+ 5 │ debugger;\n\
+   ╰──── help: Remove it\n\
+Found 0 warnings and 1 error.\n\
+Finished in 4ms on 1 file.\n";
+    let res = JsPkgTransformer.transform(
+        oxlint_raw.as_bytes(),
+        &TransformContext {
+            tool: "bunx",
+            args: &s(&["oxlint"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(
+        out.contains("err src/app.ts:5:1 eslint(no-debugger)"),
+        "got: {out}"
+    );
+
+    let gradle_raw = "\
+> Task :app:preBuild UP-TO-DATE\n\
+> Task :app:preDebugBuild SKIPPED\n\
+> Task :app:compileDebugKotlin\n\
+BUILD SUCCESSFUL in 2s\n";
+    let gr = BuildTransformer.transform(
+        gradle_raw.as_bytes(),
+        &TransformContext {
+            tool: "gradlew",
+            args: &s(&["assembleDebug"]),
+        },
+    );
+    let gout = String::from_utf8(gr.output).unwrap();
+    assert!(gr.compacted);
+    assert!(!gout.contains("SKIPPED"), "got: {gout}");
+    assert!(!gout.contains("UP-TO-DATE"), "got: {gout}");
+    assert!(gout.contains("compileDebugKotlin"));
+    assert!(gout.contains("BUILD SUCCESSFUL"));
+}
