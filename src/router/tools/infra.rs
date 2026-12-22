@@ -6,7 +6,12 @@
 /// without `--out-format`, `--fix`, `--help`, or `--version` is allowlisted.
 pub(in crate::router) fn golangci_lint_should_bypass(args: &[String]) -> bool {
     let mut sub: Option<&str> = None;
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--fix" | "--out-format" | "--output.json.path"
@@ -14,6 +19,10 @@ pub(in crate::router) fn golangci_lint_should_bypass(args: &[String]) -> bool {
             || arg.starts_with("--output.")
         {
             return true;
+        }
+        if matches!(arg.as_str(), "-c" | "--config" | "--timeout") {
+            skip_next = true;
+            continue;
         }
         if sub.is_none() && !arg.starts_with('-') {
             sub = Some(arg.as_str());
@@ -24,13 +33,13 @@ pub(in crate::router) fn golangci_lint_should_bypass(args: &[String]) -> bool {
 }
 
 /// Returns true when `terraform` / `tofu` should bypass compaction — only `plan`, `validate`,
-/// `show`, and `output` without `-json`, `-no-color`, `--help`, or `--version` are allowlisted.
+/// `show`, and `output` without `-json`, `-raw`, `-out`, `--help`, or `--version` are allowlisted.
 pub(in crate::router) fn terraform_should_bypass(args: &[String]) -> bool {
     let mut sub: Option<&str> = None;
     for arg in args {
         if matches!(
             arg.as_str(),
-            "--help" | "-h" | "--version" | "-version" | "-json" | "-out"
+            "--help" | "-h" | "--version" | "-version" | "-json" | "-raw" | "-out"
         ) || arg.starts_with("-out=")
         {
             return true;
@@ -98,12 +107,17 @@ pub(in crate::router) fn aws_should_bypass(args: &[String]) -> bool {
     !read_only
 }
 
-/// Returns true when `gcloud` should bypass compaction — only read-only `list`/`describe`
+/// Returns true when `gcloud` should bypass compaction — only read-only `list`/`describe`/`get-value`
 /// invocations explicitly requesting JSON (`--format=json`) are allowlisted.
 pub(in crate::router) fn gcloud_should_bypass(args: &[String]) -> bool {
     let mut has_json = false;
-    let mut has_readonly_verb = false;
+    let mut positionals: Vec<&str> = Vec::new();
+    let mut skip_next = false;
     for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if matches!(
             arg.as_str(),
             "--help" | "-h" | "--version" | "-v" | "--filter"
@@ -113,20 +127,38 @@ pub(in crate::router) fn gcloud_should_bypass(args: &[String]) -> bool {
         }
         if arg == "--format=json" {
             has_json = true;
+            continue;
         } else if arg.starts_with("--format=") {
             return true;
         }
-        if matches!(arg.as_str(), "list" | "describe" | "get-value") {
-            has_readonly_verb = true;
+        if matches!(
+            arg.as_str(),
+            "--project" | "--zone" | "--region" | "--account"
+        ) {
+            skip_next = true;
+            continue;
+        }
+        if !arg.starts_with('-') {
+            positionals.push(arg.as_str());
         }
     }
-    !(has_json && has_readonly_verb)
+    // Check that the last command verb (and not an arbitrary flag value or mutating verb) is read-only.
+    let has_mutating = positionals.iter().any(|p| {
+        matches!(
+            *p,
+            "delete" | "create" | "update" | "set" | "remove" | "rm" | "cp" | "mv" | "deploy"
+        )
+    });
+    let has_readonly_verb = positionals
+        .iter()
+        .any(|p| matches!(*p, "list" | "describe" | "get-value"));
+    !(has_json && has_readonly_verb && !has_mutating)
 }
 
 /// Returns true when `az` should bypass compaction — only read-only `list`/`show` invocations
 /// without `--query` or non-json `--output`/`-o` are allowlisted.
 pub(in crate::router) fn az_should_bypass(args: &[String]) -> bool {
-    let mut has_readonly_verb = false;
+    let mut positionals: Vec<&str> = Vec::new();
     let mut output_fmt: Option<&str> = None;
     let mut skip_next = false;
 
@@ -149,8 +181,15 @@ pub(in crate::router) fn az_should_bypass(args: &[String]) -> bool {
             output_fmt = Some(fmt);
             continue;
         }
-        if matches!(arg.as_str(), "list" | "show") {
-            has_readonly_verb = true;
+        if matches!(
+            arg.as_str(),
+            "--name" | "-n" | "--resource-group" | "-g" | "--subscription" | "--ids"
+        ) {
+            skip_next = true;
+            continue;
+        }
+        if !arg.starts_with('-') {
+            positionals.push(arg.as_str());
         }
     }
     if let Some(fmt) = output_fmt
@@ -158,7 +197,14 @@ pub(in crate::router) fn az_should_bypass(args: &[String]) -> bool {
     {
         return true;
     }
-    !has_readonly_verb
+    let has_mutating = positionals.iter().any(|p| {
+        matches!(
+            *p,
+            "delete" | "create" | "update" | "set" | "remove" | "start" | "stop" | "restart"
+        )
+    });
+    let has_readonly_verb = positionals.iter().any(|p| matches!(*p, "list" | "show"));
+    !(has_readonly_verb && !has_mutating)
 }
 
 /// Returns true when `mvn`/`mvnw` should bypass compaction.
@@ -167,7 +213,15 @@ pub(in crate::router) fn mvn_should_bypass(args: &[String]) -> bool {
     for arg in args {
         if matches!(
             arg.as_str(),
-            "--help" | "-h" | "--version" | "-v" | "-q" | "--quiet" | "deploy" | "release:perform"
+            "--help"
+                | "-h"
+                | "--version"
+                | "-v"
+                | "-q"
+                | "--quiet"
+                | "deploy"
+                | "release:prepare"
+                | "release:perform"
         ) {
             return true;
         }
@@ -214,10 +268,27 @@ pub(in crate::router) fn cpp_build_should_bypass(tool: &str, args: &[String]) ->
         if tool == "ctest" && matches!(arg.as_str(), "-Q" | "--quiet" | "--show-only" | "-N") {
             return true;
         }
-        if tool == "make" && matches!(arg.as_str(), "-s" | "--silent" | "--quiet" | "install") {
+        if tool == "make"
+            && matches!(
+                arg.as_str(),
+                "-s" | "--silent"
+                    | "--quiet"
+                    | "-n"
+                    | "--dry-run"
+                    | "--just-print"
+                    | "-p"
+                    | "--print-data-base"
+                    | "install"
+                    | "uninstall"
+                    | "clean"
+            )
+        {
             return true;
         }
-        if tool == "ninja" && matches!(arg.as_str(), "-t" | "install") {
+        if tool == "ninja"
+            && (matches!(arg.as_str(), "-t" | "-n" | "--dry-run" | "install")
+                || arg.starts_with("-t"))
+        {
             return true;
         }
     }

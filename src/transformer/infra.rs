@@ -131,6 +131,7 @@ fn compact_terraform(input: &str) -> String {
     let mut refreshed_count = 0usize;
     let mut in_legend = false;
     let mut in_resource_block = false;
+    let mut diff_nest_depth: usize = 0;
     let mut in_diag_block = false;
     let mut hidden_unchanged = 0usize;
     let mut known_after_apply = 0usize;
@@ -244,13 +245,43 @@ fn compact_terraform(input: &str) -> String {
                 || trimmed.starts_with("Changes to Outputs:")
                 || trimmed.starts_with("Error:")
                 || trimmed.starts_with("Warning:")
+                || trimmed.starts_with("Note:")
                 || trimmed.starts_with("────────")
             {
                 in_resource_block = false;
+                diff_nest_depth = 0;
             } else if is_diff_line || is_block_edge {
                 if trimmed.starts_with("+ ") && trimmed.ends_with("= (known after apply)") {
                     known_after_apply += 1;
                     continue;
+                }
+                let after_prefix = trimmed
+                    .strip_prefix("+/− ")
+                    .or_else(|| trimmed.strip_prefix("-/+ "))
+                    .or_else(|| trimmed.strip_prefix("+/- "))
+                    .or_else(|| trimmed.strip_prefix("+ "))
+                    .or_else(|| trimmed.strip_prefix("- "))
+                    .or_else(|| trimmed.strip_prefix("~ "))
+                    .unwrap_or(trimmed);
+                let is_top_block_edge = after_prefix.starts_with("resource ")
+                    || after_prefix.starts_with("data ")
+                    || after_prefix.starts_with("module ");
+                if is_diff_line
+                    && !is_block_edge
+                    && !is_top_block_edge
+                    && (trimmed.ends_with('{') || trimmed.ends_with('['))
+                {
+                    diff_nest_depth += 1;
+                } else if trimmed == "}" || trimmed == "}," || trimmed == "]" || trimmed == "]," {
+                    diff_nest_depth = diff_nest_depth.saturating_sub(1);
+                }
+                out.push_str(line);
+                out.push('\n');
+                continue;
+            } else if diff_nest_depth > 0 {
+                // Keep nested child attributes inside added/removed/changed blocks.
+                if trimmed.ends_with('{') || trimmed.ends_with('[') {
+                    diff_nest_depth += 1;
                 }
                 out.push_str(line);
                 out.push('\n');

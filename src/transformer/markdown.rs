@@ -41,39 +41,51 @@ pub fn compact_with_options(input: &str, strip_bot_footers: bool) -> String {
         return String::new();
     }
     let mut out = String::with_capacity(input.len());
-    let mut in_fence: Option<char> = None;
+    let mut in_fence: Option<(char, usize)> = None;
     let mut in_comment = false;
     let mut in_svg = false;
 
     for line in input.split_inclusive('\n') {
         let trimmed = line.trim_start();
 
-        // 1. Protect fenced code blocks (` ``` ` or `~~~`) so code examples/diffs are never mangled.
-        if let Some(fence_ch) = in_fence {
+        // 1. Protect fenced code blocks (` ``` ` or `~~~`) per CommonMark length rules
+        // so inner shorter fences cannot prematurely close outer fences.
+        if let Some((fence_ch, fence_len)) = in_fence {
             out.push_str(line);
-            if trimmed.starts_with(fence_ch)
-                && trimmed.chars().take_while(|&c| c == fence_ch).count() >= 3
-            {
+            let close_len = trimmed.chars().take_while(|&c| c == fence_ch).count();
+            if close_len >= fence_len && trimmed[close_len..].trim().is_empty() {
                 in_fence = None;
             }
             continue;
         }
         if !in_comment && !in_svg && (trimmed.starts_with("```") || trimmed.starts_with("~~~")) {
             let ch = trimmed.chars().next().unwrap();
-            in_fence = Some(ch);
+            let len = trimmed.chars().take_while(|&c| c == ch).count();
+            in_fence = Some((ch, len));
             out.push_str(line);
             continue;
         }
 
         // 2. Track multi-line HTML comments `<!-- ... -->` (often bot telemetry)
         if in_comment {
-            if line.contains("-->") {
+            if let Some(pos) = line.find("-->") {
                 in_comment = false;
+                let trailing = line[pos + 3..].trim();
+                if !trailing.is_empty() {
+                    out.push_str(trailing);
+                    out.push('\n');
+                }
             }
             continue;
         }
         if trimmed.starts_with("<!--") {
-            if !line.contains("-->") {
+            if let Some(pos) = line.find("-->") {
+                let trailing = line[pos + 3..].trim();
+                if !trailing.is_empty() {
+                    out.push_str(trailing);
+                    out.push('\n');
+                }
+            } else {
                 in_comment = true;
             }
             continue;
@@ -81,8 +93,13 @@ pub fn compact_with_options(input: &str, strip_bot_footers: bool) -> String {
 
         // 3. Track multi-line `<svg>...</svg>` blocks (zero-alloc ASCII case-insensitive check)
         if in_svg {
-            if contains_ascii_icase(line, b"</svg>") {
+            if let Some(pos) = line.to_ascii_lowercase().find("</svg>") {
                 in_svg = false;
+                let trailing = line[pos + 6..].trim();
+                if !trailing.is_empty() {
+                    out.push_str(trailing);
+                    out.push('\n');
+                }
             }
             continue;
         }

@@ -234,7 +234,16 @@ fn compact_cargo(input: &str) -> String {
 /// Compacts `cargo fmt --check` (`Diff in <file>:<line>:`) into a per-file hunk summary.
 /// Returns `None` when the input is not `rustfmt` check output.
 fn compact_cargo_fmt(input: &str) -> Option<String> {
-    if !input.lines().any(|l| l.starts_with("Diff in ")) {
+    if !input.lines().any(|l| {
+        let Some(rest) = l.strip_prefix("Diff in ") else {
+            return false;
+        };
+        let loc = rest.trim_end().trim_end_matches(':');
+        matches!(
+            loc.rsplit_once(':'),
+            Some((p, n)) if !p.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())
+        )
+    }) {
         return None;
     }
     let mut files: Vec<(String, Vec<String>)> = Vec::new();
@@ -247,7 +256,7 @@ fn compact_cargo_fmt(input: &str) -> Option<String> {
         };
         let loc = rest.trim_end_matches(':');
         let (path, line_no) = match loc.rsplit_once(':') {
-            Some((p, n)) if n.chars().all(|c| c.is_ascii_digit()) => (p, n),
+            Some((p, n)) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => (p, n),
             _ => (loc, ""),
         };
         total_hunks += 1;

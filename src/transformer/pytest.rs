@@ -154,12 +154,12 @@ fn compact_pytest(input: &str) -> String {
                 }
             }
             Section::SummaryInfo => {
-                // Skip redundant FAILED/ERROR summary lines when full ERRORS/FAILURES sections are present.
+                // Keep failure summary reasons (`FAILED ... - AssertionError: ...`) when no
+                // full ERRORS/FAILURES section is present (e.g. `pytest --tb=no`).
                 if !has_failures_or_errors
                     && (trimmed.starts_with("FAILED ") || trimmed.starts_with("ERROR "))
                 {
-                    let concise = trimmed.split(" - ").next().unwrap_or(trimmed);
-                    out.push_str(concise);
+                    out.push_str(trimmed);
                     out.push('\n');
                 }
             }
@@ -187,21 +187,27 @@ fn compact_pytest(input: &str) -> String {
         } else {
             // Surface up to 2 folded unique warning messages on passing runs so agents
             // don't spend a full `read_file` turn inspecting `.raw` just to check warnings.
-            let shown = warnings
+            let project_warnings: Vec<_> = warnings
                 .iter()
                 .filter(|(msg, _)| {
                     (msg.contains("Warning:") || msg.contains("warning:"))
                         && !msg.contains("site-packages")
                 })
-                .take(2);
+                .collect();
             let mut emitted = 0usize;
-            for (msg, count) in shown {
+            for (msg, count) in project_warnings.iter().take(2) {
                 emitted += 1;
                 if *count > 1 {
                     out.push_str(&format!("warning: {msg} (x{count})\n"));
                 } else {
                     out.push_str(&format!("warning: {msg}\n"));
                 }
+            }
+            if project_warnings.len() > 2 {
+                out.push_str(&format!(
+                    "... (+{} more warnings)\n",
+                    project_warnings.len() - 2
+                ));
             }
             if emitted == 0 && !summary_line.contains("warning") {
                 let unique = warnings.len();

@@ -287,10 +287,19 @@ fn compact_ls_long_line(line: &str) -> Option<String> {
     let size = parts.next()?;
     let _date1 = parts.next()?;
     let _date2 = parts.next()?;
-    let _date3 = parts.next()?;
+    // Handle both ISO (`2026-12-21 20:30`, 2 tokens) and POSIX (`Dec 21 20:30`, 3 tokens).
+    let name_token_idx = if _date1.len() == 10
+        && _date1.as_bytes().get(4) == Some(&b'-')
+        && _date1.as_bytes().get(7) == Some(&b'-')
+    {
+        7
+    } else {
+        let _date3 = parts.next()?;
+        8
+    };
 
     // Extract remainder from `line` preserving spaces inside filenames and `-> target`.
-    let name_start = find_nth_token_offset(line, 8)?;
+    let name_start = find_nth_token_offset(line, name_token_idx)?;
     let name = line[name_start..].trim_end();
     if name.is_empty() {
         return None;

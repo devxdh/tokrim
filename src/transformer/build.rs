@@ -111,7 +111,13 @@ fn compact_ctest(input: &str) -> String {
             test_buf.clear();
             continue;
         }
-        if trimmed.contains(" Test ") && trimmed.contains("Failed") {
+        if trimmed.contains(" Test ")
+            && (trimmed.contains("Failed")
+                || trimmed.contains("***Timeout")
+                || trimmed.contains("***Exception")
+                || trimmed.contains("***Bad command")
+                || trimmed.contains("***Not Run"))
+        {
             saw_ctest = true;
             failed += 1;
             out.push_str(&format_ctest_fail_header(trimmed));

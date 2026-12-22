@@ -170,9 +170,24 @@ fn remove_hook_from_array(
         return Ok(InitOutcome::AlreadyPresent(path.to_path_buf()));
     };
 
-    let before = arr.len();
-    arr.retain(|entry| !has_hook_command(&entry.to_string(), hook_target));
-    if arr.len() == before {
+    let mut changed = false;
+    arr.retain_mut(|entry| {
+        if let Some(inner) = entry.get_mut("hooks").and_then(|v| v.as_array_mut()) {
+            let inner_before = inner.len();
+            inner.retain(|h| !has_hook_command(&h.to_string(), hook_target));
+            if inner.len() != inner_before {
+                changed = true;
+            }
+            !inner.is_empty()
+        } else {
+            let remove = has_hook_command(&entry.to_string(), hook_target);
+            if remove {
+                changed = true;
+            }
+            !remove
+        }
+    });
+    if !changed {
         return Ok(InitOutcome::AlreadyPresent(path.to_path_buf()));
     }
     if dry_run {
@@ -183,10 +198,33 @@ fn remove_hook_from_array(
 }
 
 fn has_hook_command(content: &str, hook_target: &str) -> bool {
-    content.contains(&format!("tkr hook {}", hook_target))
-        || content.contains(&format!("tkr\\\" hook {}", hook_target))
-        || content.contains(&format!("tkr.exe hook {}", hook_target))
-        || content.contains(&format!("tkr.exe\\\" hook {}", hook_target))
+    let patterns = [
+        format!("tkr hook {}", hook_target),
+        format!("tkr\\\" hook {}", hook_target),
+        format!("tkr.exe hook {}", hook_target),
+        format!("tkr.exe\\\" hook {}", hook_target),
+    ];
+    patterns.iter().any(|pat| {
+        let mut search = content;
+        while let Some(idx) = search.find(pat.as_str()) {
+            let before_ok = idx == 0
+                || matches!(
+                    search.as_bytes()[idx - 1],
+                    b'"' | b'\'' | b' ' | b'/' | b'\\' | b':'
+                );
+            let after_idx = idx + pat.len();
+            let after_ok = after_idx >= search.len()
+                || matches!(
+                    search.as_bytes()[after_idx],
+                    b'"' | b'\'' | b' ' | b'\t' | b'\r' | b'\n' | b',' | b'}' | b']'
+                );
+            if before_ok && after_ok {
+                return true;
+            }
+            search = &search[after_idx..];
+        }
+        false
+    })
 }
 
 fn apply_hook_agy(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {

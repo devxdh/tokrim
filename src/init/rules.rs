@@ -161,31 +161,65 @@ pub fn wrap_tagged_block(tag: &str, header: &str, block: &str) -> String {
     )
 }
 
-/// Finds `<!-- <tag>:start ... -->` through `<!-- <tag>:end -->` in `content`.
+/// Finds `<!-- <tag>:start ... -->` through `<!-- <tag>:end -->` in `content`,
+/// ignoring markers inside fenced Markdown code blocks.
 /// Returns `(start_byte, end_byte_exclusive, optional_version)`.
 pub fn find_tagged_block(content: &str, tag: &str) -> Option<(usize, usize, Option<String>)> {
     let start_prefix = format!("<!-- {tag}:start");
     let end_marker = format!("<!-- {tag}:end -->");
 
-    let start_idx = content.find(&start_prefix)?;
-    let after_prefix = &content[start_idx + start_prefix.len()..];
-    let open_end_rel = after_prefix.find("-->")?;
-    let header_attrs = after_prefix[..open_end_rel].trim();
-    let version = header_attrs
-        .split_whitespace()
-        .find_map(|tok| tok.strip_prefix("version="))
-        .map(str::to_string);
+    let mut offset = 0usize;
+    let mut fence: Option<(char, usize)> = None;
+    let mut found_start: Option<(usize, Option<String>)> = None;
 
-    let search_from = start_idx + start_prefix.len() + open_end_rel + 3;
-    let end_rel = content[search_from..].find(&end_marker)?;
-    let mut end_idx = search_from + end_rel + end_marker.len();
-    if content[end_idx..].starts_with('\r') {
-        end_idx += 1;
+    for raw_line in content.split_inclusive('\n') {
+        let line_no_eol = raw_line.trim_end_matches(['\r', '\n']);
+        let trimmed = line_no_eol.trim_start();
+        if let Some((fc, flen)) = fence {
+            let close_len = trimmed.chars().take_while(|&c| c == fc).count();
+            if close_len >= flen && trimmed[close_len..].trim().is_empty() {
+                fence = None;
+            }
+            offset += raw_line.len();
+            continue;
+        }
+        let first_ch = trimmed.chars().next();
+        if matches!(first_ch, Some('`' | '~')) {
+            let fc = first_ch.unwrap();
+            let flen = trimmed.chars().take_while(|&c| c == fc).count();
+            if flen >= 3 {
+                fence = Some((fc, flen));
+                offset += raw_line.len();
+                continue;
+            }
+        }
+
+        if let Some((start_idx, version)) = &found_start {
+            if let Some(end_rel) = raw_line.find(&end_marker) {
+                let mut end_idx = offset + end_rel + end_marker.len();
+                if content[end_idx..].starts_with('\r') {
+                    end_idx += 1;
+                }
+                if content[end_idx..].starts_with('\n') {
+                    end_idx += 1;
+                }
+                return Some((*start_idx, end_idx, version.clone()));
+            }
+        } else if let Some(s_rel) = raw_line.find(&start_prefix) {
+            let start_idx = offset + s_rel;
+            let after_prefix = &raw_line[s_rel + start_prefix.len()..];
+            if let Some(open_end_rel) = after_prefix.find("-->") {
+                let header_attrs = after_prefix[..open_end_rel].trim();
+                let version = header_attrs
+                    .split_whitespace()
+                    .find_map(|tok| tok.strip_prefix("version="))
+                    .map(str::to_string);
+                found_start = Some((start_idx, version));
+            }
+        }
+        offset += raw_line.len();
     }
-    if content[end_idx..].starts_with('\n') {
-        end_idx += 1;
-    }
-    Some((start_idx, end_idx, version))
+    None
 }
 
 /// Removes a tagged HTML block from `content`, returning `None` if the tag is absent.

@@ -348,7 +348,8 @@ fn parse_kb_size(line: &str) -> Option<f64> {
     let before = line.split(" │ gzip:").next()?;
     let mut parts = before.split_whitespace().rev();
     let unit = parts.next()?;
-    let num: f64 = parts.next()?.parse().ok()?;
+    let num_raw = parts.next()?;
+    let num: f64 = num_raw.replace(',', "").parse().ok()?;
     match unit {
         "kB" | "KB" => Some(num),
         "MB" => Some(num * 1024.0),

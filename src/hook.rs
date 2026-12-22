@@ -186,6 +186,11 @@ pub fn rewrite_command(cmd: &str) -> Option<String> {
     let mut changed = false;
     for (seg, sep) in segments {
         let seg_trimmed = seg.trim();
+        if seg_trimmed.is_empty() {
+            out.push_str(seg);
+            out.push_str(sep);
+            continue;
+        }
         let leading = &seg[..seg.len() - seg.trim_start().len()];
         let trailing = &seg[seg.trim_end().len()..];
         out.push_str(leading);
@@ -227,65 +232,25 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         (first, &tokens[1..])
     };
 
-    let tool_base = tool_str
-        .strip_suffix(".exe")
-        .unwrap_or(tool_str)
-        .to_ascii_lowercase();
-    let tool = match tool_base.as_str() {
-        "gh" => TargetTool::Gh,
-        "glab" => TargetTool::Glab,
-        "kubectl" => TargetTool::Kubectl,
-        "docker" => TargetTool::Docker,
-        "git" => TargetTool::Git,
-        "pytest" => TargetTool::Pytest,
-        "ruff" => TargetTool::Ruff,
-        "mypy" => TargetTool::Mypy,
-        "pip" | "pip3" => TargetTool::Pip,
-        "uv" => TargetTool::Uv,
-        "cargo" => TargetTool::Cargo,
-        "go" => TargetTool::Go,
-        "golangci-lint" => TargetTool::GolangciLint,
-        "terraform" => TargetTool::Terraform,
-        "tofu" => TargetTool::Tofu,
-        "aws" => TargetTool::Aws,
-        "gcloud" => TargetTool::Gcloud,
-        "az" => TargetTool::Az,
-        "mvn" | "mvnw" => TargetTool::Mvn,
-        "gradle" | "gradlew" => TargetTool::Gradle,
-        "ctest" => TargetTool::Ctest,
-        "make" => TargetTool::Make,
-        "ninja" => TargetTool::Ninja,
-        "vitest" => TargetTool::Vitest,
-        "jest" => TargetTool::Jest,
-        "bun" => TargetTool::Bun,
-        "node" => TargetTool::Node,
-        "tsc" => TargetTool::Tsc,
-        "eslint" => TargetTool::Eslint,
-        "biome" => TargetTool::Biome,
-        "prettier" => TargetTool::Prettier,
-        "npm" => TargetTool::Npm,
-        "npx" => TargetTool::Npx,
-        "pnpm" => TargetTool::Pnpm,
-        "yarn" => TargetTool::Yarn,
-        "vite" => TargetTool::Vite,
-        "esbuild" => TargetTool::Esbuild,
-        "next" => TargetTool::Next,
-        "curl" => TargetTool::Curl,
-        "wget" => TargetTool::Wget,
-        "rg" => TargetTool::Rg,
-        "grep" => TargetTool::Grep,
-        "find" => TargetTool::Find,
-        "ls" => TargetTool::Ls,
-        "tree" => TargetTool::Tree,
-        _ => return None,
-    };
+    let tool = TargetTool::from_name(tool_str);
 
-    if router::should_bypass(tool, tool_args) {
+    if tool == TargetTool::Unknown || router::should_bypass(tool, tool_args) {
         return None;
     }
 
     let rest = if first_name.eq_ignore_ascii_case("rtk") {
-        trimmed.strip_prefix(first)?.trim_start()
+        trimmed
+            .strip_prefix(first)
+            .or_else(|| {
+                let mut quote_iter = trimmed.char_indices();
+                let q = quote_iter.next()?.1;
+                if q != '"' && q != '\'' {
+                    return None;
+                }
+                let end = trimmed[1..].find(q)? + 2;
+                Some(&trimmed[end..])
+            })?
+            .trim_start()
     } else {
         trimmed
     };

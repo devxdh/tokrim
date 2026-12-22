@@ -111,11 +111,14 @@ pub fn default_stats_path() -> PathBuf {
 
 /// Appends one `(raw_bytes, compacted_bytes)` entry to `path` (legacy 2-column format).
 pub fn record_to_path(path: &Path, raw_bytes: usize, compacted_bytes: usize) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
         fs::create_dir_all(parent)?;
     }
+    let line = format!("{raw_bytes}\t{compacted_bytes}\n");
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    writeln!(file, "{}\t{}", raw_bytes, compacted_bytes)
+    file.write_all(line.as_bytes())
 }
 
 /// Appends one `(raw_bytes, compacted_bytes, tool)` entry to `path` (3-column format).
@@ -152,17 +155,17 @@ pub fn record_run_at_to_path(
     spilled: bool,
     unix_secs: u64,
 ) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
         fs::create_dir_all(parent)?;
     }
     let safe_tool = tool.replace(['\t', '\n', '\r'], "");
     let spill_flag = if spilled { 1 } else { 0 };
+    // Format into a single buffer so O_APPEND writes each row in one atomic syscall.
+    let line = format!("{raw_bytes}\t{compacted_bytes}\t{safe_tool}\t{spill_flag}\t{unix_secs}\n");
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    writeln!(
-        file,
-        "{}\t{}\t{}\t{}\t{}",
-        raw_bytes, compacted_bytes, safe_tool, spill_flag, unix_secs
-    )
+    file.write_all(line.as_bytes())
 }
 
 /// Reads and sums all recorded entries from `path`.
@@ -359,6 +362,7 @@ pub fn run_stats(args: &[String]) -> i32 {
         stats.total = total;
         stats.total_spills = spills;
         stats.legacy_runs = 0;
+        stats.untimestamped_runs = 0;
     }
 
     if as_json {
@@ -643,7 +647,13 @@ pub fn parse_since(raw: &str) -> Result<(String, Option<u64>), String> {
             "invalid --since value '{raw}' (expected e.g. 24h, 7d, 30d, 60m, or all)"
         ));
     }
-    let (num_str, unit) = trimmed.split_at(trimmed.len() - 1);
+    let Some(unit_char) = trimmed.chars().next_back() else {
+        return Err(format!(
+            "invalid --since value '{raw}' (expected e.g. 24h, 7d, 30d, 60m, or all)"
+        ));
+    };
+    let num_str = &trimmed[..trimmed.len() - unit_char.len_utf8()];
+    let unit = &trimmed[trimmed.len() - unit_char.len_utf8()..];
     let n: u64 = num_str.parse().map_err(|_| {
         format!("invalid --since value '{raw}' (expected e.g. 24h, 7d, 30d, 60m, or all)")
     })?;
@@ -679,8 +689,8 @@ pub fn parse_rate(raw: &str) -> Result<RateSpec, String> {
     }
 
     let normalized = lower
-        .strip_prefix("gemini-")
-        .or_else(|| lower.strip_prefix("gemini-4-"))
+        .strip_prefix("gemini-4-")
+        .or_else(|| lower.strip_prefix("gemini-"))
         .or_else(|| lower.strip_prefix("claude-"))
         .or_else(|| lower.strip_prefix("gpt-"))
         .unwrap_or(&lower);
@@ -717,7 +727,7 @@ fn parse_flag_value(args: &[String], flag: &str) -> Option<String> {
     let prefix = format!("{flag}=");
     let mut i = 0;
     while i < args.len() {
-        if args[i] == flag && i + 1 < args.len() {
+        if args[i] == flag && i + 1 < args.len() && !args[i + 1].starts_with('-') {
             return Some(args[i + 1].clone());
         }
         if let Some(val) = args[i].strip_prefix(&prefix) {

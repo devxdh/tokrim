@@ -308,6 +308,29 @@ impl HtmlScanState {
     }
 }
 
+/// Strips a single outer `<code ...>...</code>` wrapper inside `<pre>` without
+/// interpreting inner HTML tags or code content, returning any detected fence language.
+fn strip_pre_code_wrapper(raw: &str) -> (Option<String>, &str) {
+    let trimmed = raw.trim_start();
+    if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("<code") {
+        let next_b = trimmed.as_bytes().get(5).copied().unwrap_or(0);
+        if (next_b == b'>' || next_b.is_ascii_whitespace())
+            && let Some(gt) = memchr(b'>', trimmed.as_bytes())
+        {
+            let lang = extract_code_language(&trimmed[1..gt]);
+            let after_open = &trimmed[gt + 1..];
+            let end_trimmed = after_open.trim_end();
+            if end_trimmed.len() >= 7
+                && end_trimmed[end_trimmed.len() - 7..].eq_ignore_ascii_case("</code>")
+            {
+                return (lang, &end_trimmed[..end_trimmed.len() - 7]);
+            }
+            return (lang, after_open);
+        }
+    }
+    (None, raw)
+}
+
 /// Converts an HTML fragment into clean Markdown while skipping noise subtrees.
 fn html_to_markdown(html: &str) -> String {
     let mut state = HtmlScanState::new(html.len() / 2);
@@ -358,6 +381,34 @@ fn html_to_markdown(html: &str) -> String {
                 }
             }
             continue;
+        }
+
+        if state.in_pre {
+            // Inside `<pre>`, treat text literally except outer `<code ...></code>` and `</pre>`
+            // so generics like `Vec<String>` or literal `<script>` examples are never corrupted.
+            if let Some(end_pos) = find_closing_tag_ci(&html[i..], "pre") {
+                let with_close = &html[i..i + end_pos];
+                let raw_pre = with_close
+                    .rfind('<')
+                    .map(|p| &with_close[..p])
+                    .unwrap_or(with_close);
+                let (lang, inner) = strip_pre_code_wrapper(raw_pre);
+                if let Some(lang) = lang
+                    && state.out.ends_with("```\n")
+                {
+                    state.out.pop();
+                    state.out.push_str(&lang);
+                    state.out.push('\n');
+                }
+                let decoded = decode_entities(inner);
+                state.out.push_str(&decoded);
+                i += end_pos;
+                state.handle_close_tag("pre");
+                continue;
+            }
+            let decoded = decode_entities(&html[i..]);
+            state.out.push_str(&decoded);
+            break;
         }
 
         if html[i..].starts_with("<!--") {

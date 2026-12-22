@@ -4,7 +4,8 @@ use std::borrow::Cow;
 
 use super::extract_tag_inner;
 
-/// Extracts an attribute value (`attr="val"`, `attr='val'`, or unquoted) from a raw tag.
+/// Extracts an attribute value (`attr="val"`, `attr='val'`, or unquoted) from a raw tag,
+/// decoding HTML entities in the returned value.
 pub(super) fn extract_attr(tag_raw: &str, attr: &str) -> Option<String> {
     let lower = tag_raw.to_ascii_lowercase();
     let pat = format!("{}=", attr);
@@ -13,21 +14,35 @@ pub(super) fn extract_attr(tag_raw: &str, attr: &str) -> Option<String> {
         let rel = lower[from..].find(&pat)?;
         let candidate = from + rel;
         let prev_ok = candidate == 0 || lower.as_bytes()[candidate - 1].is_ascii_whitespace();
-        if prev_ok {
+        let in_quotes = is_inside_quotes(&tag_raw[..candidate]);
+        if prev_ok && !in_quotes {
             break candidate;
         }
         from = candidate + pat.len();
     };
     let rest = tag_raw[idx + pat.len()..].trim_start();
     let quote = rest.chars().next()?;
-    if quote == '"' || quote == '\'' {
+    let val = if quote == '"' || quote == '\'' {
         let inner = &rest[1..];
         let end = inner.find(quote)?;
-        Some(inner[..end].to_string())
+        &inner[..end]
     } else {
         let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        Some(rest[..end].to_string())
+        &rest[..end]
+    };
+    Some(super::entities::decode_entities(val).into_owned())
+}
+
+fn is_inside_quotes(prefix: &str) -> bool {
+    let mut in_quote: Option<char> = None;
+    for ch in prefix.chars() {
+        match in_quote {
+            Some(q) if ch == q => in_quote = None,
+            None if ch == '"' || ch == '\'' => in_quote = Some(ch),
+            _ => {}
+        }
     }
+    in_quote.is_some()
 }
 
 /// Extracts `language-xxx` or `lang-xxx` from `<code class="...">`.

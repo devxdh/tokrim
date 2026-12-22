@@ -936,3 +936,79 @@ Ran 2 tests across 1 file. [27.00ms]\n";
     assert!(out.contains("4 !== 5"));
     assert!(out.contains("(fail) failing add"));
 }
+
+#[test]
+fn audit_transformer_regressions() {
+    use tokrim::transformer::build::BuildTransformer;
+    use tokrim::transformer::cargo::CargoTransformer;
+    use tokrim::transformer::infra::InfraTransformer;
+    use tokrim::transformer::jsdiag::JsDiagTransformer;
+
+    // 1. parse_tsc_header must not panic on numeric/non-ASCII filenames or misread line numbers.
+    let tsc_raw = "2322.ts(1,1): error TS2322: Type 'string' is not assignable to type 'number'.\n\
+                   é2322.ts(2,1): error TS2322: Type 'boolean' is not assignable to type 'number'.\n\
+                   src/app.ts(2322,5): error TS2322: Type 'null' is not assignable.\n";
+    let tsc_res = JsDiagTransformer.transform(
+        tsc_raw.as_bytes(),
+        &TransformContext {
+            tool: "tsc",
+            args: &[],
+        },
+    );
+    let tsc_out = String::from_utf8(tsc_res.output).unwrap();
+    assert!(tsc_out.contains("TS2322"));
+    assert!(!tsc_out.contains("(2322"));
+
+    // 2. cargo test output containing `Diff in ` prose must not be hijacked as cargo fmt.
+    let cargo_raw = "running 1 test\n\
+                     test foo ... FAILED\n\
+                     failures:\n\
+                     ---- foo stdout ----\n\
+                     Diff in expected vs actual:\n\
+                     thread 'foo' panicked at src/lib.rs:1:1\n\
+                     test result: FAILED. 0 passed; 1 failed\n";
+    let cargo_res = CargoTransformer.transform(
+        cargo_raw.as_bytes(),
+        &TransformContext {
+            tool: "cargo",
+            args: &s(&["test"]),
+        },
+    );
+    let cargo_out = String::from_utf8(cargo_res.output).unwrap();
+    assert!(cargo_out.contains("FAILED"));
+    assert!(!cargo_out.contains("cargo fmt --check"));
+
+    // 3. CTest must report Timeout / Exception as failures.
+    let ctest_raw = " 1/2 Test  #1: ok_case .......   Passed    0.01 sec\n\
+                     2/2 Test  #2: hang_case .....***Timeout   1.00 sec\n";
+    let ct_res = BuildTransformer.transform(
+        ctest_raw.as_bytes(),
+        &TransformContext {
+            tool: "ctest",
+            args: &[],
+        },
+    );
+    let ct_out = String::from_utf8(ct_res.output).unwrap();
+    assert!(ct_out.contains("hang_case"));
+    assert!(ct_out.contains("1 failed"));
+
+    // 4. Terraform must keep child attributes inside added/changed nested blocks.
+    let tf_nested = "  # aws_instance.web will be created\n\
+                     + resource \"aws_instance\" \"web\" {\n\
+                     + tags = {\n\
+                           \"Environment\" = \"prod\"\n\
+                           \"Owner\"       = \"platform\"\n\
+                       }\n\
+                     }\n\
+                     Plan: 1 to add, 0 to change, 0 to destroy.\n";
+    let tf_res = InfraTransformer.transform(
+        tf_nested.as_bytes(),
+        &TransformContext {
+            tool: "terraform",
+            args: &s(&["plan"]),
+        },
+    );
+    let tf_out = String::from_utf8(tf_res.output).unwrap();
+    assert!(tf_out.contains("\"Environment\" = \"prod\""));
+    assert!(tf_out.contains("\"Owner\"       = \"platform\""));
+}
