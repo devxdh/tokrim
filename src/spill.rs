@@ -266,8 +266,9 @@ fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Caps oversized outputs at `max_bytes` while prioritizing failure/error lines
-/// in the middle of logs so middle-of-run CI failures aren't silently sliced out.
+/// Caps oversized outputs at `max_bytes` while prioritizing distinct failure/error
+/// clusters across the log (instead of only the first matching line) so later CI
+/// failures aren't silently sliced out.
 pub fn error_focused_cap_utf8(bytes: &[u8], max_bytes: usize) -> Vec<u8> {
     if bytes.len() <= max_bytes {
         return bytes.to_vec();
@@ -275,34 +276,105 @@ pub fn error_focused_cap_utf8(bytes: &[u8], max_bytes: usize) -> Vec<u8> {
     let text = String::from_utf8_lossy(bytes);
     let lines: Vec<&str> = text.lines().collect();
 
-    if let Some(err_idx) = lines.iter().position(|l| is_error_line(l)) {
-        let head_budget = max_bytes / 4;
-        let err_budget = max_bytes / 2;
-        let tail_budget = max_bytes.saturating_sub(head_budget + err_budget);
+    let head_budget = max_bytes / 4;
+    let err_budget = max_bytes / 2;
+    let tail_budget = max_bytes.saturating_sub(head_budget + err_budget);
 
-        let head_end = floor_char_boundary(&text, head_budget);
-        let tail_start = ceil_char_boundary(&text, text.len().saturating_sub(tail_budget));
+    let head_end = floor_char_boundary(&text, head_budget);
+    let tail_start = ceil_char_boundary(&text, text.len().saturating_sub(tail_budget));
 
-        let ctx_start = err_idx.saturating_sub(5);
-        let ctx_end = (err_idx + 12).min(lines.len());
-        let mut err_slice = String::new();
-        for l in &lines[ctx_start..ctx_end] {
-            if err_slice.len() + l.len() + 1 > err_budget {
+    // Map each line to its byte offset so we can skip errors already inside head or tail.
+    let mut line_starts = Vec::with_capacity(lines.len());
+    let mut offset = 0usize;
+    for l in &lines {
+        line_starts.push(offset);
+        offset += l.len();
+        if text.as_bytes().get(offset) == Some(&b'\r') {
+            offset += 1;
+        }
+        if text.as_bytes().get(offset) == Some(&b'\n') {
+            offset += 1;
+        }
+    }
+
+    let head_lines = line_starts.partition_point(|&s| s < head_end);
+    let tail_line = line_starts.partition_point(|&s| s < tail_start);
+
+    // Collect error lines strictly between head and tail, grouping nearby ones into clusters.
+    let mut clusters: Vec<(usize, usize)> = Vec::new();
+    for (idx, line) in lines
+        .iter()
+        .enumerate()
+        .take(tail_line.min(lines.len()))
+        .skip(head_lines)
+    {
+        if is_error_line(line) {
+            match clusters.last_mut() {
+                Some((_, last_end)) if idx <= *last_end + 12 => {
+                    *last_end = idx;
+                }
+                _ => clusters.push((idx, idx)),
+            }
+        }
+    }
+
+    if !clusters.is_empty() {
+        let single = clusters.len() == 1;
+        let ctx_before = if single { 5 } else { 2 };
+        let ctx_after = if single { 12 } else { 4 };
+        let mut windows = String::new();
+        let mut last_emitted_end: usize = head_lines;
+        let mut used = 0usize;
+        let mut included_any = false;
+
+        for (c_start, c_end) in clusters {
+            let w_start = c_start.saturating_sub(ctx_before).max(last_emitted_end);
+            let w_end = (c_end + 1 + ctx_after).min(tail_line).min(lines.len());
+            if w_start >= w_end {
+                continue;
+            }
+            let sep = if w_start > last_emitted_end {
+                if included_any {
+                    format!(
+                        "... [tkr: skipped L{}-L{}] ...\n",
+                        last_emitted_end + 1,
+                        w_start
+                    )
+                } else {
+                    "... [tkr: skipped to error context] ...\n".to_string()
+                }
+            } else {
+                String::new()
+            };
+
+            let mut chunk = String::new();
+            for l in &lines[w_start..w_end] {
+                if used + chunk.len() + l.len() + 1 > err_budget {
+                    break;
+                }
+                chunk.push_str(l);
+                chunk.push('\n');
+            }
+            // Only emit a cluster if at least one actual error line fits in the budget.
+            if chunk.is_empty() || !chunk.lines().any(is_error_line) {
+                continue;
+            }
+            windows.push_str(&sep);
+            windows.push_str(&chunk);
+            used += chunk.len();
+            let emitted_lines = chunk.lines().count();
+            last_emitted_end = w_start + emitted_lines;
+            included_any = true;
+            if used >= err_budget {
                 break;
             }
-            err_slice.push_str(l);
-            err_slice.push('\n');
         }
 
-        // Only insert the middle error window if it isn't already covered by head or tail.
-        if !err_slice.is_empty()
-            && !text[..head_end].contains(lines[err_idx])
-            && !text[tail_start..].contains(lines[err_idx])
-        {
-            let mut out = Vec::with_capacity(max_bytes + 128);
+        if included_any {
+            let mut out = Vec::with_capacity(max_bytes + 192);
             out.extend_from_slice(&text.as_bytes()[..head_end]);
-            out.extend_from_slice(b"\n... [tkr: skipped to error context] ...\n");
-            out.extend_from_slice(err_slice.as_bytes());
+            out.push(b'\n');
+            out.extend_from_slice(windows.as_bytes());
             out.extend_from_slice(b"... [tkr: skipped to tail; inspect full raw file below] ...\n");
             out.extend_from_slice(&text.as_bytes()[tail_start..]);
             return out;
@@ -349,7 +421,7 @@ fn count_lines_and_errors(bytes: &[u8]) -> (usize, usize) {
 }
 
 /// Matches common compiler, test-runner, and CI failure markers without allocating.
-fn is_error_line(line: &str) -> bool {
+pub fn is_error_line(line: &str) -> bool {
     let b = line.as_bytes();
     contains_ascii_icase(b, b"error[")
         || contains_ascii_icase(b, b"error:")

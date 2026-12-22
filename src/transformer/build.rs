@@ -27,7 +27,7 @@ impl Transformer for BuildTransformer {
             "ctest" => compact_ctest(&text),
             "make" | "ninja" => compact_make_ninja(&text),
             "mvn" | "mvnw" | "gradle" | "gradlew" => compact_jvm(&text),
-            _ => text,
+            _ => text.into_owned(),
         };
         let out = cleaned.into_bytes();
         let compacted = out.len() != input.len() || out.as_slice() != input;

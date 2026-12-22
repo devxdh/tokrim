@@ -26,7 +26,7 @@ impl Transformer for PyToolTransformer {
             "mypy" => compact_mypy(&text),
             "pip" | "pip3" => compact_pip(&text),
             "uv" => compact_uv(&text),
-            _ => text.clone(),
+            _ => text.to_string(),
         };
 
         let out = cleaned.into_bytes();
