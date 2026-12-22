@@ -948,6 +948,92 @@ fn audit_security_and_bypass_regressions() {
 }
 
 #[test]
+fn pr3_untapped_routes_rg_files_tree_a_git_grep_graphql_and_curl_profiles() {
+    // rg --files / -l route to Pipeline::Fs; grep -l stays bypassed.
+    assert!(!should_bypass(TargetTool::Rg, &s(&["--files"])));
+    assert_eq!(
+        select_pipeline(TargetTool::Rg, &s(&["--files"]), b"src/main.rs\n"),
+        Pipeline::Fs
+    );
+    assert!(!should_bypass(TargetTool::Rg, &s(&["-l", "foo"])));
+    assert_eq!(
+        select_pipeline(TargetTool::Rg, &s(&["-l", "foo"]), b"src/main.rs\n"),
+        Pipeline::Fs
+    );
+    assert!(should_bypass(TargetTool::Grep, &s(&["-l", "foo"])));
+
+    // tree -a is now allowlisted (FsTransformer prunes .git while keeping dotfiles).
+    assert!(!should_bypass(TargetTool::Tree, &s(&["-a"])));
+
+    // git grep routes to Pipeline::Search; git grep -c / -l stay bypassed.
+    assert!(!should_bypass(TargetTool::Git, &s(&["grep", "foo"])));
+    assert_eq!(
+        select_pipeline(TargetTool::Git, &s(&["grep", "foo"]), b"src/a.rs:1:foo\n"),
+        Pipeline::Search
+    );
+    assert!(should_bypass(TargetTool::Git, &s(&["grep", "-l", "foo"])));
+
+    // Read-only gh api graphql is allowed; mutations stay bypassed.
+    assert!(!should_bypass(
+        TargetTool::Gh,
+        &s(&["api", "graphql", "-f", "query=query { viewer { login } }"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&[
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation { closeIssue(input:{}) { clientMutationId } }"
+        ])
+    ));
+
+    // gh api diff Accept header routes to Pipeline::Diff.
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Gh,
+            &s(&[
+                "api",
+                "-H",
+                "Accept: application/vnd.github.diff",
+                "repos/o/r/pulls/1"
+            ]),
+            b"diff --git a/a b/a\n"
+        ),
+        Pipeline::Diff
+    );
+
+    // URL-aware curl profiles for GitHub JSON, GitLab JSON, and raw Markdown.
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Curl,
+            &s(&["-sL", "https://api.github.com/repos/devxdh/tokrim"]),
+            b"{}"
+        ),
+        Pipeline::Json(JsonProfile::GitHub)
+    );
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Curl,
+            &s(&["-sL", "https://gitlab.com/api/v4/projects/1"]),
+            b"{}"
+        ),
+        Pipeline::Json(JsonProfile::GitLab)
+    );
+    assert_eq!(
+        select_pipeline(
+            TargetTool::Curl,
+            &s(&[
+                "-sL",
+                "https://raw.githubusercontent.com/devxdh/tokrim/main/README.md"
+            ]),
+            b"# tokrim\n"
+        ),
+        Pipeline::Markdown
+    );
+}
+
+#[test]
 fn git_allowlist_bypasses_mutations_and_routes_readonly_commands() {
     use tokrim::hook::rewrite_command;
 
@@ -1262,13 +1348,11 @@ fn rg_and_grep_routing_and_bypass() {
         &["--json", "foo"],
         &["-q", "foo"],
         &["-c", "foo"],
-        &["-l", "foo"],
         &["-rnq", "foo", "src/"],
         &["-o", "foo", "src/"],
         &["-m", "5", "foo"],
         &["-m5", "foo"],
         &["--max-count=5", "foo"],
-        &["--files"],
         &["--heading", "foo"],
     ] {
         assert!(
@@ -1358,15 +1442,8 @@ fn find_ls_and_tree_routing_and_bypass() {
         );
     }
 
-    // tree machine output and `-a` bypasses.
-    for bypass_args in [
-        &["-J"][..],
-        &["-X"],
-        &["-H", "."],
-        &["-f"],
-        &["-a"],
-        &["--help"],
-    ] {
+    // tree machine output bypasses.
+    for bypass_args in [&["-J"][..], &["-X"], &["-H", "."], &["-f"], &["--help"]] {
         assert!(
             should_bypass(TargetTool::Tree, &s(bypass_args)),
             "expected tree bypass for {:?}",

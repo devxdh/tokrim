@@ -132,10 +132,37 @@ fn gh_api_is_mutating(args: &[String]) -> bool {
     has_implicit_post && !has_explicit_get
 }
 
+/// Returns true when `gh api graphql` only executes read-only queries (no `mutation` keyword).
+fn gh_api_is_readonly_graphql(args: &[String]) -> bool {
+    let (_, sub) = gh_positional_subcommands(args);
+    if sub != "graphql" {
+        return false;
+    }
+    let mut saw_query = false;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let field = if matches!(arg.as_str(), "-f" | "-F" | "--field" | "--raw-field") {
+            iter.next().map(String::as_str)
+        } else {
+            arg.strip_prefix("--field=")
+                .or_else(|| arg.strip_prefix("--raw-field="))
+        };
+        if let Some(kv) = field
+            && let Some(q) = kv.strip_prefix("query=")
+        {
+            saw_query = true;
+            if q.to_ascii_lowercase().contains("mutation") {
+                return false;
+            }
+        }
+    }
+    saw_query
+}
+
 /// Returns true when the `gh` subcommand is on `tkr`'s compaction allowlist.
 pub(super) fn is_gh_allowlisted(args: &[String]) -> bool {
     let (cmd, sub) = gh_positional_subcommands(args);
-    if cmd == "api" && gh_api_is_mutating(args) {
+    if cmd == "api" && gh_api_is_mutating(args) && !gh_api_is_readonly_graphql(args) {
         return false;
     }
     matches!(
@@ -164,7 +191,7 @@ pub(super) fn glab_positional_subcommands(args: &[String]) -> (&str, &str) {
 /// Returns true when the `glab` subcommand is on `tkr`'s compaction allowlist.
 pub(super) fn is_glab_allowlisted(args: &[String]) -> bool {
     let (cmd, sub) = glab_positional_subcommands(args);
-    if cmd == "api" && gh_api_is_mutating(args) {
+    if cmd == "api" && gh_api_is_mutating(args) && !gh_api_is_readonly_graphql(args) {
         return false;
     }
     matches!(
@@ -424,6 +451,14 @@ pub(super) fn is_git_allowlisted(args: &[String]) -> bool {
     if cmd == "branch" {
         return git_subcommand_index(args)
             .is_some_and(|idx| is_readonly_git_branch(&args[idx + 1..]));
+    }
+    if cmd == "grep" {
+        return !args.iter().any(|a| {
+            matches!(
+                a.as_str(),
+                "-c" | "--count" | "-l" | "--files-with-matches" | "-q" | "--quiet"
+            )
+        });
     }
     matches!(
         (cmd, sub),
