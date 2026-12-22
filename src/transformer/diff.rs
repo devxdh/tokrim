@@ -79,7 +79,64 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
             return false;
         }
     }
-    out.push_str(chunk);
+    // Trim pure diff metadata noise (`index <sha>..<sha>`, redundant `---`/`+++` headers,
+    // and `GIT binary patch` literal/delta blobs) while keeping all source hunks intact.
+    let mut in_binary_patch = false;
+    let mut binary_lines = 0usize;
+    let mut saw_same_minus = false;
+    let p_a = path.map(|p| format!("a/{p}"));
+    let p_b = path.map(|p| format!("b/{p}"));
+
+    for line in chunk.split_inclusive('\n') {
+        let no_eol = line.trim_end_matches(['\r', '\n']);
+        if in_binary_patch {
+            if no_eol.is_empty() {
+                out.push_str(&format!(
+                    "[tkr: omitted binary patch ({binary_lines} lines)]\n"
+                ));
+                in_binary_patch = false;
+                binary_lines = 0;
+            } else {
+                binary_lines += 1;
+            }
+            continue;
+        }
+        if no_eol == "GIT binary patch" {
+            in_binary_patch = true;
+            binary_lines = 1;
+            continue;
+        }
+        if no_eol.starts_with("index ") && no_eol.contains("..") {
+            continue;
+        }
+        if let (Some(a), Some(b)) = (p_a.as_deref(), p_b.as_deref()) {
+            if let Some(m) = no_eol.strip_prefix("--- ")
+                && m == a
+            {
+                saw_same_minus = true;
+                continue;
+            }
+            if saw_same_minus {
+                saw_same_minus = false;
+                if let Some(p_line) = no_eol.strip_prefix("+++ ")
+                    && p_line == b
+                {
+                    continue;
+                }
+                // Restore the buffered `--- a/<path>` if `+++` didn't match (e.g. rename).
+                out.push_str(&format!("--- {a}\n"));
+            }
+        }
+        out.push_str(line);
+    }
+    if in_binary_patch && binary_lines > 0 {
+        out.push_str(&format!(
+            "[tkr: omitted binary patch ({binary_lines} lines)]\n"
+        ));
+    }
+    if saw_same_minus && let Some(a) = p_a.as_deref() {
+        out.push_str(&format!("--- {a}\n"));
+    }
     true
 }
 
@@ -106,9 +163,12 @@ fn is_lockfile_path(path: &str) -> bool {
         filename,
         "Cargo.lock"
             | "package-lock.json"
+            | "npm-shrinkwrap.json"
             | "yarn.lock"
             | "pnpm-lock.yaml"
             | "poetry.lock"
+            | "Pipfile.lock"
+            | "pdm.lock"
             | "uv.lock"
             | "composer.lock"
             | "Gemfile.lock"
@@ -119,15 +179,28 @@ fn is_lockfile_path(path: &str) -> bool {
             | "Podfile.lock"
             | "mix.lock"
             | "pubspec.lock"
+            | "gradle.lockfile"
+            | "packages.lock.json"
     )
 }
 
-/// Returns true when the path is a minified bundle, source map, snapshot, or generated protobuf.
+/// Returns true when the path is a minified bundle, source map, snapshot, or generated artifact.
 fn is_generated_noise_path(path: &str) -> bool {
     path.ends_with(".min.js")
+        || path.ends_with(".min.mjs")
+        || path.ends_with(".min.cjs")
         || path.ends_with(".min.css")
         || path.ends_with(".js.map")
         || path.ends_with(".css.map")
+        || path.ends_with(".d.ts.map")
         || path.ends_with(".snap")
+        || path.ends_with(".snap.new")
         || path.ends_with(".pb.go")
+        || path.ends_with("_pb2.py")
+        || path.ends_with(".pb.rs")
+        || path.ends_with(".g.dart")
+        || path.ends_with(".freezed.dart")
+        || path.ends_with(".generated.ts")
+        || path.ends_with(".generated.go")
+        || path.ends_with(".designer.cs")
 }

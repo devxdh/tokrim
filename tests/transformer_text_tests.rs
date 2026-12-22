@@ -448,7 +448,7 @@ Untracked files:\n\
     assert!(!out.contains("use \"git add"));
     assert!(!out.contains("use \"git restore"));
     assert!(out.contains("On branch main"));
-    assert!(out.contains("modified:   src/main.rs"));
+    assert!(out.contains("M src/main.rs"));
     assert!(out.contains("src/new_file.rs"));
 }
 
@@ -540,7 +540,7 @@ kindest/node@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7
     assert!(g_res.compacted);
     assert!(g_out.contains("* main"));
     assert!(g_out.contains("feat/x"));
-    assert!(g_out.contains("remotes/origin/only-remote"));
+    assert!(g_out.contains("remotes/origin: only-remote"));
     assert!(g_out.contains("(remotes: 2 synced)"));
 }
 
@@ -833,4 +833,37 @@ fn pr1_core_tools_accuracy_regressions() {
     );
     let git_out = String::from_utf8(git_res.output).unwrap();
     assert_eq!(git_out.lines().count(), 1, "got: {git_out}");
+}
+
+#[test]
+fn pr2_diff_strips_index_redundant_headers_and_binary_patches() {
+    use tokrim::transformer::diff::DiffTransformer;
+
+    let diff_raw = "diff --git a/src/lib.rs b/src/lib.rs\n\
+                    index 1111111..2222222 100644\n\
+                    --- a/src/lib.rs\n\
+                    +++ b/src/lib.rs\n\
+                    @@ -1,1 +1,1 @@\n\
+                    -old\n\
+                    +new\n\
+                    diff --git a/assets/logo.png b/assets/logo.png\n\
+                    index 3333333..4444444 100644\n\
+                    GIT binary patch\n\
+                    literal 1024\n\
+                    zcmV+abc\n\
+                    \n";
+    let res = DiffTransformer.transform(
+        diff_raw.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["diff"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(!out.contains("index 1111111..2222222"), "got: {out}");
+    assert!(!out.contains("--- a/src/lib.rs"), "got: {out}");
+    assert!(!out.contains("+++ b/src/lib.rs"), "got: {out}");
+    assert!(out.contains("+new"), "got: {out}");
+    assert!(out.contains("omitted binary patch"), "got: {out}");
+    assert!(!out.contains("zcmV+abc"), "got: {out}");
 }

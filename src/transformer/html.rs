@@ -145,6 +145,8 @@ impl HtmlScanState {
     fn handle_open_tag(&mut self, tag_name: &str, tag_raw: &str, is_self_closing: bool) {
         match tag_name {
             "script" | "style" | "noscript" | "svg" | "nav" | "footer" | "aside" | "iframe"
+            | "form" | "button" | "select" | "dialog" | "template" | "canvas" | "video"
+            | "audio"
                 if !is_self_closing =>
             {
                 self.skip_until_tag = Some(match tag_name {
@@ -155,6 +157,14 @@ impl HtmlScanState {
                     "nav" => "nav",
                     "footer" => "footer",
                     "aside" => "aside",
+                    "form" => "form",
+                    "button" => "button",
+                    "select" => "select",
+                    "dialog" => "dialog",
+                    "template" => "template",
+                    "canvas" => "canvas",
+                    "video" => "video",
+                    "audio" => "audio",
                     _ => "iframe",
                 });
                 self.skip_depth = 1;

@@ -241,9 +241,24 @@ fn compact_git_branches(text: &str) -> String {
         out.push_str(b);
         out.push('\n');
     }
+    // Group remote-only branches under `remotes/<remote>:` instead of repeating the prefix per line.
+    let mut grouped_remotes: Vec<(String, Vec<String>)> = Vec::new();
     for r in &remote_only {
-        out.push_str(r);
-        out.push('\n');
+        if let Some(rest) = r.strip_prefix("remotes/")
+            && let Some((remote, branch)) = rest.split_once('/')
+        {
+            if let Some((_, list)) = grouped_remotes.iter_mut().find(|(rm, _)| rm == remote) {
+                list.push(branch.to_string());
+            } else {
+                grouped_remotes.push((remote.to_string(), vec![branch.to_string()]));
+            }
+        } else {
+            out.push_str(r);
+            out.push('\n');
+        }
+    }
+    for (remote, branches) in &grouped_remotes {
+        out.push_str(&format!("remotes/{remote}: {}\n", branches.join(", ")));
     }
     if synced_remotes > 0 {
         out.push_str(&format!("(remotes: {synced_remotes} synced)\n"));
