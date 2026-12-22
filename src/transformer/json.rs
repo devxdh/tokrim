@@ -22,11 +22,39 @@ impl Transformer for JsonTransformer {
     fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
         // Strip leading HTTP headers (e.g. `curl -i` / `curl -iL`) before parsing JSON.
         let body = crate::router::strip_http_headers_if_present(input);
-        let Ok(mut val) = serde_json::from_slice::<Value>(body) else {
-            return TransformResult {
-                output: input.to_vec(),
-                compacted: false,
-            };
+        let mut val = match serde_json::from_slice::<Value>(body) {
+            Ok(v) => v,
+            Err(_) => {
+                // Support `gh api --paginate` concatenated JSON arrays (`[{...}][{...}]`).
+                let mut merged = Vec::new();
+                let mut saw_multi = false;
+                let stream = serde_json::Deserializer::from_slice(body).into_iter::<Value>();
+                for item in stream {
+                    match item {
+                        Ok(Value::Array(arr)) => {
+                            saw_multi = true;
+                            merged.extend(arr);
+                        }
+                        Ok(other) => {
+                            saw_multi = true;
+                            merged.push(other);
+                        }
+                        Err(_) => {
+                            return TransformResult {
+                                output: input.to_vec(),
+                                compacted: false,
+                            };
+                        }
+                    }
+                }
+                if !saw_multi {
+                    return TransformResult {
+                        output: input.to_vec(),
+                        compacted: false,
+                    };
+                }
+                Value::Array(merged)
+            }
         };
 
         compact_value(&mut val, self.profile);
@@ -118,7 +146,11 @@ fn compact_value(val: &mut Value, profile: JsonProfile) {
         Value::Object(map) => {
             // Move out and rebuild in-place instead of cloning every key into a temporary Vec.
             let old = std::mem::take(map);
+            let has_html_url = profile == JsonProfile::GitHub && old.contains_key("html_url");
             for (key, mut child) in old {
+                if has_html_url && key == "url" {
+                    continue;
+                }
                 if profile == JsonProfile::GitHub && is_github_noise_key(&key) {
                     continue;
                 }
@@ -332,9 +364,19 @@ fn is_github_noise_key(key: &str) -> bool {
 }
 
 /// Drops empty/all-zero GitHub reaction summaries (`reactions.total_count == 0`,
-/// `reactionGroups` with `users.totalCount == 0`, and default `type: "User"`).
+/// `reactionGroups` with `users.totalCount == 0`, and default `type: "User"` / GraphQL booleans).
 fn is_github_default_noise(key: &str, val: &Value) -> bool {
     if key == "type" && val.as_str() == Some("User") {
+        return true;
+    }
+    if matches!(
+        key,
+        "includesCreatedEdit" | "isMinimized" | "viewerDidAuthor" | "isBot"
+    ) && val.as_bool() == Some(false)
+    {
+        return true;
+    }
+    if key == "authorAssociation" && val.as_str() == Some("NONE") {
         return true;
     }
     if key == "reactions"

@@ -58,8 +58,8 @@ fn git_subcommand(args: &[String]) -> &str {
     ""
 }
 
-/// Strips interactive `(use "git ...")` hint lines from `git status` while preserving
-/// branch status, section headers, and every staged/modified/untracked file path.
+/// Strips interactive `(use "git ...")` hint lines and compacts status prefixes
+/// while preserving branch status, section headers, and every staged/modified/untracked file path.
 fn compact_git_status(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for raw_line in input.lines() {
@@ -68,7 +68,24 @@ fn compact_git_status(input: &str) -> String {
         if is_status_hint_line(trimmed) {
             continue;
         }
-        out.push_str(line);
+        let compact = if let Some(rest) = trimmed.strip_prefix("modified:") {
+            format!("M {}", rest.trim())
+        } else if let Some(rest) = trimmed.strip_prefix("new file:") {
+            format!("A {}", rest.trim())
+        } else if let Some(rest) = trimmed.strip_prefix("deleted:") {
+            format!("D {}", rest.trim())
+        } else if let Some(rest) = trimmed.strip_prefix("renamed:") {
+            format!("R {}", rest.trim())
+        } else if let Some(rest) = trimmed.strip_prefix("copied:") {
+            format!("C {}", rest.trim())
+        } else if let Some(rest) = trimmed.strip_prefix("both modified:") {
+            format!("UU {}", rest.trim())
+        } else if line.starts_with('\t') {
+            trimmed.to_string()
+        } else {
+            line.to_string()
+        };
+        out.push_str(&compact);
         out.push('\n');
     }
     collapse_blank_lines(&out)
@@ -77,8 +94,9 @@ fn compact_git_status(input: &str) -> String {
 fn is_status_hint_line(trimmed: &str) -> bool {
     (trimmed.starts_with("(use \"git ") && trimmed.ends_with(')'))
         || (trimmed.starts_with("(fix conflicts") && trimmed.ends_with(')'))
-        || trimmed.starts_with("no changes added to commit (use \"git ")
-        || trimmed.starts_with("nothing added to commit but untracked files present (use \"git ")
+        || (trimmed.starts_with("(all conflicts fixed") && trimmed.ends_with(')'))
+        || trimmed.starts_with("no changes added to commit")
+        || trimmed.starts_with("nothing added to commit but untracked files present")
 }
 
 /// Condenses default `git log` stanzas into `<sha10> | <YYYY-MM-DD> | <author> | <subject>`.

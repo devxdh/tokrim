@@ -609,3 +609,29 @@ fn json_strips_http_headers_from_curl_i_and_il() {
     assert_eq!(parsed["name"], "tokrim");
     assert!(parsed.get("empty").is_none());
 }
+
+#[test]
+fn json_github_paginates_and_prunes_redundant_url_and_graphql_defaults() {
+    let raw = br#"[{"id":1,"url":"https://api.github.com/repos/a/b/issues/1","html_url":"https://github.com/a/b/issues/1","includesCreatedEdit":false,"isMinimized":false,"viewerDidAuthor":false,"authorAssociation":"NONE"}][{"id":2,"html_url":"https://github.com/a/b/issues/2","isBot":false}]"#;
+    let res = JsonTransformer {
+        profile: JsonProfile::GitHub,
+    }
+    .transform(
+        raw,
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["api", "--paginate", "repos/a/b/issues"]),
+        },
+    );
+    assert!(res.compacted);
+    let parsed: serde_json::Value = serde_json::from_slice(&res.output).unwrap();
+    let arr = parsed.as_array().unwrap();
+    assert_eq!(arr.len(), 2);
+    assert!(arr[0].get("url").is_none());
+    assert_eq!(arr[0]["html_url"], "https://github.com/a/b/issues/1");
+    assert!(arr[0].get("includesCreatedEdit").is_none());
+    assert!(arr[0].get("isMinimized").is_none());
+    assert!(arr[0].get("viewerDidAuthor").is_none());
+    assert!(arr[0].get("authorAssociation").is_none());
+    assert!(arr[1].get("isBot").is_none());
+}
