@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.14.1](https://github.com/devxdh/tokrim/compare/v1.14.0...v1.14.1) (2026-12-22)
+
+
+### Performance Improvements
+
+* **fs,search:** avoid inflation, group tree leaves, and update agent_eval ([#101](https://github.com/devxdh/tokrim/issues/101)) ([79c4694](https://github.com/devxdh/tokrim/commit/79c4694f2f014987a98bcb613ab331d232491057))
+* **fs,search:** avoid inflation, group tree leaves, and update agent-eval ([#103](https://github.com/devxdh/tokrim/issues/103)) ([64385ae](https://github.com/devxdh/tokrim/commit/64385ae5c5c6c7025ab836897004d9c7def64720))
+
 ## [1.14.0](https://github.com/devxdh/tokrim/compare/v1.13.0...v1.14.0) (2026-12-22)
 
 
