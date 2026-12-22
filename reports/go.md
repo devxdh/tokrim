@@ -24,19 +24,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 - **All 5 targets**: Raw 4,402 B (~1,101 tok) → `tkr` 850 B (~213 tok) (**80.7%**) | `rtk` 1,032 B (~258 tok) (76.6%)
 
----
 
-## Full AI Agent Run (Gemini API)
-
-### Go Tooling (`go test`, `go vet`, `go build`, 5 commands) (`go_suite_ops`)
-
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 3,406 (baseline) | 2 | 0 | 4 | 0 | 0.0% | 3/3 |
-| `rtk` | 2,087 (**38.7%**) | 2 | 0 | 4 | 0 | 73.7% | 3/3 |
-| `tkr` | 2,107 (**38.1%**) | 2 | 0 | 4 | 0 | 88.0% | 3/3 |
-
-Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

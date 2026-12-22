@@ -27,19 +27,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 - **All 8 targets**: Raw 179,426 B (~44,857 tok) → `tkr` 36,395 B (~9,099 tok) (**79.7%**) | `rtk` 178,216 B (~44,554 tok) (0.7%)
 
----
 
-## Full AI Agent Run (Gemini API)
-
-### Kubernetes Cluster Inspection (`kubectl`) (`kubectl_cluster_ops`)
-
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 12,417 (baseline) | 2 | 0 | 0 | 0 | 0.0% | — |
-| `rtk` | 12,396 (**0.2%**) | 2 | 0 | 0 | 0 | 2.4% | — |
-| `tkr` | 10,858 (**12.6%**) | 2 | 0 | 0 | 0 | 46.6% | — |
-
-Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

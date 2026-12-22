@@ -23,19 +23,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 - **All 4 targets**: Raw 34,396 B (~8,599 tok) → `tkr` 2,547 B (~637 tok) (**92.6%**) | `rtk` 34,472 B (~8,618 tok) (-0.2%)
 
----
 
-## Full AI Agent Run (Gemini API)
-
-### JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`, 4 commands) (`jsdiag_suite_ops`)
-
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 153,125 (baseline) | 16 | 5 | 9 | 1 | 0.0% | 0/3 |
-| `rtk` | 18,695 (**87.8%**) | 5 | 1 | 7 | 0 | -107.8% | 2/3 |
-| `tkr` | 44,522 (**70.9%**) | 10 | 1 | 9 | 0 | 90.1% | 2/3 |
-
-Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

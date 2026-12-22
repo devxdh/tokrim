@@ -1,7 +1,7 @@
 # Cargo (`cargo`) Benchmark Report
 
-**Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
+**Updated:** 2026-12-22  
+**Environment:** Linux (x86_64), `tkr 1.13.0`, `rtk 1.4.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -12,30 +12,18 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
-| `cargo-test` | `cargo test --locked` | 7,775 B (~1,944 tok) | 52 B (99%) | 226 B (**97%**) |
-| `cargo-test` | `cargo test --locked --test router_and_cli_tests` | 1,382 B (~346 tok) | 39 B (97%) | 14 B (**98%**) |
-| `cargo-test` | `cargo test --locked --test transformer_text_tests` | 1,528 B (~382 tok) | 39 B (97%) | 14 B (**99%**) |
-| `cargo-fmt` | `cargo fmt --all -- --check` | 32,177 B (~8,045 tok) | 32,177 B (0%) | 2,260 B (**92%**) |
+| `cargo-test` | `cargo test --locked` | 9,934 B (~2,484 tok) | 53 B (99%) | 323 B (**96%**) |
+| `cargo-test` | `cargo test --locked --test router_and_cli_tests` | 1,718 B (~430 tok) | 39 B (97%) | 14 B (**99%**) |
+| `cargo-test` | `cargo test --locked --test transformer_text_tests` | 1,846 B (~462 tok) | 39 B (97%) | 14 B (**99%**) |
+| `cargo-fmt` | `cargo fmt --all -- --check` | 43,979 B (~10,995 tok) | 43,979 B (0%) | 2,897 B (**93%**) |
 
 ---
 
 ## Totals
 
-- **All 4 targets**: Raw 42,862 B (~10,716 tok) → `tkr` 2,514 B (~629 tok) (**94.1%**) | `rtk` 32,307 B (~8,077 tok) (24.6%)
+- **All 4 targets**: Raw 57,477 B (~14,370 tok) → `tkr` 3,248 B (~812 tok) (**94.3%**) | `rtk` 44,110 B (~11,028 tok) (23.3%)
 
----
 
-## Full AI Agent Run (Gemini API)
-
-### Cargo Workspace Test & Lint Checks (3 commands) (`cargo_workspace_ops`)
-
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 11,036 (baseline) | 2 | 0 | 1 | 1 | 0.0% | 2/3 |
-| `rtk` | 7,868 (**28.7%**) | 2 | 0 | 1 | 1 | 19.4% | 2/3 |
-| `tkr` | 2,924 (**73.5%**) | 2 | 0 | 1 | 0 | 93.8% | 2/3 |
-
-Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

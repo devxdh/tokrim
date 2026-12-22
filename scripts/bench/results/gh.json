@@ -2,8 +2,8 @@
   "id": "gh",
   "title": "GitHub CLI (`gh`) Benchmark Report",
   "report_path": "reports/gh.md",
-  "date": "2026-12-20",
-  "env": "Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`",
+  "date": "2026-12-22",
+  "env": "Linux (x86_64), `tkr 1.13.0`, `rtk 1.4.0`",
   "notes": [
     "`rtk 1.3.0` injects `--json` internally on `gh pr view`, causing `gh pr view -c` to exit 1 (`specify only one of --comments or --json`) and emit `0 B` on `stdout`. `tkr` passes `-c` through and strips bot noise.",
     "`gh pr list` keeps every column (including branch names) and shortens RFC3339 timestamps to `YYYY-MM-DD`.",
@@ -27,7 +27,7 @@
       "raw_bytes": 10495,
       "rtk_bytes": 10495,
       "rtk_exit": 0,
-      "tkr_bytes": 8169
+      "tkr_bytes": 7928
     },
     {
       "category": "gh-issue",
@@ -42,10 +42,10 @@
       "category": "gh-api",
       "name": "gh_api_pr",
       "cmd_display": "gh api repos/asyncapi/generator/pulls/2356",
-      "raw_bytes": 25100,
-      "rtk_bytes": 25100,
+      "raw_bytes": 25098,
+      "rtk_bytes": 25098,
       "rtk_exit": 0,
-      "tkr_bytes": 5942
+      "tkr_bytes": 5481
     },
     {
       "category": "gh-api",
@@ -54,7 +54,7 @@
       "raw_bytes": 5485,
       "rtk_bytes": 5485,
       "rtk_exit": 0,
-      "tkr_bytes": 1514
+      "tkr_bytes": 1410
     },
     {
       "category": "gh-diff",
@@ -69,10 +69,10 @@
       "category": "gh-list",
       "name": "gh_pr_list",
       "cmd_display": "gh pr list -R asyncapi/generator --limit 10",
-      "raw_bytes": 1317,
-      "rtk_bytes": 835,
+      "raw_bytes": 1338,
+      "rtk_bytes": 845,
       "rtk_exit": 0,
-      "tkr_bytes": 1297
+      "tkr_bytes": 1318
     },
     {
       "category": "gh-checks",

@@ -24,19 +24,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 - **All 5 targets**: Raw 8,088 B (~2,022 tok) → `tkr` 2,511 B (~628 tok) (**69.0%**) | `rtk` 4,047 B (~1,012 tok) (50.0%)
 
----
 
-## Full AI Agent Run (Gemini API)
-
-### Python Lint & Env (`ruff`, `pip`, `uv`, 4 commands) (`pytool_suite_ops`)
-
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 4,236 (baseline) | 2 | 0 | 2 | 0 | 0.0% | 4/4 |
-| `rtk` | 3,600 (**15.0%**) | 2 | 0 | 2 | 0 | 52.6% | 4/4 |
-| `tkr` | 3,024 (**28.6%**) | 2 | 0 | 2 | 0 | 70.0% | 4/4 |
-
-Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

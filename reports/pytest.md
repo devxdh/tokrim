@@ -1,7 +1,7 @@
 # Pytest (`pytest`) Benchmark Report
 
-**Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
+**Updated:** 2026-12-22  
+**Environment:** Linux (x86_64), `tkr 1.13.0`, `rtk 1.4.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -23,19 +23,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 - **All 4 targets**: Raw 1,280 B (~320 tok) → `tkr` 88 B (~22 tok) (**93.1%**) | `rtk` 592 B (~148 tok) (53.8%)
 
----
 
-## Full AI Agent Run (Gemini API)
-
-### Pytest Pass & Failure Debugging (2 commands) (`pytest_suite_ops`)
-
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 4,726 (baseline) | 2 | 0 | 1 | 0 | 0.0% | 3/3 |
-| `rtk` | 2,862 (**39.4%**) | 3 | 0 | 1 | 0 | 96.1% | 3/3 |
-| `tkr` | 6,683 (**-41.4%**) | 3 | 0 | 1 | 0 | 93.2% | 3/3 |
-
-Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

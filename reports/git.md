@@ -1,7 +1,7 @@
 # Git CLI (`git`) Benchmark Report
 
-**Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
+**Updated:** 2026-12-22  
+**Environment:** Linux (x86_64), `tkr 1.13.0`, `rtk 1.4.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -12,18 +12,18 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
-| `git-status` | `git status` | 551 B (~138 tok) | 232 B (57%) | 351 B (**36%**) |
-| `git-log` | `git log -n 20` | 5,305 B (~1,327 tok) | 2,012 B (62%) | 2,219 B (**58%**) |
-| `git-log-p` | `git log -n 5 -p` | 284,390 B (~71,098 tok) | 284,390 B (0%) | 11,043 B (**96%**) |
-| `git-show` | `git show HEAD` | 1,858 B (~465 tok) | 1,448 B (22%) | 1,661 B (**10%**) |
-| `git-diff` | `git diff HEAD~3..HEAD` | 185,882 B (~46,471 tok) | 27,706 B (85%) | 11,641 B (**93%**) |
-| `git-branch` | `git branch -a` | 89 B (~23 tok) | 30 B (66%) | 83 B (**6%**) |
+| `git-status` | `git status` | 386 B (~97 tok) | 94 B (75%) | 164 B (**57%**) |
+| `git-log` | `git log -n 20` | 5,044 B (~1,261 tok) | 1,940 B (61%) | 2,136 B (**57%**) |
+| `git-log-p` | `git log -n 5 -p` | 65,127 B (~16,282 tok) | 65,127 B (0%) | 20,655 B (**68%**) |
+| `git-show` | `git show HEAD` | 2,071 B (~518 tok) | 1,788 B (13%) | 1,638 B (**20%**) |
+| `git-diff` | `git diff HEAD~3..HEAD` | 32,062 B (~8,016 tok) | 22,282 B (30%) | 20,654 B (**35%**) |
+| `git-branch` | `git branch -a` | 1,060 B (~265 tok) | 557 B (47%) | 532 B (**49%**) |
 
 ---
 
 ## Totals
 
-- **All 6 targets**: Raw 478,075 B (~119,519 tok) → `tkr` 26,998 B (~6,750 tok) (**94.4%**) | `rtk` 315,818 B (~78,955 tok) (33.9%)
+- **All 6 targets**: Raw 105,750 B (~26,438 tok) → `tkr` 45,779 B (~11,445 tok) (**56.7%**) | `rtk` 91,788 B (~22,947 tok) (13.2%)
 
 ---
 
@@ -33,9 +33,9 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 18,626 (baseline) | 2 | 0 | 0 | 2 | 0.0% | 1/2 |
-| `rtk` | 16,478 (**11.5%**) | 2 | 0 | 0 | 2 | 78.6% | 1/2 |
-| `tkr` | 11,066 (**40.6%**) | 2 | 0 | 0 | 0 | 91.1% | 1/2 |
+| `raw` | 17,632 (baseline) | 2 | 0 | 0 | 2 | 0.0% | 1/2 |
+| `rtk` | 16,484 (**6.5%**) | 2 | 0 | 0 | 1 | 57.6% | 2/2 |
+| `tkr` | 13,935 (**21.0%**) | 2 | 0 | 0 | 0 | 74.0% | 1/2 |
 
 Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 

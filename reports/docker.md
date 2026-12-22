@@ -26,19 +26,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 - **All 7 targets**: Raw 14,728 B (~3,682 tok) → `tkr` 6,859 B (~1,715 tok) (**53.4%**) | `rtk` 14,247 B (~3,562 tok) (3.3%)
 
----
 
-## Full AI Agent Run (Gemini API)
-
-### Docker Daemon & Container Runtime Inspection (6 commands) (`docker_runtime_ops`)
-
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 6,147 (baseline) | 2 | 0 | 0 | 0 | 0.0% | 1/2 |
-| `rtk` | 6,099 (**0.8%**) | 2 | 0 | 0 | 0 | 3.7% | 1/2 |
-| `tkr` | 3,731 (**39.3%**) | 2 | 0 | 0 | 0 | 60.2% | 1/2 |
-
-Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

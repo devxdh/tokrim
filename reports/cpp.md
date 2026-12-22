@@ -21,19 +21,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 - **All 2 targets**: Raw 2,779 B (~695 tok) → `tkr` 115 B (~29 tok) (**95.9%**) | `rtk` 251 B (~63 tok) (91.0%)
 
----
 
-## Full AI Agent Run (Gemini API)
-
-### C/C++ Build & Test (`ninja`, `ctest`, 2 commands) (`cpp_build_ops`)
-
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 3,496 (baseline) | 3 | 0 | 1 | 0 | 0.0% | 3/3 |
-| `rtk` | 2,057 (**41.2%**) | 3 | 0 | 1 | 0 | 91.0% | 3/3 |
-| `tkr` | 1,570 (**55.1%**) | 2 | 0 | 1 | 0 | 87.1% | 3/3 |
-
-Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 
