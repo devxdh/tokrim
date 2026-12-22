@@ -492,6 +492,12 @@
           "name": "esbuild_error",
           "cmd": ["esbuild", "src/broken.ts", "--bundle", "--outdir=dist-err"],
           "capture_both": true
+        },
+        {
+          "category": "npx",
+          "name": "npx_tsc_no_emit",
+          "cmd": ["npx", "tsc", "--noEmit"],
+          "capture_both": true
         }
       ]
     },
@@ -608,6 +614,226 @@
           "category": "ctest",
           "name": "ctest_run",
           "cmd": ["ctest", "--test-dir", "build", "--output-on-failure"],
+          "capture_both": true
+        },
+        {
+          "category": "make",
+          "name": "make_build",
+          "cmd": ["make", "-C", "build", "-n"],
+          "capture_both": true
+        }
+      ]
+    },
+    {
+      "id": "fs",
+      "title": "Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`) Benchmark Report",
+      "report_path": "reports/fs.md",
+      "requires_bin": "rg",
+      "notes": [
+        "Runs directly against this repository (`src/` and `tests/`).",
+        "Groups search matches by file, hides noise directories in `find`/`tree`, and compacts `ls -la` permission/date columns."
+      ],
+      "targets": [
+        {
+          "category": "rg",
+          "name": "rg_target_tool",
+          "cmd": ["rg", "-n", "TargetTool", "src/"]
+        },
+        {
+          "category": "grep",
+          "name": "grep_target_tool",
+          "cmd": ["grep", "-rn", "TargetTool", "src/"]
+        },
+        {
+          "category": "find",
+          "name": "find_rs_files",
+          "cmd": ["find", "src", "tests", "-name", "*.rs"]
+        },
+        {
+          "category": "ls",
+          "name": "ls_transformer",
+          "cmd": ["ls", "-la", "src/transformer"]
+        },
+        {
+          "category": "tree",
+          "name": "tree_src",
+          "cmd": ["tree", "-L", "2", "src"]
+        }
+      ]
+    },
+    {
+      "id": "oxc",
+      "title": "Oxc & Bunx Toolchain (`oxlint`, `oxfmt`, `bunx`) Benchmark Report",
+      "report_path": "reports/oxc.md",
+      "requires_bin": "oxlint",
+      "cwd": "/tmp/oxc-bench",
+      "preflight": ["test", "-d", "/tmp/oxc-bench"],
+      "notes": [
+        "Runs against `/tmp/oxc-bench` (`oxlint --type-aware`, `oxfmt --check`, `bunx oxlint`).",
+        "All targets use `capture_both: true` so both `stdout` and `stderr` diagnostics are measured."
+      ],
+      "targets": [
+        {
+          "category": "oxlint",
+          "name": "oxlint_type_aware",
+          "cmd": ["oxlint", "--type-aware", "src/"],
+          "capture_both": true
+        },
+        {
+          "category": "oxfmt",
+          "name": "oxfmt_check",
+          "cmd": ["oxfmt", "--check", "src/"],
+          "capture_both": true
+        },
+        {
+          "category": "bunx",
+          "name": "bunx_oxlint",
+          "cmd": ["bunx", "oxlint", "src/"],
+          "capture_both": true
+        }
+      ]
+    },
+    {
+      "id": "playwright",
+      "title": "Playwright E2E (`playwright test`) Benchmark Report",
+      "report_path": "reports/playwright.md",
+      "requires_bin": "playwright",
+      "cwd": "/tmp/playwright-bench",
+      "preflight": ["test", "-d", "/tmp/playwright-bench"],
+      "notes": [
+        "Runs against `/tmp/playwright-bench` with `playwright test --reporter=list`.",
+        "Preserves failure headers, locators, expected/received diffs, attachments, user stack frames, and summary counts."
+      ],
+      "targets": [
+        {
+          "category": "playwright",
+          "name": "playwright_test_list",
+          "cmd": ["playwright", "test", "--reporter=list"],
+          "capture_both": true
+        }
+      ]
+    },
+    {
+      "id": "infra",
+      "title": "Infra & Lint (`golangci-lint`, `terraform`, `tofu`) Benchmark Report",
+      "report_path": "reports/infra.md",
+      "requires_bin": "terraform",
+      "cwd": "/tmp/infra-bench",
+      "preflight": ["test", "-d", "/tmp/infra-bench"],
+      "notes": [
+        "Runs against `/tmp/infra-bench` (`golangci-lint`, `terraform plan`, `tofu validate`)."
+      ],
+      "targets": [
+        {
+          "category": "golangci-lint",
+          "name": "golangci_lint_run",
+          "cmd": ["golangci-lint", "run", "./..."],
+          "capture_both": true
+        },
+        {
+          "category": "terraform",
+          "name": "terraform_plan",
+          "cmd": ["terraform", "plan", "-no-color"],
+          "capture_both": true
+        },
+        {
+          "category": "tofu",
+          "name": "tofu_validate",
+          "cmd": ["tofu", "validate"],
+          "capture_both": true
+        }
+      ]
+    },
+    {
+      "id": "cloud",
+      "title": "Cloud CLIs (`aws`, `gcloud`, `az`) Benchmark Report",
+      "report_path": "reports/cloud.md",
+      "requires_bin": "aws",
+      "notes": [
+        "Runs read-only `aws s3 ls`, `gcloud compute instances list --format=json`, and `az vm list` (requires live cloud auth)."
+      ],
+      "targets": [
+        {
+          "category": "aws",
+          "name": "aws_s3_ls",
+          "cmd": ["aws", "s3", "ls"]
+        },
+        {
+          "category": "gcloud",
+          "name": "gcloud_instances",
+          "cmd": ["gcloud", "compute", "instances", "list", "--format=json"]
+        },
+        {
+          "category": "az",
+          "name": "az_vm_list",
+          "cmd": ["az", "vm", "list"]
+        }
+      ]
+    },
+    {
+      "id": "jvm",
+      "title": "JVM Build Tools (`mvn`, `gradle`/`gradlew`) Benchmark Report",
+      "report_path": "reports/jvm.md",
+      "requires_bin": "gradle",
+      "cwd": "/tmp/jvm-bench",
+      "preflight": ["test", "-d", "/tmp/jvm-bench"],
+      "notes": [
+        "Runs against `/tmp/jvm-bench` (`mvn test`, `gradle testDebugUnitTest`)."
+      ],
+      "targets": [
+        {
+          "category": "mvn",
+          "name": "mvn_test",
+          "cmd": ["mvn", "test"],
+          "capture_both": true
+        },
+        {
+          "category": "gradle",
+          "name": "gradle_test_debug",
+          "cmd": ["gradle", "testDebugUnitTest"],
+          "capture_both": true
+        }
+      ]
+    },
+    {
+      "id": "js_extra",
+      "title": "Extra JS Runners & Bundlers (`vitest`, `jest`, `pnpm`, `yarn`, `next`) Benchmark Report",
+      "report_path": "reports/js_extra.md",
+      "requires_bin": "vitest",
+      "cwd": "/tmp/js-extra-bench",
+      "preflight": ["test", "-d", "/tmp/js-extra-bench"],
+      "notes": [
+        "Runs against `/tmp/js-extra-bench` (`vitest run`, `jest`, `pnpm test`, `yarn test`, `next info`)."
+      ],
+      "targets": [
+        {
+          "category": "vitest",
+          "name": "vitest_run",
+          "cmd": ["vitest", "run"],
+          "capture_both": true
+        },
+        {
+          "category": "jest",
+          "name": "jest_run",
+          "cmd": ["jest"],
+          "capture_both": true
+        },
+        {
+          "category": "pnpm",
+          "name": "pnpm_test",
+          "cmd": ["pnpm", "test"],
+          "capture_both": true
+        },
+        {
+          "category": "yarn",
+          "name": "yarn_test",
+          "cmd": ["yarn", "test"],
+          "capture_both": true
+        },
+        {
+          "category": "next",
+          "name": "next_info",
+          "cmd": ["next", "info"],
           "capture_both": true
         }
       ]
