@@ -18,8 +18,43 @@ pub struct JsonTransformer {
     pub profile: JsonProfile,
 }
 
-impl Transformer for JsonTransformer {
-    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
+/// Truncation details produced when [`cap_json_value_with_report`] trims arrays to fit a budget.
+#[derive(Debug, Clone, Default)]
+pub struct JsonCapReport {
+    /// Serialized valid JSON bytes.
+    pub output: Vec<u8>,
+    /// Trimmed array entries as `(json_path, original_len, kept_len)`.
+    pub truncated: Vec<(String, usize, usize)>,
+}
+
+impl JsonCapReport {
+    /// Formats a concise summary suitable for a `stderr` spill pointer
+    /// (e.g. `truncated .versions 247->12`).
+    pub fn format_summary(&self) -> Option<String> {
+        if self.truncated.is_empty() {
+            return None;
+        }
+        let mut parts = Vec::with_capacity(self.truncated.len().min(4));
+        for (path, orig, kept) in self.truncated.iter().take(3) {
+            let label = if path.is_empty() { "$" } else { path.as_str() };
+            parts.push(format!("{label} {orig}->{kept}"));
+        }
+        let extra = self.truncated.len().saturating_sub(3);
+        if extra > 0 {
+            parts.push(format!("+{extra} more"));
+        }
+        Some(format!("truncated {}", parts.join(", ")))
+    }
+}
+
+impl JsonTransformer {
+    /// Same as [`Transformer::transform`], also returning a compact `stderr` summary
+    /// when oversized JSON arrays had to be truncated.
+    pub fn transform_with_report(
+        &self,
+        input: &[u8],
+        _ctx: &TransformContext<'_>,
+    ) -> (TransformResult, Option<String>) {
         // Strip leading HTTP headers (e.g. `curl -i` / `curl -iL`) before parsing JSON.
         let body = crate::router::strip_http_headers_if_present(input);
         let mut val = match serde_json::from_slice::<Value>(body) {
@@ -40,18 +75,24 @@ impl Transformer for JsonTransformer {
                             merged.push(other);
                         }
                         Err(_) => {
-                            return TransformResult {
-                                output: input.to_vec(),
-                                compacted: false,
-                            };
+                            return (
+                                TransformResult {
+                                    output: input.to_vec(),
+                                    compacted: false,
+                                },
+                                None,
+                            );
                         }
                     }
                 }
                 if !saw_multi {
-                    return TransformResult {
-                        output: input.to_vec(),
-                        compacted: false,
-                    };
+                    return (
+                        TransformResult {
+                            output: input.to_vec(),
+                            compacted: false,
+                        },
+                        None,
+                    );
                 }
                 Value::Array(merged)
             }
@@ -60,83 +101,237 @@ impl Transformer for JsonTransformer {
         compact_value(&mut val, self.profile);
 
         let max_bytes = crate::spill::default_max_output_bytes();
-        match cap_json_value(&mut val, max_bytes) {
-            Ok(out) => {
-                let compacted = out.len() != input.len() || out != input;
-                TransformResult {
-                    output: out,
-                    compacted,
-                }
+        match cap_json_value_with_report(&mut val, max_bytes) {
+            Ok(report) => {
+                let summary = report.format_summary();
+                let compacted = report.output.len() != input.len() || report.output != input;
+                (
+                    TransformResult {
+                        output: report.output,
+                        compacted,
+                    },
+                    summary,
+                )
             }
-            Err(_) => TransformResult {
-                output: input.to_vec(),
-                compacted: false,
-            },
+            Err(_) => (
+                TransformResult {
+                    output: input.to_vec(),
+                    compacted: false,
+                },
+                None,
+            ),
         }
     }
 }
 
-/// Serializes `val` and structurally trims the largest arrays when needed so the
+impl Transformer for JsonTransformer {
+    fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult {
+        self.transform_with_report(input, ctx).0
+    }
+}
+
+/// Serializes `val` and structurally trims the heaviest arrays when needed so the
 /// output fits within `max_bytes` while remaining valid JSON.
 pub fn cap_json_value(val: &mut Value, max_bytes: usize) -> serde_json::Result<Vec<u8>> {
+    cap_json_value_with_report(val, max_bytes).map(|r| r.output)
+}
+
+/// Same as [`cap_json_value`], also recording which JSON paths were trimmed and their
+/// `(original_len, kept_len)` counts for `stderr` spill metadata.
+pub fn cap_json_value_with_report(
+    val: &mut Value,
+    max_bytes: usize,
+) -> serde_json::Result<JsonCapReport> {
     let mut out = serde_json::to_vec(val)?;
-    let mut truncated = false;
+    let mut truncated: Vec<(String, usize, usize)> = Vec::new();
     while out.len() > max_bytes {
-        if !shrink_largest_array(val) {
+        let excess = out.len().saturating_sub(max_bytes);
+        // Reserve room for `_tkr_truncated:true` so adding the marker doesn't trigger an extra pass.
+        let reserve = if matches!(val, Value::Object(_)) && max_bytes > 32 {
+            24
+        } else {
+            0
+        };
+        let Some((path, orig_len, new_len)) = shrink_heaviest_array(val, excess + reserve) else {
             break;
+        };
+        if let Some(entry) = truncated.iter_mut().find(|(p, _, _)| p == &path) {
+            entry.2 = new_len;
+        } else {
+            truncated.push((path, orig_len, new_len));
         }
-        truncated = true;
         out = serde_json::to_vec(val)?;
     }
-    if truncated
+    if !truncated.is_empty()
         && let Value::Object(map) = val
         && max_bytes > 32
     {
         map.insert("_tkr_truncated".to_string(), Value::Bool(true));
         let marked = serde_json::to_vec(map)?;
         if marked.len() <= max_bytes {
-            return Ok(marked);
+            return Ok(JsonCapReport {
+                output: marked,
+                truncated,
+            });
         }
         map.remove("_tkr_truncated");
     }
-    Ok(out)
+    Ok(JsonCapReport {
+        output: out,
+        truncated,
+    })
 }
 
-/// Finds the largest multi-element array anywhere in `val` and halves its length.
-fn shrink_largest_array(val: &mut Value) -> bool {
-    let max_len = largest_array_len(val);
-    if max_len <= 1 {
-        return false;
+/// Finds the best multi-element array to trim by preferring leaf/inner arrays that
+/// dominate byte size (so a small outer wrapper like `[{"meta":...}, {"versions":[300]}]`
+/// isn't truncated before its inner `versions` array).
+fn shrink_heaviest_array(val: &mut Value, excess_bytes: usize) -> Option<(String, usize, usize)> {
+    let mut best_score = (0usize, 0usize); // (weight, depth)
+    let mut best_weight = 0usize;
+    let mut best_path = Vec::new();
+    let mut cur_path = Vec::new();
+    find_best_array(
+        val,
+        0,
+        &mut cur_path,
+        &mut best_weight,
+        &mut best_score,
+        &mut best_path,
+    );
+    if best_weight == 0 {
+        return None;
     }
-    shrink_first_array_of_len(val, max_len)
+    let path_label = format_json_path(&best_path);
+    let target = get_value_at_path_mut(val, &best_path)?;
+    let Value::Array(arr) = target else {
+        return None;
+    };
+    let orig_len = arr.len();
+    if orig_len <= 1 {
+        return None;
+    }
+    // Proportional shrink converges in 1-2 serializations instead of halving repeatedly.
+    let target_bytes = best_weight.saturating_sub(excess_bytes);
+    let prop_keep = if best_weight > 0 {
+        ((orig_len as u128) * (target_bytes as u128) / (best_weight as u128)) as usize
+    } else {
+        orig_len / 2
+    };
+    let keep = prop_keep.max(1).min(orig_len - 1);
+    arr.truncate(keep);
+    Some((path_label, orig_len, keep))
 }
 
-fn largest_array_len(val: &Value) -> usize {
+#[derive(Clone)]
+enum PathSeg {
+    Key(String),
+    Index(usize),
+}
+
+fn find_best_array(
+    val: &Value,
+    depth: usize,
+    cur_path: &mut Vec<PathSeg>,
+    best_weight: &mut usize,
+    best_score: &mut (usize, usize),
+    best_path: &mut Vec<PathSeg>,
+) -> usize {
     match val {
         Value::Array(arr) => {
-            let child_max = arr.iter().map(largest_array_len).max().unwrap_or(0);
-            arr.len().max(child_max)
+            let mut max_child_array = 0usize;
+            for (idx, item) in arr.iter().enumerate() {
+                cur_path.push(PathSeg::Index(idx));
+                let child = find_best_array(
+                    item,
+                    depth + 1,
+                    cur_path,
+                    best_weight,
+                    best_score,
+                    best_path,
+                );
+                max_child_array = max_child_array.max(child);
+                cur_path.pop();
+            }
+            let weight = estimate_json_bytes(val);
+            // Skip container arrays when a single child array already holds >50% of its weight.
+            if arr.len() > 1 && max_child_array * 2 < weight {
+                let score = (weight, depth);
+                if score > *best_score {
+                    *best_score = score;
+                    *best_weight = weight;
+                    best_path.clone_from(cur_path);
+                }
+            }
+            weight.max(max_child_array)
         }
-        Value::Object(map) => map.values().map(largest_array_len).max().unwrap_or(0),
+        Value::Object(map) => {
+            let mut max_child_array = 0usize;
+            for (k, child) in map {
+                cur_path.push(PathSeg::Key(k.clone()));
+                let w = find_best_array(
+                    child,
+                    depth + 1,
+                    cur_path,
+                    best_weight,
+                    best_score,
+                    best_path,
+                );
+                max_child_array = max_child_array.max(w);
+                cur_path.pop();
+            }
+            max_child_array
+        }
         _ => 0,
     }
 }
 
-fn shrink_first_array_of_len(val: &mut Value, target_len: usize) -> bool {
-    match val {
-        Value::Array(arr) => {
-            if arr.len() == target_len {
-                let keep = (arr.len() / 2).max(1);
-                arr.truncate(keep);
-                return true;
+fn get_value_at_path_mut<'a>(mut cur: &'a mut Value, path: &[PathSeg]) -> Option<&'a mut Value> {
+    for seg in path {
+        cur = match (cur, seg) {
+            (Value::Object(map), PathSeg::Key(k)) => map.get_mut(k)?,
+            (Value::Array(arr), PathSeg::Index(i)) => arr.get_mut(*i)?,
+            _ => return None,
+        };
+    }
+    Some(cur)
+}
+
+fn format_json_path(path: &[PathSeg]) -> String {
+    let mut out = String::new();
+    for seg in path {
+        match seg {
+            PathSeg::Key(k) => {
+                out.push('.');
+                out.push_str(k);
             }
-            arr.iter_mut()
-                .any(|item| shrink_first_array_of_len(item, target_len))
+            PathSeg::Index(i) => {
+                out.push('[');
+                out.push_str(&i.to_string());
+                out.push(']');
+            }
         }
-        Value::Object(map) => map
-            .values_mut()
-            .any(|child| shrink_first_array_of_len(child, target_len)),
-        _ => false,
+    }
+    out
+}
+
+/// Fast allocation-free estimate of a `serde_json::Value`'s compact serialized byte size.
+fn estimate_json_bytes(val: &Value) -> usize {
+    match val {
+        Value::Null => 4,
+        Value::Bool(true) => 4,
+        Value::Bool(false) => 5,
+        Value::Number(n) => n.to_string().len(),
+        Value::String(s) => s.len() + 2,
+        Value::Array(arr) => {
+            2 + arr.len().saturating_sub(1) + arr.iter().map(estimate_json_bytes).sum::<usize>()
+        }
+        Value::Object(map) => {
+            2 + map.len().saturating_sub(1)
+                + map
+                    .iter()
+                    .map(|(k, v)| k.len() + 3 + estimate_json_bytes(v))
+                    .sum::<usize>()
+        }
     }
 }
 

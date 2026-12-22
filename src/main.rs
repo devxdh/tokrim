@@ -345,6 +345,7 @@ fn apply_pipeline_core(
     }
 
     let ctx = TransformContext { tool, args };
+    let mut json_note: Option<String> = None;
     let transformed = match pipeline {
         Pipeline::Markdown => MarkdownTransformer.transform(&raw, &ctx),
         Pipeline::Logs => LogsTransformer.transform(&raw, &ctx),
@@ -363,7 +364,11 @@ fn apply_pipeline_core(
         Pipeline::List => ListTransformer.transform(&raw, &ctx),
         Pipeline::Search => SearchTransformer.transform(&raw, &ctx),
         Pipeline::Fs => FsTransformer.transform(&raw, &ctx),
-        Pipeline::Json(profile) => JsonTransformer { profile }.transform(&raw, &ctx),
+        Pipeline::Json(profile) => {
+            let (res, note) = JsonTransformer { profile }.transform_with_report(&raw, &ctx);
+            json_note = note;
+            res
+        }
         Pipeline::Html => HtmlTransformer.transform(&raw, &ctx),
         Pipeline::Passthrough => unreachable!(),
     };
@@ -385,7 +390,11 @@ fn apply_pipeline_core(
             if !cfg.pointer_on_stdout
                 && let Some(ptr) = outcome.pointer
             {
-                eprintln!("{}", ptr);
+                if let Some(note) = json_note {
+                    eprintln!("{} | {}]", ptr.trim_end_matches(']'), note);
+                } else {
+                    eprintln!("{}", ptr);
+                }
             }
             (outcome.output, has_ptr)
         }

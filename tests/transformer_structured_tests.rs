@@ -635,3 +635,28 @@ fn json_github_paginates_and_prunes_redundant_url_and_graphql_defaults() {
     assert!(arr[0].get("authorAssociation").is_none());
     assert!(arr[1].get("isBot").is_none());
 }
+
+#[test]
+fn json_cap_trims_heaviest_array_by_bytes_and_reports_paths() {
+    use serde_json::{Value, json};
+    use tokrim::transformer::json::cap_json_value_with_report;
+
+    // `small_tags` has more elements (6), while `heavy_blobs` dominates byte size (3 elements).
+    let mut val = json!({
+        "small_tags": ["a", "b", "c", "d", "e", "f"],
+        "heavy_blobs": [
+            "x".repeat(800),
+            "y".repeat(800),
+            "z".repeat(800)
+        ]
+    });
+
+    let report = cap_json_value_with_report(&mut val, 1200).unwrap();
+    assert!(report.output.len() <= 1200);
+    let parsed: Value = serde_json::from_slice(&report.output).unwrap();
+    assert_eq!(parsed["small_tags"].as_array().unwrap().len(), 6);
+    assert_eq!(parsed["heavy_blobs"].as_array().unwrap().len(), 1);
+    assert_eq!(parsed["_tkr_truncated"], json!(true));
+    let summary = report.format_summary().expect("must report truncation");
+    assert_eq!(summary, "truncated .heavy_blobs 3->1");
+}
