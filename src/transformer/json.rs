@@ -287,7 +287,16 @@ fn is_docker_default_noise(key: &str, val: &Value) -> bool {
 
 /// Returns true for GitLab API avatar, hypermedia, and duplicate reference keys.
 fn is_gitlab_noise_key(key: &str) -> bool {
-    matches!(key, "avatar_url" | "gravatar_id" | "_links" | "references")
+    matches!(
+        key,
+        "avatar_url"
+            | "gravatar_id"
+            | "_links"
+            | "references"
+            | "web_url_template"
+            | "http_url_to_repo"
+            | "ssh_url_to_repo"
+    )
 }
 
 /// Returns true for GitLab zero-count or default-false boilerplate fields.
@@ -364,19 +373,40 @@ fn is_github_noise_key(key: &str) -> bool {
 }
 
 /// Drops empty/all-zero GitHub reaction summaries (`reactions.total_count == 0`,
-/// `reactionGroups` with `users.totalCount == 0`, and default `type: "User"` / GraphQL booleans).
+/// `reactionGroups` with `users.totalCount == 0`, default `type: "User"`, GraphQL/REST
+/// review booleans, and default-false repo/PR flags).
 fn is_github_default_noise(key: &str, val: &Value) -> bool {
     if key == "type" && val.as_str() == Some("User") {
         return true;
     }
     if matches!(
         key,
-        "includesCreatedEdit" | "isMinimized" | "viewerDidAuthor" | "isBot"
+        "includesCreatedEdit"
+            | "isMinimized"
+            | "viewerDidAuthor"
+            | "isBot"
+            | "isCrossRepository"
+            | "draft"
+            | "locked"
+            | "archived"
+            | "disabled"
+            | "fork"
+            | "maintainer_can_modify"
+            | "is_template"
+            | "web_commit_signoff_required"
     ) && val.as_bool() == Some(false)
     {
         return true;
     }
-    if key == "authorAssociation" && val.as_str() == Some("NONE") {
+    if matches!(key, "authorAssociation" | "author_association") && val.as_str() == Some("NONE") {
+        return true;
+    }
+    if matches!(
+        (key, val.as_str()),
+        ("mergeable_state", Some("clean"))
+            | ("mergeStateStatus", Some("CLEAN"))
+            | ("subject_type", Some("line"))
+    ) {
         return true;
     }
     if key == "reactions"

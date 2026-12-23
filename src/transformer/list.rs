@@ -108,36 +108,68 @@ fn compact_pr_checks(text: &str) -> String {
 }
 
 /// Formats tab-separated list rows into ` | `-delimited lines with date-only timestamps.
+/// Omits a redundant `OPEN` column when every row in a >=3-row list is `OPEN`.
 fn compact_table(text: &str) -> String {
+    let rows: Vec<Vec<&str>> = text
+        .lines()
+        .map(|line| {
+            line.split('\t')
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(compact_list_cell)
+                .collect::<Vec<_>>()
+        })
+        .filter(|cols| !cols.is_empty())
+        .collect();
+
+    // Omit uniform `OPEN` state column on >= 3-row `gh pr list` / `gh issue list` output.
+    let drop_open_col = if rows.len() >= 3 && rows[0].len() >= 3 {
+        let open_idx = rows[0].iter().position(|c| c.eq_ignore_ascii_case("OPEN"));
+        open_idx.filter(|&idx| {
+            rows.iter()
+                .all(|r| r.get(idx).is_some_and(|c| c.eq_ignore_ascii_case("OPEN")))
+        })
+    } else {
+        None
+    };
+
     let mut out = String::with_capacity(text.len());
-    for line in text.lines() {
-        let cols: Vec<&str> = line
-            .split('\t')
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-            .map(compact_list_cell)
+    if drop_open_col.is_some() {
+        out.push_str(&format!("({} open)\n", rows.len()));
+    }
+    for cols in rows {
+        let kept: Vec<&str> = cols
+            .into_iter()
+            .enumerate()
+            .filter_map(|(idx, c)| {
+                if drop_open_col == Some(idx) {
+                    None
+                } else {
+                    Some(c)
+                }
+            })
             .collect();
-        if !cols.is_empty() {
-            out.push_str(&cols.join(" | "));
-            out.push('\n');
-        }
+        out.push_str(&kept.join(" | "));
+        out.push('\n');
     }
     out
 }
 
 /// Formats `glab` tab-separated lists while dropping duplicate `Name == Tag` or
-/// `!id` prefixes (`!4785 | group/proj!4785`) and verbose `"about "` age prefixes.
+/// `!id` prefixes (`!4785 | group/proj!4785`), verbose `"about "` age prefixes, and
+/// shortening relative ages (`2 days ago` -> `2d ago`).
 fn compact_glab_table(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {
-        let mut cols: Vec<&str> = line
+        let mut cols: Vec<String> = line
             .split('\t')
             .map(str::trim)
             .filter(|c| !c.is_empty())
             .map(|c| c.strip_prefix("about ").unwrap_or(c))
             .map(compact_list_cell)
+            .map(shorten_relative_age)
             .collect();
-        if cols.len() >= 2 && (cols[0] == cols[1] || cols[1].ends_with(cols[0])) {
+        if cols.len() >= 2 && (cols[0] == cols[1] || cols[1].ends_with(&cols[0])) {
             cols.remove(0);
         }
         if !cols.is_empty() {
@@ -148,41 +180,179 @@ fn compact_glab_table(text: &str) -> String {
     out
 }
 
-/// Formats space-padded tables (`kubectl get`, `kubectl events`, `kubectl top`)
-/// by splitting on runs of two or more spaces and joining columns with ` | `.
+fn shorten_relative_age(cell: &str) -> String {
+    let rest = cell.strip_suffix(" ago");
+    let Some(body) = rest else {
+        return cell.to_string();
+    };
+    let mut parts = body.split_whitespace();
+    let (Some(num), Some(unit), None) = (parts.next(), parts.next(), parts.next()) else {
+        return cell.to_string();
+    };
+    if !num.bytes().all(|b| b.is_ascii_digit()) {
+        return cell.to_string();
+    }
+    let short = match unit {
+        "second" | "seconds" => "s",
+        "minute" | "minutes" => "m",
+        "hour" | "hours" => "h",
+        "day" | "days" => "d",
+        "week" | "weeks" => "w",
+        "month" | "months" => "mo",
+        "year" | "years" => "y",
+        _ => return cell.to_string(),
+    };
+    format!("{num}{short} ago")
+}
+
+/// Formats space-padded tables (`kubectl get`, `kubectl events`, `kubectl top`):
+/// - On `kubectl get pods` with >= 6 healthy `Running` (`n/n`, `0` restarts) pods, folds healthy
+///   rows into a concise summary line while keeping every unhealthy/restarting pod verbatim.
+/// - On `kubectl events`, deduplicates identical `(TYPE, REASON, OBJECT, MESSAGE)` rows with `(xN)`.
+/// - Otherwise collapses multi-space padding into ` | `.
 fn compact_whitespace_table(text: &str) -> String {
+    let lines: Vec<Vec<&str>> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(split_multi_space)
+        .filter(|cols| !cols.is_empty())
+        .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+
+    // Detect `kubectl get pods` table (`NAME | READY | STATUS | RESTARTS | AGE`).
+    let header = &lines[0];
+    if let (Some(ready_i), Some(status_i), Some(restarts_i)) = (
+        header.iter().position(|&c| c == "READY"),
+        header.iter().position(|&c| c == "STATUS"),
+        header.iter().position(|&c| c == "RESTARTS"),
+    ) {
+        let mut healthy = 0usize;
+        let mut attention: Vec<&Vec<&str>> = Vec::new();
+        for row in &lines[1..] {
+            let is_healthy = row.get(status_i) == Some(&"Running")
+                && row
+                    .get(restarts_i)
+                    .is_some_and(|r| r.split_whitespace().next() == Some("0"))
+                && row.get(ready_i).is_some_and(|rd| {
+                    rd.split_once('/')
+                        .is_some_and(|(a, b)| !a.is_empty() && a == b && a != "0")
+                });
+            if is_healthy {
+                healthy += 1;
+            } else {
+                attention.push(row);
+            }
+        }
+        if healthy >= 6 {
+            let mut out = String::new();
+            if !attention.is_empty() {
+                out.push_str(&header.join(" | "));
+                out.push('\n');
+                for row in attention {
+                    out.push_str(&row.join(" | "));
+                    out.push('\n');
+                }
+            }
+            out.push_str(&format!("ok: {healthy} Running pods (0 restarts)\n"));
+            return out;
+        }
+    }
+
+    // Detect `kubectl events` table (`LAST SEEN | TYPE | REASON | OBJECT | MESSAGE`).
+    if header.contains(&"REASON") && header.contains(&"MESSAGE") {
+        let mut out = String::with_capacity(text.len() / 2);
+        out.push_str(&header.join(" | "));
+        out.push('\n');
+        let mut groups: Vec<(String, String, usize)> = Vec::new();
+        for row in &lines[1..] {
+            let age = row.first().copied().unwrap_or("");
+            let key = if row.len() > 1 {
+                row[1..].join(" | ")
+            } else {
+                row.join(" | ")
+            };
+            if let Some((_, _, count)) = groups.iter_mut().find(|(_, k, _)| k == &key) {
+                *count += 1;
+            } else {
+                groups.push((age.to_string(), key, 1));
+            }
+        }
+        for (age, key, count) in groups {
+            if count > 1 {
+                out.push_str(&format!("{age} | {key} (x{count})\n"));
+            } else {
+                out.push_str(&format!("{age} | {key}\n"));
+            }
+        }
+        return out;
+    }
+
     let mut out = String::with_capacity(text.len());
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let cols = split_multi_space(trimmed);
-        if !cols.is_empty() {
-            out.push_str(&cols.join(" | "));
-            out.push('\n');
-        }
+    for cols in lines {
+        out.push_str(&cols.join(" | "));
+        out.push('\n');
     }
     out
 }
 
-/// Formats `docker images` / `docker ps` / `docker network ls` tables by collapsing
-/// huge column padding, shortening 64-hex `@sha256:` digests to 12 hex chars, and
-/// omitting redundant `CONTENT SIZE` and duplicate `@sha256:<id>` suffixes on `docker images`.
+/// Formats `docker images` / `docker ps` / `docker network ls` / `docker volume ls` tables:
+/// - Header-only `docker ps` becomes `0 containers`.
+/// - Anonymous 64-hex `docker volume ls` IDs fold into a summary while named volumes stay intact.
+/// - `docker images` drops `CONTENT SIZE` and deduplicates `@sha256:<same-id>`.
 fn compact_docker_table(text: &str) -> String {
+    let raw_lines: Vec<Vec<&str>> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(split_multi_space)
+        .filter(|cols| !cols.is_empty())
+        .collect();
+    if raw_lines.is_empty() {
+        return String::new();
+    }
+
+    // Empty `docker ps` (header only).
+    if raw_lines.len() == 1 && raw_lines[0].first() == Some(&"CONTAINER ID") {
+        return "0 containers\n".to_string();
+    }
+
+    // `docker volume ls`: fold 64-hex anonymous volume hashes, keep all named volumes.
+    if raw_lines[0].first() == Some(&"DRIVER") && raw_lines[0].get(1) == Some(&"VOLUME NAME") {
+        let mut out = String::new();
+        let mut anon_count = 0usize;
+        let mut anon_sample = String::new();
+        for row in &raw_lines[1..] {
+            let driver = row.first().copied().unwrap_or("");
+            let name = row.get(1).copied().unwrap_or("");
+            if name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()) {
+                anon_count += 1;
+                if anon_sample.is_empty() {
+                    anon_sample = name[..12].to_string();
+                }
+            } else {
+                out.push_str(&format!("{driver} | {name}\n"));
+            }
+        }
+        if anon_count > 0 {
+            out.push_str(&format!(
+                "{anon_count} anonymous volume(s) (e.g. {anon_sample}...)\n"
+            ));
+        }
+        return if out.is_empty() {
+            "0 volumes\n".to_string()
+        } else {
+            out
+        };
+    }
+
     let mut out = String::with_capacity(text.len() / 2);
     let mut drop_content_size: Option<usize> = None;
     let mut is_images_header = false;
 
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let cols = split_multi_space(trimmed);
-        if cols.is_empty() {
-            continue;
-        }
+    for cols in raw_lines {
         if drop_content_size.is_none() && cols[0] == "IMAGE" {
             is_images_header = true;
             drop_content_size = cols.iter().position(|&c| c == "CONTENT SIZE");
