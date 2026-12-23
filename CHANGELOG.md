@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.3](https://github.com/devxdh/tokrim/compare/v1.14.2...v1.14.3) (2026-12-23)
+
+
+### Performance Improvements
+
+* optimize kubectl, gh, glab, docker, and git compaction ([#118](https://github.com/devxdh/tokrim/issues/118)) ([843c3e8](https://github.com/devxdh/tokrim/commit/843c3e850c05259916d2cccef788ee6c757ccd3b))
+
 ## [1.14.2](https://github.com/devxdh/tokrim/compare/v1.14.1...v1.14.2) (2026-12-22)
 
 
