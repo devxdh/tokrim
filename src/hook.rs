@@ -110,8 +110,18 @@ fn handle_claude(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
+        && let Some(mut rewritten) = rewrite_command(original)
     {
+        // Bind Claude Code's session_id so repeat-run dedup isolates parallel sessions cleanly.
+        if let Some(sid) = val.get("session_id").and_then(Value::as_str)
+            && !sid.is_empty()
+            && sid.len() <= 64
+            && sid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            rewritten = format!("TOKRIM_SESSION_ID={sid} {rewritten}");
+        }
         let out = json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
