@@ -32,7 +32,7 @@ src/
   router/tools/infra.rs     # Allowlist/bypass parsers for `golangci-lint`, `terraform`/`tofu`, `aws`/`gcloud`/`az`, `mvn`/`gradle`, `ctest`/`make`/`ninja`
   router/tools/js.rs        # Allowlist/bypass parsers for JS/TS tests, diagnostics, pkg managers, and bundlers
   spill.rs                  # 0700/0600 raw log persistence, throttled 24h TTL cleanup, error-focused Tier-2 cap
-  stats.rs                  # Private `0600` append-only savings/spill log (`stats.tsv`, atomic writes) and `tkr stats` UI (`--tool`, `--since`, `--rate`, `--share`, `--json`)
+  stats.rs                  # Private `0600` append-only savings/spill log (`stats.tsv`, atomic writes) and `tkr stats` UI (`--tool`, `--since`, `--rate`, `--share`, `--card`/`--svg`, `--png`, `--out`, `--json`)
   update.rs                 # Non-blocking cached background release check (`tkr __check-update`)
   init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`, `--remove`, `--upgrade-existing`) orchestration
   init/rules.rs             # Rule templates, code-fence-aware HTML-tagged block helpers, atomic writes, and Antigravity plugin rule writer

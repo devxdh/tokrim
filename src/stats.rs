@@ -283,7 +283,7 @@ pub fn read_detailed_since_from_path(
     })
 }
 
-/// Runs `tkr stats [--reset] [--json] [--tool <name>] [--since <24h|7d|30d>] [--rate <$/1M|model>] [--share|--markdown] [--no-color]`.
+/// Runs `tkr stats [--reset] [--json] [--tool <name>] [--since <24h|7d|30d>] [--rate <$/1M|model>] [--share|--markdown] [--card|--svg] [--out <path>] [--no-color]`.
 pub fn run_stats(args: &[String]) -> i32 {
     if args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
         println!(
@@ -296,6 +296,10 @@ pub fn run_stats(args: &[String]) -> i32 {
                                  carbon, haiku, sonnet, opus, fable, luna, sol, astra)\n  \
                --share           Print a compact shareable Markdown summary card\n  \
                --markdown        Alias for --share\n  \
+               --card            Output a shareable SVG savings card (works with --since/--rate/--tool)\n  \
+               --svg             Alias for --card\n  \
+               --png             Render a high-DPI PNG savings card (uses rsvg-convert/magick/inkscape)\n  \
+               --out <path>      Write --card/--svg/--png output to a file path (.png auto-renders PNG)\n  \
                --json            Emit structured JSON output\n  \
                --no-color        Disable ANSI colors\n  \
                --reset           Clear recorded stats"
@@ -306,6 +310,9 @@ pub fn run_stats(args: &[String]) -> i32 {
     let path = default_stats_path();
     let as_json = args.iter().any(|a| a == "--json");
     let as_share = args.iter().any(|a| a == "--share" || a == "--markdown");
+    let as_card = args.iter().any(|a| a == "--card" || a == "--svg");
+    let as_png = args.iter().any(|a| a == "--png");
+    let out_path = parse_flag_value(args, "--out");
     let no_color = args.iter().any(|a| a == "--no-color");
     let tool_filter = parse_flag_value(args, "--tool");
 
@@ -391,6 +398,43 @@ pub fn run_stats(args: &[String]) -> i32 {
             since_label.as_deref(),
             &rate,
         );
+        return 0;
+    }
+
+    let wants_png = as_png
+        || out_path
+            .as_deref()
+            .is_some_and(|p| p.to_ascii_lowercase().ends_with(".png"));
+
+    if as_card || wants_png {
+        let svg = render_svg_card(
+            &stats,
+            tool_filter.as_deref(),
+            since_label.as_deref(),
+            &rate,
+        );
+        if wants_png {
+            let dest = out_path.as_deref().unwrap_or("tokrim-card.png");
+            return match export_svg_to_png(&svg, Path::new(dest)) {
+                Ok(tool_used) => {
+                    eprintln!("Wrote PNG savings card to {dest} (via {tool_used})");
+                    0
+                }
+                Err(msg) => {
+                    eprintln!("tkr stats: {msg}");
+                    1
+                }
+            };
+        }
+        if let Some(ref dest) = out_path {
+            if let Err(e) = fs::write(dest, svg.as_bytes()) {
+                eprintln!("tkr stats: failed to write {}: {}", dest, e);
+                return 1;
+            }
+            eprintln!("Wrote SVG savings card to {}", dest);
+        } else {
+            print!("{svg}");
+        }
         return 0;
     }
 
@@ -596,6 +640,246 @@ pub fn render_share_card(
             "_({} older untimestamped run(s) excluded)_\n",
             fmt_count(stats.untimestamped_runs)
         ));
+    }
+    out
+}
+
+/// Renders a clean, dependency-free, shareable SVG savings card matching
+/// `assets/images/stats-card-template.png` (`1000x540`, widescreen dark slate + emerald).
+/// Every `<text>` element carries explicit inline `font-family` and `fill` attributes
+/// (no `<style>` blocks) so text renders identically in GitHub, X, Discord, and ImageMagick.
+pub fn render_svg_card(
+    stats: &DetailedStats,
+    tool_filter: Option<&str>,
+    since_label: Option<&str>,
+    rate: &RateSpec,
+) -> String {
+    let s = &stats.total;
+    let saved = s.raw_bytes.saturating_sub(s.compacted_bytes);
+    let pct_f = if s.raw_bytes > 0 {
+        (saved as f64 / s.raw_bytes as f64) * 100.0
+    } else {
+        0.0
+    };
+    let est_tokens = saved / 4;
+    let est_usd = (est_tokens as f64 / 1_000_000.0) * rate.per_m_tokens;
+
+    let scope = match (tool_filter, since_label) {
+        (Some(t), Some(w)) => format!("{t} · Last {w}"),
+        (Some(t), None) => format!("{t} Stats"),
+        (None, Some(w)) => format!("Last {w} Stats"),
+        (None, None) => "Lifetime Stats".to_string(),
+    };
+    let rate_desc = match rate.label {
+        Some(lbl) => format!("{lbl} (${:.2}/1M tokens)", rate.per_m_tokens),
+        None => format!("${:.2}/1M tokens", rate.per_m_tokens),
+    };
+    let header_right = format!("{scope} · {rate_desc}");
+
+    let top_tools: Vec<&ToolStats> = if tool_filter.is_none() {
+        stats.by_tool.iter().take(6).collect()
+    } else {
+        Vec::new()
+    };
+
+    let has_savers = !top_tools.is_empty();
+    let height: usize = if has_savers { 540 } else { 408 };
+    let footer_div_y = height - 62;
+    let footer_y = height - 30;
+    let hero_bar_w = ((pct_f.clamp(0.0, 100.0) / 100.0) * 240.0).round();
+
+    let spill_sub = if stats.total_spills == 1 {
+        "1 .raw log saved".to_string()
+    } else {
+        format!("{} .raw logs saved", fmt_count(stats.total_spills))
+    };
+
+    const SANS: &str =
+        "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif";
+    const MONO: &str = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+
+    let mut svg = String::with_capacity(6144);
+    svg.push_str(&format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="{height}" viewBox="0 0 1000 {height}" role="img" aria-label="tokrim savings card">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1018"/>
+      <stop offset="100%" stop-color="#0f1522"/>
+    </linearGradient>
+    <linearGradient id="emeraldBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#079f6e"/>
+      <stop offset="100%" stop-color="#17e396"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="999" height="{h_border}" rx="16" fill="url(#bg)" stroke="#263244" stroke-width="1.2"/>
+
+  <!-- Header -->
+  <rect x="34" y="25" width="38" height="38" rx="9" fill="#08241d" stroke="#164e3e" stroke-width="1.2"/>
+  <text x="53" y="50" font-family="{MONO}" font-size="16" font-weight="800" fill="#10d88b" text-anchor="middle">&gt;_</text>
+  <text x="88" y="51" font-family="{SANS}" font-size="22" font-weight="700" fill="#f8fafc" letter-spacing="-0.3">tokrim</text>
+  <text x="966" y="49" font-family="{SANS}" font-size="15" font-weight="500" fill="#cbd5e1" text-anchor="end">{header_right}</text>
+
+  <line x1="34" y1="84" x2="966" y2="84" stroke="#1f2a3a" stroke-width="1"/>
+
+  <!-- Hero 3-column row -->
+  <text x="184" y="158" font-family="{MONO}" font-size="48" font-weight="800" fill="#f8fafc" text-anchor="middle" letter-spacing="-1.5">{tokens}</text>
+  <text x="184" y="186" font-family="{SANS}" font-size="16" fill="#94a3b8" text-anchor="middle">tokens saved</text>
+
+  <line x1="336" y1="112" x2="336" y2="206" stroke="#1f2a3a" stroke-width="1"/>
+
+  <text x="500" y="158" font-family="{MONO}" font-size="48" font-weight="800" fill="#10d88b" text-anchor="middle" letter-spacing="-1.5">~${usd:.2}</text>
+  <text x="500" y="186" font-family="{SANS}" font-size="16" fill="#94a3b8" text-anchor="middle">estimated cost saved</text>
+
+  <line x1="664" y1="112" x2="664" y2="206" stroke="#1f2a3a" stroke-width="1"/>
+
+  <text x="816" y="158" font-family="{MONO}" font-size="48" font-weight="800" fill="#f8fafc" text-anchor="middle" letter-spacing="-1.5">{pct_f:.1}%</text>
+  <text x="816" y="186" font-family="{SANS}" font-size="16" fill="#94a3b8" text-anchor="middle">average output reduction</text>
+  <rect x="696" y="201" width="240" height="8" rx="4" fill="#243041"/>
+  <rect x="696" y="201" width="{hero_bar_w}" height="8" rx="4" fill="url(#emeraldBar)"/>
+
+  <!-- 3 Metric tiles -->
+  <rect x="34" y="232" width="298" height="106" rx="12" fill="#111926" stroke="#253244" stroke-width="1.2"/>
+  <text x="58" y="264" font-family="{SANS}" font-size="15" font-weight="600" fill="#e2e8f0">Output Size</text>
+  <text x="58" y="298" font-family="{MONO}" font-size="22" font-weight="700" fill="#f8fafc">{raw_sz} <tspan fill="#94a3b8">-&gt;</tspan> <tspan fill="#10d88b">{out_sz}</tspan></text>
+  <text x="58" y="321" font-family="{SANS}" font-size="13" fill="#94a3b8">{saved_sz} removed</text>
+
+  <rect x="351" y="232" width="298" height="106" rx="12" fill="#111926" stroke="#253244" stroke-width="1.2"/>
+  <text x="375" y="264" font-family="{SANS}" font-size="15" font-weight="600" fill="#e2e8f0">Commands Cleaned</text>
+  <text x="375" y="298" font-family="{MONO}" font-size="24" font-weight="700" fill="#f8fafc">{runs}</text>
+  <text x="375" y="321" font-family="{SANS}" font-size="13" fill="#94a3b8">processed locally</text>
+
+  <rect x="668" y="232" width="298" height="106" rx="12" fill="#111926" stroke="#253244" stroke-width="1.2"/>
+  <text x="692" y="264" font-family="{SANS}" font-size="15" font-weight="600" fill="#e2e8f0">Safety Backups</text>
+  <text x="692" y="298" font-family="{MONO}" font-size="24" font-weight="700" fill="#f8fafc">{spills}</text>
+  <text x="692" y="321" font-family="{SANS}" font-size="13" fill="#94a3b8">{spill_sub}</text>
+"##,
+        height = height,
+        h_border = height - 1,
+        SANS = SANS,
+        MONO = MONO,
+        header_right = xml_escape(&header_right),
+        tokens = xml_escape(&fmt_tokens(est_tokens)),
+        usd = est_usd,
+        pct_f = pct_f,
+        hero_bar_w = hero_bar_w,
+        raw_sz = xml_escape(&fmt_bytes(s.raw_bytes)),
+        out_sz = xml_escape(&fmt_bytes(s.compacted_bytes)),
+        saved_sz = xml_escape(&fmt_bytes(saved)),
+        runs = xml_escape(&fmt_count(s.runs)),
+        spills = xml_escape(&fmt_count(stats.total_spills)),
+        spill_sub = xml_escape(&spill_sub),
+    ));
+
+    if has_savers {
+        svg.push_str(&format!(
+            r##"  <text x="34" y="376" font-family="{SANS}" font-size="13" font-weight="700" fill="#cbd5e1" letter-spacing="0.4">TOP SAVERS <tspan font-weight="400" fill="#94a3b8">(% cut)</tspan></text>
+"##
+        ));
+        for (idx, t) in top_tools.iter().enumerate() {
+            let col = idx / 3;
+            let row = idx % 3;
+            let y = 406 + row * 28;
+            let name_x = if col == 0 { 34 } else { 516 };
+            let bar_x = if col == 0 { 166 } else { 646 };
+            let pct_x = if col == 0 { 488 } else { 966 };
+            let bar_max = 246.0;
+            let ts = t.raw_bytes.saturating_sub(t.compacted_bytes);
+            let tp = (ts * 100).checked_div(t.raw_bytes).unwrap_or(0);
+            let bw = ((tp.min(100) as f64 / 100.0) * bar_max).round();
+            svg.push_str(&format!(
+                r##"  <text x="{name_x}" y="{y}" font-family="{MONO}" font-size="15" font-weight="600" fill="#e2e8f0">{name}</text>
+  <rect x="{bar_x}" y="{bar_y}" width="246" height="14" rx="4" fill="#243041"/>
+  <rect x="{bar_x}" y="{bar_y}" width="{bw}" height="14" rx="4" fill="url(#emeraldBar)"/>
+  <text x="{pct_x}" y="{y}" font-family="{MONO}" font-size="14" fill="#94a3b8" text-anchor="end">{tp}% cut</text>
+"##,
+                name_x = name_x,
+                bar_x = bar_x,
+                pct_x = pct_x,
+                y = y,
+                bar_y = y - 12,
+                MONO = MONO,
+                name = xml_escape(&t.tool),
+                bw = bw,
+                tp = tp,
+            ));
+        }
+    }
+
+    // Minimal GitHub mark + footer (no watermark).
+    let gh_y = footer_y - 14;
+    svg.push_str(&format!(
+        r##"  <line x1="34" y1="{footer_div_y}" x2="966" y2="{footer_div_y}" stroke="#1f2a3a" stroke-width="1"/>
+  <g transform="translate(34, {gh_y}) scale(0.95)">
+    <path fill="#94a3b8" fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+  </g>
+  <text x="58" y="{footer_y}" font-family="{SANS}" font-size="13" fill="#94a3b8">github.com/devxdh/tokrim</text>
+  <text x="966" y="{footer_y}" font-family="{SANS}" font-size="13" fill="#94a3b8" text-anchor="end">bytes / 4 estimate · zero telemetry · no data leaves your machine</text>
+</svg>
+"##
+    ));
+    svg
+}
+
+/// Converts an SVG string to a crisp high-DPI PNG by invoking an available local
+/// converter (`rsvg-convert`, `magick`, `inkscape`, or `convert`) with zero Rust deps.
+fn export_svg_to_png(svg: &str, dest: &Path) -> Result<&'static str, String> {
+    let tmp_svg = std::env::temp_dir().join(format!("tokrim-card-{}.svg", fastrand::u64(..)));
+    fs::write(&tmp_svg, svg.as_bytes())
+        .map_err(|e| format!("failed to write temp SVG {}: {e}", tmp_svg.display()))?;
+
+    let tmp_s = tmp_svg.to_string_lossy().into_owned();
+    let dest_s = dest.to_string_lossy().into_owned();
+
+    let candidates: &[(&'static str, Vec<&str>)] = &[
+        ("rsvg-convert", vec!["-z", "2", "-o", &dest_s, &tmp_s]),
+        (
+            "magick",
+            vec!["-density", "192", "-background", "none", &tmp_s, &dest_s],
+        ),
+        (
+            "inkscape",
+            vec![
+                &tmp_s,
+                "--export-type=png",
+                "--export-dpi=192",
+                "-o",
+                &dest_s,
+            ],
+        ),
+        (
+            "convert",
+            vec!["-density", "192", "-background", "none", &tmp_s, &dest_s],
+        ),
+    ];
+
+    let mut used = None;
+    for (bin, args) in candidates {
+        if let Ok(status) = std::process::Command::new(bin).args(args).status()
+            && status.success()
+        {
+            used = Some(*bin);
+            break;
+        }
+    }
+    let _ = fs::remove_file(&tmp_svg);
+
+    used.ok_or_else(|| {
+        "PNG export requires one of `rsvg-convert`, `magick`, `inkscape`, or `convert` in PATH (or use --card --out card.svg)".to_string()
+    })
+}
+
+fn xml_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
     }
     out
 }
