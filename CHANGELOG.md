@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/devxdh/tokrim/compare/v1.14.3...v1.15.0) (2026-12-23)
+
+
+### Features
+
+* **dedup:** add session-scoped repeat-run unchanged and delta mode ([#120](https://github.com/devxdh/tokrim/issues/120)) ([1b4301f](https://github.com/devxdh/tokrim/commit/1b4301f6dcac05f2887fecbeb954e1d8b2aefcad))
+
 ## [1.14.3](https://github.com/devxdh/tokrim/compare/v1.14.2...v1.14.3) (2026-12-23)
 
 
