@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.0](https://github.com/devxdh/tokrim/compare/v1.15.0...v1.16.0) (2026-12-23)
+
+
+### Features
+
+* add shareable svg/png savings card to tkr stats ([#123](https://github.com/devxdh/tokrim/issues/123)) ([ac9671a](https://github.com/devxdh/tokrim/commit/ac9671a00aa96fc27f353e7fe458aa6f051fdb90))
+
 ## [1.15.0](https://github.com/devxdh/tokrim/compare/v1.14.3...v1.15.0) (2026-12-23)
 
 
