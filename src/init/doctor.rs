@@ -80,7 +80,8 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
                 | AgentTarget::Claude
                 | AgentTarget::Cursor
                 | AgentTarget::Codex
-                | AgentTarget::OpenCode => match apply_hook(h, target, true) {
+                | AgentTarget::OpenCode
+                | AgentTarget::Pi => match apply_hook(h, target, true) {
                     Ok(InitOutcome::AlreadyPresent(_)) => Some("ok".to_string()),
                     Ok(_) => Some("off".to_string()),
                     Err(e) => {
@@ -241,6 +242,7 @@ fn inspect_agent_status(
         AgentTarget::Claude => "--claude --hook --yes",
         AgentTarget::Codex => "--codex --hook --yes",
         AgentTarget::OpenCode => "--opencode --hook --yes",
+        AgentTarget::Pi => "--pi --hook --yes",
         AgentTarget::Cursor => "--cursor --hook --yes",
         AgentTarget::Windsurf => "--windsurf --yes",
     };

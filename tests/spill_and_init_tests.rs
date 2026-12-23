@@ -1271,3 +1271,46 @@ fn recall_extracts_errors_queries_and_line_ranges_with_cap() {
         "my-custom-raw"
     );
 }
+
+#[test]
+fn pi_init_rules_extension_dry_run_idempotency_and_remove() {
+    use tokrim::init::{AgentTarget, InitOutcome, apply_hook, apply_to_target, remove_hook};
+
+    let home = std::env::temp_dir().join(format!(
+        "tkr-pi-init-{}-{}",
+        std::process::id(),
+        fastrand::u64(..)
+    ));
+    fs::create_dir_all(home.join(AgentTarget::Pi.detect_dir())).unwrap();
+
+    // Dry-run does not create extension file.
+    let dry = apply_hook(&home, AgentTarget::Pi, true).unwrap();
+    assert!(matches!(dry, InitOutcome::WouldModify(_)));
+    let ext_path = home.join(".pi/agent/extensions/tokrim.ts");
+    assert!(!ext_path.exists());
+
+    // Install extension.
+    let created = apply_hook(&home, AgentTarget::Pi, false).unwrap();
+    assert!(matches!(created, InitOutcome::Created(_)));
+    let ext_src = fs::read_to_string(&ext_path).unwrap();
+    assert!(ext_src.contains("pi.on(\"tool_call\""));
+    assert!(ext_src.contains("execFileSync"));
+    assert!(ext_src.contains("event.input.command = rewritten"));
+    assert!(ext_src.contains("\"rewrite\""));
+
+    // Idempotent second run.
+    let again = apply_hook(&home, AgentTarget::Pi, false).unwrap();
+    assert!(matches!(again, InitOutcome::AlreadyPresent(_)));
+
+    // Rules land in ~/.pi/agent/AGENTS.md cleanly.
+    let rules_outcome = apply_to_target(&home, AgentTarget::Pi, false).unwrap();
+    assert!(matches!(rules_outcome, InitOutcome::Created(_)));
+    assert!(home.join(".pi/agent/AGENTS.md").exists());
+
+    // Remove deletes extension cleanly.
+    let removed = remove_hook(&home, AgentTarget::Pi, false).unwrap();
+    assert!(matches!(removed, InitOutcome::Removed(_)));
+    assert!(!ext_path.exists());
+
+    let _ = fs::remove_dir_all(&home);
+}

@@ -64,7 +64,7 @@ fn print_help() {
            recall_raw    Read/filter .raw spill files safely inside the spill dir\n  \
            stats         Read-only token/byte savings summary\n\n\
          Setup split:\n  \
-           tkr init       For coding CLIs/IDEs with hooks (Claude Code, Codex, Cursor, OpenCode, Antigravity)\n  \
+           tkr init       For coding CLIs/IDEs with hooks (Claude Code, Codex, Cursor, OpenCode, Pi, Antigravity)\n  \
            tkr mcp init   For hook-less / GUI clients (Claude Desktop, Zed, Cline, Windsurf)\n\n\
          Subcommands:\n  \
            init          Auto-detect and configure hook-less MCP clients (run `tkr mcp init --help`)\n\n\
