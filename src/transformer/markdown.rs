@@ -22,7 +22,7 @@ impl Transformer for MarkdownTransformer {
         let is_gh_view = ctx.tool == "gh"
             && matches!(
                 crate::router::gh_positional_subcommands(ctx.args),
-                ("issue", "view") | ("release", "view") | ("pr", "view")
+                ("issue", "view") | ("release", "view") | ("pr", "view") | ("repo", "view")
             );
         let preprocessed = if is_gh_view {
             compact_gh_view_header(text)
@@ -362,7 +362,8 @@ fn unfold_details_line(trimmed: &str) -> Option<String> {
 }
 
 /// Matches empty `gh pr view -c` comment metadata lines (`association: none`, `status: none`, `edited: false`)
-/// and repetitive bot boilerplate lines (`changeset-bot` links, `coderabbitai` skipped-review config).
+/// and repetitive bot boilerplate lines (`changeset-bot` links, `coderabbitai` skipped-review config,
+/// and Dependabot checkbox command menus).
 fn is_gh_comment_empty_meta(trimmed: &str) -> bool {
     matches!(
         trimmed,
@@ -375,6 +376,10 @@ fn is_gh_comment_empty_meta(trimmed: &str) -> bool {
     ) || trimmed.starts_with("[Click here to learn what changesets are](https://changesets.dev")
         || trimmed.starts_with("[Click here if you're a maintainer who wants to add a changeset")
         || trimmed == "> To trigger a single review, invoke the `@coderabbitai review` command."
+        || trimmed.starts_with("- [ ] `@dependabot ")
+        || trimmed.starts_with("- [x] `@dependabot ")
+        || trimmed.starts_with("Dependabot will resolve any conflicts with this PR")
+        || trimmed.starts_with("Dependabot commands and options")
 }
 
 /// Zero-alloc ASCII case-insensitive substring check.
