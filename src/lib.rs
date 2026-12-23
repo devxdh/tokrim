@@ -13,6 +13,7 @@ pub mod completions;
 pub mod dedup;
 pub mod hook;
 pub mod init;
+pub mod mcp;
 pub mod router;
 pub mod runner;
 pub mod spill;

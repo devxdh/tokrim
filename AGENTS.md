@@ -40,6 +40,9 @@ src/
   init/hooks.rs             # `PreToolUse` hook/plugin installers for Antigravity, Claude Code, Cursor, Codex, and OpenCode
   init/rtk.rs               # `rtk/config.toml` `[hooks] exclude_commands` coexistence merger (uses `ALL_COMMAND_NAMES`)
   hook.rs                   # `tkr hook` & `tkr rewrite` (single & chained `&&`/`;` commands, safe leading env vars)
+  mcp.rs                    # Zero-dependency stdio JSON-RPC 2.0 MCP server (`tkr mcp`)
+  mcp/tools.rs              # Hardened MCP tools (`run_compact`, `recall_raw`, `stats`)
+  mcp/init.rs               # Capability-based `tkr mcp init` installer (Tier 2 default)
   completions.rs            # Shell completion scripts (bash, zsh, fish, powershell) generated from `PRIMARY_BINARIES`
   transformer.rs            # `Transformer` trait, `TransformContext`, `TransformResult`, shared helpers
   transformer/

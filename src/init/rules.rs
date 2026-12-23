@@ -130,7 +130,7 @@ pub(super) fn apply_agy_plugin_rules(
 }
 
 /// Atomically writes `bytes` to `path` via a sibling temp file + rename.
-pub(super) fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()

@@ -10,9 +10,9 @@ use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
 mod doctor;
-mod hooks;
+pub(crate) mod hooks;
 pub mod rtk;
-mod rules;
+pub(crate) mod rules;
 pub use doctor::{
     detect_environment, is_tkr_in_noninteractive_shell, run_doctor, run_doctor_with_args,
 };
@@ -724,7 +724,7 @@ fn run_project_init(
     0
 }
 
-fn home_dir() -> Option<PathBuf> {
+pub(crate) fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .filter(|s| !s.is_empty())
