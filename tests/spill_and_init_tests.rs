@@ -1129,3 +1129,89 @@ fn stats_svg_card_renders_clean_escaped_card_with_filters() {
     assert!(svg.contains("curl&amp;wget"), "must XML-escape: {svg}");
     assert!(!svg.contains("curl&wget"), "raw & must not appear");
 }
+
+#[test]
+fn resolve_unique_card_path_avoids_overwriting_existing_files() {
+    use tokrim::stats::resolve_unique_card_path;
+
+    let dir = std::env::temp_dir().join(format!(
+        "tkr-card-unique-{}-{}",
+        std::process::id(),
+        fastrand::u64(..)
+    ));
+    fs::create_dir_all(&dir).unwrap();
+
+    let base = dir.join("tkr-stats.png");
+    assert_eq!(resolve_unique_card_path(&base), base);
+
+    fs::write(&base, b"first").unwrap();
+    let second = dir.join("tkr-stats-2.png");
+    assert_eq!(resolve_unique_card_path(&base), second);
+
+    fs::write(&second, b"second").unwrap();
+    let third = dir.join("tkr-stats-3.png");
+    assert_eq!(resolve_unique_card_path(&base), third);
+
+    let no_ext = dir.join("card");
+    assert_eq!(resolve_unique_card_path(&no_ext), no_ext);
+    fs::write(&no_ext, b"x").unwrap();
+    assert_eq!(resolve_unique_card_path(&no_ext), dir.join("card-2"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stats_card_svg_requires_explicit_svg_flag_and_auto_suffixes_out() {
+    use std::process::Command;
+
+    let dir = std::env::temp_dir().join(format!(
+        "tkr-card-cli-{}-{}",
+        std::process::id(),
+        fastrand::u64(..)
+    ));
+    fs::create_dir_all(&dir).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    let out = Command::new(bin)
+        .current_dir(&dir)
+        .args(["stats", "--rate", "helium", "--card", "--svg"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(!dir.join("tkr-stats.png").exists());
+
+    let svg_file = dir.join("card.svg");
+    let out1 = Command::new(bin)
+        .current_dir(&dir)
+        .args(["stats", "--card", "--svg", "--out", "card.svg"])
+        .output()
+        .unwrap();
+    assert!(
+        out1.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    assert!(svg_file.exists());
+    let first_bytes = fs::read(&svg_file).unwrap();
+
+    let out2 = Command::new(bin)
+        .current_dir(&dir)
+        .args(["stats", "--card", "--svg", "--out", "card.svg"])
+        .output()
+        .unwrap();
+    assert!(
+        out2.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    assert!(dir.join("card-2.svg").exists());
+    assert_eq!(fs::read(&svg_file).unwrap(), first_bytes);
+
+    let _ = fs::remove_dir_all(&dir);
+}

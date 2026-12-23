@@ -161,11 +161,12 @@ Run `tkr stats` anytime to see real numbers from your own machine:
 
 Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` by default (override with `--rate <preset|$/1M>`, e.g. `sonnet`, `helium`, `opus`, `haiku`). Supports `--tool <name>`, `--since <window>`, `--rate <preset|$/1M>`, `--share`, `--json`, `--no-color`, and `--reset`.
 
-Export a shareable SVG or PNG card anytime (PNG uses local `rsvg-convert`, `magick`, `inkscape`, or `convert` with zero extra dependencies):
+Export a shareable PNG or SVG card anytime (PNG is default and saves to `tkr-stats.png`, auto-numbering if it already exists; uses local `rsvg-convert`, `magick`, `inkscape`, or `convert` with zero extra dependencies):
 
 ```bash
-tkr stats --card --rate sonnet --out tokrim-card.svg
-tkr stats --png --since 24h --rate helium --out tokrim-24h.png
+tkr stats --card --rate helium
+tkr stats --card --since 24h --rate sonnet --out tokrim-24h.png
+tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 ```
 
 ---

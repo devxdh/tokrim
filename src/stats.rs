@@ -283,7 +283,10 @@ pub fn read_detailed_since_from_path(
     })
 }
 
-/// Runs `tkr stats [--reset] [--json] [--tool <name>] [--since <24h|7d|30d>] [--rate <$/1M|model>] [--share|--markdown] [--card|--svg] [--out <path>] [--no-color]`.
+/// Default output filename when exporting a PNG savings card without `--out`.
+pub const DEFAULT_CARD_FILENAME: &str = "tkr-stats.png";
+
+/// Runs `tkr stats [--reset] [--json] [--tool <name>] [--since <24h|7d|30d>] [--rate <$/1M|model>] [--share|--markdown] [--card] [--svg] [--png] [--out <path>] [--no-color]`.
 pub fn run_stats(args: &[String]) -> i32 {
     if args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
         println!(
@@ -296,10 +299,10 @@ pub fn run_stats(args: &[String]) -> i32 {
                                  carbon, haiku, sonnet, opus, fable, luna, sol, astra)\n  \
                --share           Print a compact shareable Markdown summary card\n  \
                --markdown        Alias for --share\n  \
-               --card            Output a shareable SVG savings card (works with --since/--rate/--tool)\n  \
-               --svg             Alias for --card\n  \
+               --card            Save a shareable PNG savings card (default: tkr-stats.png; add --svg for SVG)\n  \
+               --svg             Output SVG instead of PNG (prints to stdout unless --out is set)\n  \
                --png             Render a high-DPI PNG savings card (uses rsvg-convert/magick/inkscape)\n  \
-               --out <path>      Write --card/--svg/--png output to a file path (.png auto-renders PNG)\n  \
+               --out <path>      Write card output to a file path (auto-suffixes if file exists)\n  \
                --json            Emit structured JSON output\n  \
                --no-color        Disable ANSI colors\n  \
                --reset           Clear recorded stats"
@@ -310,7 +313,8 @@ pub fn run_stats(args: &[String]) -> i32 {
     let path = default_stats_path();
     let as_json = args.iter().any(|a| a == "--json");
     let as_share = args.iter().any(|a| a == "--share" || a == "--markdown");
-    let as_card = args.iter().any(|a| a == "--card" || a == "--svg");
+    let as_card = args.iter().any(|a| a == "--card");
+    let as_svg = args.iter().any(|a| a == "--svg");
     let as_png = args.iter().any(|a| a == "--png");
     let out_path = parse_flag_value(args, "--out");
     let no_color = args.iter().any(|a| a == "--no-color");
@@ -401,23 +405,32 @@ pub fn run_stats(args: &[String]) -> i32 {
         return 0;
     }
 
-    let wants_png = as_png
-        || out_path
-            .as_deref()
-            .is_some_and(|p| p.to_ascii_lowercase().ends_with(".png"));
+    let out_is_svg = out_path
+        .as_deref()
+        .is_some_and(|p| p.to_ascii_lowercase().ends_with(".svg"));
+    let out_is_png = out_path
+        .as_deref()
+        .is_some_and(|p| p.to_ascii_lowercase().ends_with(".png"));
 
-    if as_card || wants_png {
+    let wants_card = as_card || as_svg || as_png || out_is_png || out_is_svg;
+    let wants_svg = !as_png && (as_svg || (out_is_svg && !out_is_png));
+
+    if wants_card {
         let svg = render_svg_card(
             &stats,
             tool_filter.as_deref(),
             since_label.as_deref(),
             &rate,
         );
-        if wants_png {
-            let dest = out_path.as_deref().unwrap_or("tokrim-card.png");
-            return match export_svg_to_png(&svg, Path::new(dest)) {
+        if !wants_svg {
+            let requested = Path::new(out_path.as_deref().unwrap_or(DEFAULT_CARD_FILENAME));
+            let dest = resolve_unique_card_path(requested);
+            return match export_svg_to_png(&svg, &dest) {
                 Ok(tool_used) => {
-                    eprintln!("Wrote PNG savings card to {dest} (via {tool_used})");
+                    eprintln!(
+                        "Wrote PNG savings card to {} (via {tool_used})",
+                        dest.display()
+                    );
                     0
                 }
                 Err(msg) => {
@@ -427,11 +440,12 @@ pub fn run_stats(args: &[String]) -> i32 {
             };
         }
         if let Some(ref dest) = out_path {
-            if let Err(e) = fs::write(dest, svg.as_bytes()) {
-                eprintln!("tkr stats: failed to write {}: {}", dest, e);
+            let dest = resolve_unique_card_path(Path::new(dest));
+            if let Err(e) = fs::write(&dest, svg.as_bytes()) {
+                eprintln!("tkr stats: failed to write {}: {}", dest.display(), e);
                 return 1;
             }
-            eprintln!("Wrote SVG savings card to {}", dest);
+            eprintln!("Wrote SVG savings card to {}", dest.display());
         } else {
             print!("{svg}");
         }
@@ -821,6 +835,34 @@ pub fn render_svg_card(
     svg
 }
 
+/// Returns `path` if it does not already exist, otherwise appends `-2`, `-3`, ...
+/// before the file extension (e.g. `tkr-stats.png` -> `tkr-stats-2.png`).
+pub fn resolve_unique_card_path(path: &Path) -> PathBuf {
+    if !path.exists() {
+        return path.to_path_buf();
+    }
+    let parent = path.parent();
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("tkr-stats");
+    let ext = path.extension().and_then(|e| e.to_str());
+    for n in 2u64.. {
+        let file_name = match ext {
+            Some(e) if !e.is_empty() => format!("{stem}-{n}.{e}"),
+            _ => format!("{stem}-{n}"),
+        };
+        let candidate = match parent {
+            Some(dir) if !dir.as_os_str().is_empty() => dir.join(file_name),
+            _ => PathBuf::from(file_name),
+        };
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    path.to_path_buf()
+}
+
 /// Converts an SVG string to a crisp high-DPI PNG by invoking an available local
 /// converter (`rsvg-convert`, `magick`, `inkscape`, or `convert`) with zero Rust deps.
 fn export_svg_to_png(svg: &str, dest: &Path) -> Result<&'static str, String> {
@@ -865,7 +907,7 @@ fn export_svg_to_png(svg: &str, dest: &Path) -> Result<&'static str, String> {
     let _ = fs::remove_file(&tmp_svg);
 
     used.ok_or_else(|| {
-        "PNG export requires one of `rsvg-convert`, `magick`, `inkscape`, or `convert` in PATH (or use --card --out card.svg)".to_string()
+        "PNG export requires one of `rsvg-convert`, `magick`, `inkscape`, or `convert` in PATH (or use --card --svg --out card.svg)".to_string()
     })
 }
 
