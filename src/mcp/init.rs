@@ -409,6 +409,7 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
             AgentTarget::Claude,
             AgentTarget::Codex,
             AgentTarget::OpenCode,
+            AgentTarget::Pi,
             AgentTarget::Cursor,
         ] {
             if home.join(target.detect_dir()).exists() {

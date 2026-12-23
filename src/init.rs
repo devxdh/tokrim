@@ -34,6 +34,7 @@ pub enum AgentTarget {
     Claude,
     Codex,
     OpenCode,
+    Pi,
     Cursor,
     Windsurf,
 }
@@ -45,6 +46,7 @@ impl AgentTarget {
             AgentTarget::Claude,
             AgentTarget::Codex,
             AgentTarget::OpenCode,
+            AgentTarget::Pi,
             AgentTarget::Cursor,
             AgentTarget::Windsurf,
         ]
@@ -56,6 +58,7 @@ impl AgentTarget {
             AgentTarget::Claude => "claude-code",
             AgentTarget::Codex => "codex",
             AgentTarget::OpenCode => "opencode",
+            AgentTarget::Pi => "pi",
             AgentTarget::Cursor => "cursor",
             AgentTarget::Windsurf => "windsurf",
         }
@@ -68,6 +71,7 @@ impl AgentTarget {
             AgentTarget::Claude => ".claude/CLAUDE.md",
             AgentTarget::Codex => ".codex/AGENTS.md",
             AgentTarget::OpenCode => ".config/opencode/AGENTS.md",
+            AgentTarget::Pi => ".pi/agent/AGENTS.md",
             AgentTarget::Cursor => ".cursor/rules/tokrim.mdc",
             AgentTarget::Windsurf => ".codeium/windsurf/memories/global_rules.md",
         }
@@ -80,6 +84,7 @@ impl AgentTarget {
             AgentTarget::Claude => ".claude",
             AgentTarget::Codex => ".codex",
             AgentTarget::OpenCode => ".config/opencode",
+            AgentTarget::Pi => ".pi/agent",
             AgentTarget::Cursor => ".cursor",
             AgentTarget::Windsurf => ".codeium/windsurf",
         }
@@ -114,6 +119,7 @@ pub fn run_init(args: &[String]) -> i32 {
             "--claude" => explicit.push(AgentTarget::Claude),
             "--codex" => explicit.push(AgentTarget::Codex),
             "--opencode" => explicit.push(AgentTarget::OpenCode),
+            "--pi" => explicit.push(AgentTarget::Pi),
             "--cursor" => explicit.push(AgentTarget::Cursor),
             "--windsurf" => explicit.push(AgentTarget::Windsurf),
             "--help" | "-h" => {
@@ -301,6 +307,7 @@ pub fn run_init(args: &[String]) -> i32 {
                     | AgentTarget::Cursor
                     | AgentTarget::Codex
                     | AgentTarget::OpenCode
+                    | AgentTarget::Pi
             ) {
                 match remove_hook(&home, target, dry_run) {
                     Ok(InitOutcome::Removed(hp)) => {
@@ -447,6 +454,7 @@ pub fn run_init(args: &[String]) -> i32 {
                     | AgentTarget::Cursor
                     | AgentTarget::Codex
                     | AgentTarget::OpenCode
+                    | AgentTarget::Pi
             )
         })
         .collect();
@@ -466,7 +474,7 @@ pub fn run_init(args: &[String]) -> i32 {
         true
     } else if !dry_run && !auto_yes && !hook_targets.is_empty() {
         confirm(
-            "Also install automatic tkr hooks/plugins (Antigravity/Claude/Cursor/Codex/OpenCode)? [y/N]: ",
+            "Also install automatic tkr hooks/plugins (Antigravity/Claude/Cursor/Codex/OpenCode/Pi)? [y/N]: ",
             false,
         )
     } else {
@@ -589,6 +597,9 @@ pub fn is_target_tokrim_configured(home: &Path, target: AgentTarget) -> bool {
             });
     }
     if target == AgentTarget::OpenCode && home.join(hooks::OPENCODE_PLUGIN_REL_PATH).exists() {
+        return true;
+    }
+    if target == AgentTarget::Pi && home.join(hooks::PI_EXTENSION_REL_PATH).exists() {
         return true;
     }
     fs::read_to_string(home.join(target.rel_path()))
@@ -742,6 +753,7 @@ fn print_help() {
            --claude     Claude Code (~/.claude/CLAUDE.md)\n  \
            --codex      OpenAI Codex CLI (~/.codex/AGENTS.md)\n  \
            --opencode   OpenCode (~/.config/opencode/AGENTS.md)\n  \
+           --pi         Pi (~/.pi/agent/AGENTS.md)\n  \
            --cursor     Cursor (~/.cursor/rules/tokrim.mdc)\n  \
            --windsurf   Windsurf (~/.codeium/windsurf/memories/global_rules.md)\n  \
            --project    Append tkr rules to ./AGENTS.md (for Groq CLI, Aider, etc.)\n  \

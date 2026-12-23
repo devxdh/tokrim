@@ -86,7 +86,7 @@ Run this once after installing:
 
 ```bash
 tkr init          # auto-detects installed agents and adds rules
-tkr init --hook   # also installs auto-rewrite hooks/plugins (Antigravity, Claude, Cursor, Codex, OpenCode)
+tkr init --hook   # also installs auto-rewrite hooks/plugins (Antigravity, Claude, Cursor, Codex, OpenCode, Pi)
 ```
 
 Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`, or `curl`, `tkr` cleans the output automatically.
@@ -98,6 +98,7 @@ Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`
 | **Cursor** | `--cursor` | `tokrim.mdc` + `beforeShellExecution` hook |
 | **OpenAI Codex CLI** | `--codex` | `AGENTS.md` + `PreToolUse` hook (run `/hooks` once in Codex) |
 | **OpenCode** | `--opencode` | `AGENTS.md` + native TS plugin |
+| **Pi** | `--pi` | `~/.pi/agent/AGENTS.md` + native TS extension (`/reload` in Pi) |
 | **Windsurf** | `--windsurf` | `~/.codeium/windsurf/memories/global_rules.md` |
 
 Using **Aider**, **Cline**, **Groq CLI**, or another project-based tool? Run `tkr init --project` inside your repo to write rules to `./AGENTS.md`.
@@ -126,7 +127,7 @@ Using **Claude Desktop**, **Zed**, **Cline**, or **Windsurf** (clients without `
 tkr mcp init      # auto-detects and configures hook-less MCP clients (Claude Desktop, Zed, Cline, Windsurf)
 ```
 
-`tkr mcp` is a zero-dependency stdio JSON-RPC 2.0 server exposing 3 read-only tools: `run_compact` (allowlist-only, no shell), `recall_raw` (confined to `.raw` spill dir), and `stats`. Hook-capable agents (Claude Code, Codex, Cursor, OpenCode, Antigravity) are skipped by default because `tkr init` hooks have zero schema token overhead.
+`tkr mcp` is a zero-dependency stdio JSON-RPC 2.0 server exposing 3 read-only tools: `run_compact` (allowlist-only, no shell), `recall_raw` (confined to `.raw` spill dir), and `stats`. Hook-capable agents (Claude Code, Codex, Cursor, OpenCode, Pi, Antigravity) are skipped by default because `tkr init` hooks have zero schema token overhead.
 
 ```bash
 tkr mcp init --dry-run            # preview config changes
