@@ -86,6 +86,7 @@ pub fn apply_pipeline_with_pointer(
     }
 
     let ctx = TransformContext { tool, args };
+    let mut json_note: Option<String> = None;
     let transformed = match pipeline {
         Pipeline::Markdown => markdown::MarkdownTransformer.transform(&raw, &ctx),
         Pipeline::Logs => logs::LogsTransformer.transform(&raw, &ctx),
@@ -104,7 +105,11 @@ pub fn apply_pipeline_with_pointer(
         Pipeline::List => list::ListTransformer.transform(&raw, &ctx),
         Pipeline::Search => search::SearchTransformer.transform(&raw, &ctx),
         Pipeline::Fs => fs::FsTransformer.transform(&raw, &ctx),
-        Pipeline::Json(profile) => json::JsonTransformer { profile }.transform(&raw, &ctx),
+        Pipeline::Json(profile) => {
+            let (res, note) = json::JsonTransformer { profile }.transform_with_report(&raw, &ctx);
+            json_note = note;
+            res
+        }
         Pipeline::Html => html::HtmlTransformer.transform(&raw, &ctx),
         Pipeline::Passthrough => unreachable!(),
     };
@@ -128,7 +133,17 @@ pub fn apply_pipeline_with_pointer(
         Ok(outcome) => {
             let spilled = outcome.pointer.is_some();
             let stderr_pointer = if !cfg.pointer_on_stdout {
-                outcome.pointer
+                outcome.pointer.map(|ptr| {
+                    if let Some(note) = json_note {
+                        if let Some(prefix) = ptr.strip_suffix(']') {
+                            format!("{prefix} | {note}]")
+                        } else {
+                            format!("{ptr} ({note})")
+                        }
+                    } else {
+                        ptr
+                    }
+                })
             } else {
                 None
             };
