@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.17.0](https://github.com/devxdh/tokrim/compare/v1.16.1...v1.17.0) (2026-12-23)
+
+
+### Features
+
+* add tkr mcp ([#126](https://github.com/devxdh/tokrim/issues/126)) ([52a9505](https://github.com/devxdh/tokrim/commit/52a950587b58a4df4d151fb3d7f79a15e7340a61))
+
+## [1.16.1](https://github.com/devxdh/tokrim/compare/v1.16.0...v1.16.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **stats:** default --card to PNG output with unique filenames ([04de1be](https://github.com/devxdh/tokrim/commit/04de1bedfc804721513563a94f9143c88b264e1b))
+
+## [1.16.0](https://github.com/devxdh/tokrim/compare/v1.15.0...v1.16.0) (2026-12-23)
+
+
+### Features
+
+* add shareable svg/png savings card to tkr stats ([#123](https://github.com/devxdh/tokrim/issues/123)) ([ac9671a](https://github.com/devxdh/tokrim/commit/ac9671a00aa96fc27f353e7fe458aa6f051fdb90))
+
+## [1.15.0](https://github.com/devxdh/tokrim/compare/v1.14.3...v1.15.0) (2026-12-23)
+
+
+### Features
+
+* **dedup:** add session-scoped repeat-run unchanged and delta mode ([#120](https://github.com/devxdh/tokrim/issues/120)) ([1b4301f](https://github.com/devxdh/tokrim/commit/1b4301f6dcac05f2887fecbeb954e1d8b2aefcad))
+
+## [1.14.3](https://github.com/devxdh/tokrim/compare/v1.14.2...v1.14.3) (2026-12-23)
+
+
+### Performance Improvements
+
+* optimize kubectl, gh, glab, docker, and git compaction ([#118](https://github.com/devxdh/tokrim/issues/118)) ([843c3e8](https://github.com/devxdh/tokrim/commit/843c3e850c05259916d2cccef788ee6c757ccd3b))
+
 ## [1.14.2](https://github.com/devxdh/tokrim/compare/v1.14.1...v1.14.2) (2026-12-22)
 
 

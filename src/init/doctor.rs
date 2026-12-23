@@ -102,6 +102,16 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
             }));
             agent_rows.push((target.name().to_string(), status, hook_state, fix));
         }
+
+        // Warn when Cursor has both a `tkr` hook and `tkr` MCP enabled (duplicate schema tax).
+        if super::hooks::is_hook_installed(h, AgentTarget::Cursor)
+            && crate::mcp::init::is_mcp_configured(h, crate::mcp::init::McpAgent::Cursor)
+        {
+            warnings.push(
+                "cursor: both tkr hook and tkr MCP are enabled (duplicate schema token cost; run `tkr mcp init --remove --agent cursor`)"
+                    .to_string(),
+            );
+        }
     }
 
     let project_agents_status = std::env::current_dir()

@@ -52,6 +52,124 @@ pub trait Transformer {
     fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult;
 }
 
+/// Output produced by running a routed [`crate::router::Pipeline`] and [`crate::spill::maybe_spill`].
+pub struct PipelineOutput {
+    /// Final compacted bytes (or raw bytes when unchanged/passthrough).
+    pub bytes: Vec<u8>,
+    /// True if a `.raw` spill file was written.
+    pub spilled: bool,
+    /// One-line recovery pointer (`[tkr: compacted ... | raw: ...]`), populated when
+    /// `pointer_on_stdout` was `false` (e.g. JSON pipelines) so callers can emit it separately.
+    pub stderr_pointer: Option<String>,
+}
+
+/// Runs the selected transformer on `raw` and applies [`crate::spill::maybe_spill`].
+///
+/// For `Pipeline::Json(_)`, `cfg.pointer_on_stdout` and `cfg.cap_utf8_on_overflow` are
+/// set to `false` so JSON output stays syntactically valid and any spill pointer is
+/// returned in [`PipelineOutput::stderr_pointer`].
+pub fn apply_pipeline_with_pointer(
+    pipeline: crate::router::Pipeline,
+    tool: &str,
+    args: &[String],
+    raw: Vec<u8>,
+) -> PipelineOutput {
+    use crate::router::Pipeline;
+    use crate::spill::{self, SpillConfig};
+
+    if pipeline == Pipeline::Passthrough {
+        return PipelineOutput {
+            bytes: raw,
+            spilled: false,
+            stderr_pointer: None,
+        };
+    }
+
+    let ctx = TransformContext { tool, args };
+    let mut json_note: Option<String> = None;
+    let transformed = match pipeline {
+        Pipeline::Markdown => markdown::MarkdownTransformer.transform(&raw, &ctx),
+        Pipeline::Logs => logs::LogsTransformer.transform(&raw, &ctx),
+        Pipeline::Describe => describe::DescribeTransformer.transform(&raw, &ctx),
+        Pipeline::Diff => diff::DiffTransformer.transform(&raw, &ctx),
+        Pipeline::Git => git::GitTransformer.transform(&raw, &ctx),
+        Pipeline::Pytest => pytest::PytestTransformer.transform(&raw, &ctx),
+        Pipeline::PyTool => pytool::PyToolTransformer.transform(&raw, &ctx),
+        Pipeline::Cargo => cargo::CargoTransformer.transform(&raw, &ctx),
+        Pipeline::Go => go::GoTransformer.transform(&raw, &ctx),
+        Pipeline::Infra => infra::InfraTransformer.transform(&raw, &ctx),
+        Pipeline::Build => build::BuildTransformer.transform(&raw, &ctx),
+        Pipeline::JsTest => jstest::JsTestTransformer.transform(&raw, &ctx),
+        Pipeline::JsDiag => jsdiag::JsDiagTransformer.transform(&raw, &ctx),
+        Pipeline::JsPkg => jspkg::JsPkgTransformer.transform(&raw, &ctx),
+        Pipeline::List => list::ListTransformer.transform(&raw, &ctx),
+        Pipeline::Search => search::SearchTransformer.transform(&raw, &ctx),
+        Pipeline::Fs => fs::FsTransformer.transform(&raw, &ctx),
+        Pipeline::Json(profile) => {
+            let (res, note) = json::JsonTransformer { profile }.transform_with_report(&raw, &ctx);
+            json_note = note;
+            res
+        }
+        Pipeline::Html => html::HtmlTransformer.transform(&raw, &ctx),
+        Pipeline::Passthrough => unreachable!(),
+    };
+
+    let mut cfg = SpillConfig::default();
+    if matches!(pipeline, Pipeline::Json(_)) {
+        cfg.pointer_on_stdout = false;
+        cfg.cap_utf8_on_overflow = false;
+    }
+
+    // Never inflate output beyond raw when raw already fits inside the inline budget.
+    if transformed.output.len() >= raw.len() && raw.len() <= cfg.max_output_bytes {
+        return PipelineOutput {
+            bytes: raw,
+            spilled: false,
+            stderr_pointer: None,
+        };
+    }
+
+    match spill::maybe_spill(&raw, &transformed.output, tool, &cfg) {
+        Ok(outcome) => {
+            let spilled = outcome.pointer.is_some();
+            let stderr_pointer = if !cfg.pointer_on_stdout {
+                outcome.pointer.map(|ptr| {
+                    if let Some(note) = json_note {
+                        if let Some(prefix) = ptr.strip_suffix(']') {
+                            format!("{prefix} | {note}]")
+                        } else {
+                            format!("{ptr} ({note})")
+                        }
+                    } else {
+                        ptr
+                    }
+                })
+            } else {
+                None
+            };
+            PipelineOutput {
+                bytes: outcome.output,
+                spilled,
+                stderr_pointer,
+            }
+        }
+        Err(e) => {
+            eprintln!("tkr: warning: failed to save raw spill: {}", e);
+            let bytes =
+                if cfg.cap_utf8_on_overflow && transformed.output.len() > cfg.max_output_bytes {
+                    spill::error_focused_cap_utf8(&transformed.output, cfg.max_output_bytes)
+                } else {
+                    transformed.output
+                };
+            PipelineOutput {
+                bytes,
+                spilled: false,
+                stderr_pointer: None,
+            }
+        }
+    }
+}
+
 /// Collapses runs of multiple blank lines into at most one blank line and trims trailing spaces.
 pub(crate) fn collapse_blank_lines(input: &str) -> String {
     let mut out = String::with_capacity(input.len());

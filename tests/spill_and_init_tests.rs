@@ -977,3 +977,241 @@ fn runner_idle_flush_switches_to_streaming_when_partial_output_stalls() {
     assert!(streamed, "expected idle timeout to switch to streaming");
     assert!(captured.is_empty());
 }
+
+#[test]
+fn dedup_repeat_run_unchanged_delta_streak_and_session_isolation() {
+    use tokrim::dedup::{DedupConfig, DedupInput, DedupOutcome, apply_dedup, is_eligible_pipeline};
+    use tokrim::router::Pipeline;
+
+    // Eligibility guard: deterministic checks only, never JSON/git/passthrough.
+    assert!(is_eligible_pipeline(Pipeline::Cargo));
+    assert!(is_eligible_pipeline(Pipeline::Pytest));
+    assert!(is_eligible_pipeline(Pipeline::JsDiag));
+    assert!(!is_eligible_pipeline(Pipeline::Json(
+        tokrim::router::JsonProfile::GitHub
+    )));
+    assert!(!is_eligible_pipeline(Pipeline::Git));
+    assert!(!is_eligible_pipeline(Pipeline::Passthrough));
+
+    let dir = std::env::temp_dir().join(format!("tkr-dedup-test-{}", fastrand::u64(..)));
+    let cfg_a = DedupConfig {
+        dir: dir.clone(),
+        session_id: "sess-a".to_string(),
+        ttl_secs: 300,
+        max_streak: 2,
+        min_raw_bytes: 100,
+    };
+    let cfg_b = DedupConfig {
+        session_id: "sess-b".to_string(),
+        ..cfg_a.clone()
+    };
+    let args = vec!["test".to_string()];
+
+    let out1 = "\
+error[E0308]: mismatched types in src/app.rs:10\n\
+error[E0425]: cannot find value `foo` in src/app.rs:22\n\
+error[E0425]: cannot find value `bar` in src/lib.rs:5\n\
+error[E0425]: cannot find value `baz` in src/lib.rs:8\n\
+error[E0425]: cannot find value `qux` in src/lib.rs:12\n\
+test result: FAILED. 10 passed; 2 failed; finished in 0.42s\n";
+
+    let mk = |stdout: &'static [u8]| DedupInput {
+        cwd: "/repo",
+        tool: "cargo",
+        args: &args,
+        exit_code: 101,
+        raw_bytes: 2000,
+        compacted_stdout: stdout,
+        compacted_stderr: b"",
+    };
+
+    // Run 1 in session A -> Full.
+    let r1 = apply_dedup(&cfg_a, &mk(out1.as_bytes()));
+    assert_eq!(r1, DedupOutcome::Full);
+
+    // Run 2 in session A with different duration -> Unchanged (timing normalized!).
+    let out1_jitter = out1.replace("0.42s", "0.97s");
+    let r2 = apply_dedup(
+        &cfg_a,
+        &DedupInput {
+            compacted_stdout: out1_jitter.as_bytes(),
+            ..mk(b"")
+        },
+    );
+    assert!(matches!(r2, DedupOutcome::Unchanged { .. }), "got: {r2:?}");
+
+    // Same command in DIFFERENT session B -> must emit Full (no cross-session poisoning!).
+    let rb = apply_dedup(&cfg_b, &mk(out1.as_bytes()));
+    assert_eq!(rb, DedupOutcome::Full);
+
+    // Run 3 in session A -> Unchanged (streak 2/2).
+    let r3 = apply_dedup(&cfg_a, &mk(out1.as_bytes()));
+    assert!(matches!(r3, DedupOutcome::Unchanged { .. }), "got: {r3:?}");
+
+    // Run 4 in session A -> streak exhausted, re-emits Full (post-/compact safety).
+    let r4 = apply_dedup(&cfg_a, &mk(out1.as_bytes()));
+    assert_eq!(r4, DedupOutcome::Full);
+
+    // Run 5 in session A with 1 error fixed and 1 new error -> Delta.
+    let out2 = out1
+        .replace(
+            "error[E0308]: mismatched types in src/app.rs:10",
+            "error[E0599]: no method named `run` in src/app.rs:14",
+        )
+        .replace("0.42s", "0.51s");
+    let r5 = apply_dedup(
+        &cfg_a,
+        &DedupInput {
+            compacted_stdout: out2.as_bytes(),
+            ..mk(b"")
+        },
+    );
+    match r5 {
+        DedupOutcome::Delta { message } => {
+            assert!(message.contains("- error[E0308]"), "got: {message}");
+            assert!(message.contains("+ error[E0599]"), "got: {message}");
+        }
+        other => panic!("expected Delta, got {other:?}"),
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stats_svg_card_renders_clean_escaped_card_with_filters() {
+    use tokrim::stats::{DetailedStats, RateSpec, StatsSummary, ToolStats, render_svg_card};
+
+    let stats = DetailedStats {
+        total: StatsSummary {
+            runs: 120,
+            raw_bytes: 1_000_000,
+            compacted_bytes: 150_000,
+        },
+        total_spills: 18,
+        legacy_runs: 0,
+        untimestamped_runs: 0,
+        by_tool: vec![
+            ToolStats {
+                tool: "gh".to_string(),
+                runs: 60,
+                spills: 10,
+                raw_bytes: 600_000,
+                compacted_bytes: 60_000,
+            },
+            ToolStats {
+                tool: "curl&wget".to_string(),
+                runs: 40,
+                spills: 6,
+                raw_bytes: 300_000,
+                compacted_bytes: 60_000,
+            },
+            ToolStats {
+                tool: "cargo".to_string(),
+                runs: 20,
+                spills: 2,
+                raw_bytes: 100_000,
+                compacted_bytes: 30_000,
+            },
+        ],
+    };
+    let rate = RateSpec {
+        per_m_tokens: 1.50,
+        label: Some("helium"),
+    };
+    let svg = render_svg_card(&stats, None, Some("24h"), &rate);
+    assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(svg.trim_end().ends_with("</svg>"));
+    assert!(svg.contains("Last 24h Stats"), "got: {svg}");
+    assert!(svg.contains("helium ($1.50/1M tokens)"), "got: {svg}");
+    assert!(svg.contains("85.0%"), "got: {svg}");
+    assert!(svg.contains("18 .raw logs saved"), "got: {svg}");
+    assert!(!svg.contains("<style>"), "must use inline font attributes");
+    assert!(svg.contains("curl&amp;wget"), "must XML-escape: {svg}");
+    assert!(!svg.contains("curl&wget"), "raw & must not appear");
+}
+
+#[test]
+fn resolve_unique_card_path_avoids_overwriting_existing_files() {
+    use tokrim::stats::resolve_unique_card_path;
+
+    let dir = std::env::temp_dir().join(format!(
+        "tkr-card-unique-{}-{}",
+        std::process::id(),
+        fastrand::u64(..)
+    ));
+    fs::create_dir_all(&dir).unwrap();
+
+    let base = dir.join("tkr-stats.png");
+    assert_eq!(resolve_unique_card_path(&base), base);
+
+    fs::write(&base, b"first").unwrap();
+    let second = dir.join("tkr-stats-2.png");
+    assert_eq!(resolve_unique_card_path(&base), second);
+
+    fs::write(&second, b"second").unwrap();
+    let third = dir.join("tkr-stats-3.png");
+    assert_eq!(resolve_unique_card_path(&base), third);
+
+    let no_ext = dir.join("card");
+    assert_eq!(resolve_unique_card_path(&no_ext), no_ext);
+    fs::write(&no_ext, b"x").unwrap();
+    assert_eq!(resolve_unique_card_path(&no_ext), dir.join("card-2"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stats_card_svg_requires_explicit_svg_flag_and_auto_suffixes_out() {
+    use std::process::Command;
+
+    let dir = std::env::temp_dir().join(format!(
+        "tkr-card-cli-{}-{}",
+        std::process::id(),
+        fastrand::u64(..)
+    ));
+    fs::create_dir_all(&dir).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    let out = Command::new(bin)
+        .current_dir(&dir)
+        .args(["stats", "--rate", "helium", "--card", "--svg"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(!dir.join("tkr-stats.png").exists());
+
+    let svg_file = dir.join("card.svg");
+    let out1 = Command::new(bin)
+        .current_dir(&dir)
+        .args(["stats", "--card", "--svg", "--out", "card.svg"])
+        .output()
+        .unwrap();
+    assert!(
+        out1.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    assert!(svg_file.exists());
+    let first_bytes = fs::read(&svg_file).unwrap();
+
+    let out2 = Command::new(bin)
+        .current_dir(&dir)
+        .args(["stats", "--card", "--svg", "--out", "card.svg"])
+        .output()
+        .unwrap();
+    assert!(
+        out2.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    assert!(dir.join("card-2.svg").exists());
+    assert_eq!(fs::read(&svg_file).unwrap(), first_bytes);
+
+    let _ = fs::remove_dir_all(&dir);
+}

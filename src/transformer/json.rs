@@ -202,7 +202,14 @@ fn shrink_heaviest_array(val: &mut Value, excess_bytes: usize) -> Option<(String
         return None;
     }
     let path_label = format_json_path(&best_path);
-    let target = get_value_at_path_mut(val, &best_path)?;
+    let owned_path: Vec<OwnedPathSeg> = best_path
+        .into_iter()
+        .map(|seg| match seg {
+            PathSeg::Key(k) => OwnedPathSeg::Key(k.to_string()),
+            PathSeg::Index(i) => OwnedPathSeg::Index(i),
+        })
+        .collect();
+    let target = get_value_at_path_mut(val, &owned_path)?;
     let Value::Array(arr) = target else {
         return None;
     };
@@ -222,19 +229,24 @@ fn shrink_heaviest_array(val: &mut Value, excess_bytes: usize) -> Option<(String
     Some((path_label, orig_len, keep))
 }
 
-#[derive(Clone)]
-enum PathSeg {
+#[derive(Clone, Copy)]
+enum PathSeg<'a> {
+    Key(&'a str),
+    Index(usize),
+}
+
+enum OwnedPathSeg {
     Key(String),
     Index(usize),
 }
 
-fn find_best_array(
-    val: &Value,
+fn find_best_array<'a>(
+    val: &'a Value,
     depth: usize,
-    cur_path: &mut Vec<PathSeg>,
+    cur_path: &mut Vec<PathSeg<'a>>,
     best_weight: &mut usize,
     best_score: &mut (usize, usize),
-    best_path: &mut Vec<PathSeg>,
+    best_path: &mut Vec<PathSeg<'a>>,
 ) -> (usize, usize) {
     match val {
         Value::Array(arr) => {
@@ -273,7 +285,7 @@ fn find_best_array(
             let mut subtree_bytes = 2usize.saturating_add(map.len().saturating_sub(1));
             let mut max_trimmable_child = 0usize;
             for (k, child) in map {
-                cur_path.push(PathSeg::Key(k.clone()));
+                cur_path.push(PathSeg::Key(k.as_str()));
                 let (child_bytes, child_trimmable) = find_best_array(
                     child,
                     depth + 1,
@@ -298,18 +310,21 @@ fn find_best_array(
     }
 }
 
-fn get_value_at_path_mut<'a>(mut cur: &'a mut Value, path: &[PathSeg]) -> Option<&'a mut Value> {
+fn get_value_at_path_mut<'a>(
+    mut cur: &'a mut Value,
+    path: &[OwnedPathSeg],
+) -> Option<&'a mut Value> {
     for seg in path {
         cur = match (cur, seg) {
-            (Value::Object(map), PathSeg::Key(k)) => map.get_mut(k)?,
-            (Value::Array(arr), PathSeg::Index(i)) => arr.get_mut(*i)?,
+            (Value::Object(map), OwnedPathSeg::Key(k)) => map.get_mut(k)?,
+            (Value::Array(arr), OwnedPathSeg::Index(i)) => arr.get_mut(*i)?,
             _ => return None,
         };
     }
     Some(cur)
 }
 
-fn format_json_path(path: &[PathSeg]) -> String {
+fn format_json_path(path: &[PathSeg<'_>]) -> String {
     let mut out = String::new();
     for seg in path {
         match seg {
@@ -509,7 +524,16 @@ fn is_docker_default_noise(key: &str, val: &Value) -> bool {
 
 /// Returns true for GitLab API avatar, hypermedia, and duplicate reference keys.
 fn is_gitlab_noise_key(key: &str) -> bool {
-    matches!(key, "avatar_url" | "gravatar_id" | "_links" | "references")
+    matches!(
+        key,
+        "avatar_url"
+            | "gravatar_id"
+            | "_links"
+            | "references"
+            | "web_url_template"
+            | "http_url_to_repo"
+            | "ssh_url_to_repo"
+    )
 }
 
 /// Returns true for GitLab zero-count or default-false boilerplate fields.
@@ -586,19 +610,40 @@ fn is_github_noise_key(key: &str) -> bool {
 }
 
 /// Drops empty/all-zero GitHub reaction summaries (`reactions.total_count == 0`,
-/// `reactionGroups` with `users.totalCount == 0`, and default `type: "User"` / GraphQL booleans).
+/// `reactionGroups` with `users.totalCount == 0`, default `type: "User"`, GraphQL/REST
+/// review booleans, and default-false repo/PR flags).
 fn is_github_default_noise(key: &str, val: &Value) -> bool {
     if key == "type" && val.as_str() == Some("User") {
         return true;
     }
     if matches!(
         key,
-        "includesCreatedEdit" | "isMinimized" | "viewerDidAuthor" | "isBot"
+        "includesCreatedEdit"
+            | "isMinimized"
+            | "viewerDidAuthor"
+            | "isBot"
+            | "isCrossRepository"
+            | "draft"
+            | "locked"
+            | "archived"
+            | "disabled"
+            | "fork"
+            | "maintainer_can_modify"
+            | "is_template"
+            | "web_commit_signoff_required"
     ) && val.as_bool() == Some(false)
     {
         return true;
     }
-    if key == "authorAssociation" && val.as_str() == Some("NONE") {
+    if matches!(key, "authorAssociation" | "author_association") && val.as_str() == Some("NONE") {
+        return true;
+    }
+    if matches!(
+        (key, val.as_str()),
+        ("mergeable_state", Some("clean"))
+            | ("mergeStateStatus", Some("CLEAN"))
+            | ("subject_type", Some("line"))
+    ) {
         return true;
     }
     if key == "reactions"
