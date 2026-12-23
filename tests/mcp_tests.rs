@@ -258,9 +258,8 @@ fn mcp_init_merges_preserves_other_servers_and_removes_cleanly() {
         std::process::id(),
         fastrand::u64(..)
     ));
-    let zed_dir = home.join(".config").join("zed");
-    fs::create_dir_all(&zed_dir).unwrap();
-    let zed_cfg = zed_dir.join("settings.json");
+    let zed_cfg = McpAgent::Zed.config_path(&home);
+    fs::create_dir_all(zed_cfg.parent().unwrap()).unwrap();
     fs::write(
         &zed_cfg,
         r#"{"context_servers":{"other":{"command":{"path":"other-mcp","args":[],"env":{}}}},"theme":"One Dark"}"#,

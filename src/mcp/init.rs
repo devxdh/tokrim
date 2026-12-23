@@ -66,6 +66,13 @@ impl McpAgent {
 
     /// Resolves the client's MCP config file path under `home`.
     pub fn config_path(self, home: &Path) -> PathBuf {
+        let windows_roaming = || match init::home_dir() {
+            Some(real_home) if real_home == home => std::env::var_os("APPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData").join("Roaming")),
+            _ => home.join("AppData").join("Roaming"),
+        };
+
         match self {
             McpAgent::ClaudeDesktop => {
                 if cfg!(target_os = "macos") {
@@ -74,9 +81,7 @@ impl McpAgent {
                         .join("Claude")
                         .join("claude_desktop_config.json")
                 } else if cfg!(target_os = "windows") {
-                    std::env::var_os("APPDATA")
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| home.join("AppData").join("Roaming"))
+                    windows_roaming()
                         .join("Claude")
                         .join("claude_desktop_config.json")
                 } else {
@@ -95,10 +100,7 @@ impl McpAgent {
                         .join("Application Support")
                         .join("Code")
                 } else if cfg!(target_os = "windows") {
-                    std::env::var_os("APPDATA")
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| home.join("AppData").join("Roaming"))
-                        .join("Code")
+                    windows_roaming().join("Code")
                 } else {
                     home.join(".config").join("Code")
                 };
@@ -110,11 +112,7 @@ impl McpAgent {
             }
             McpAgent::Zed => {
                 if cfg!(target_os = "windows") {
-                    std::env::var_os("APPDATA")
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| home.join("AppData").join("Roaming"))
-                        .join("Zed")
-                        .join("settings.json")
+                    windows_roaming().join("Zed").join("settings.json")
                 } else {
                     home.join(".config").join("zed").join("settings.json")
                 }
