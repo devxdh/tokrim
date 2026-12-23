@@ -235,13 +235,14 @@ fn find_best_array(
     best_weight: &mut usize,
     best_score: &mut (usize, usize),
     best_path: &mut Vec<PathSeg>,
-) -> usize {
+) -> (usize, usize) {
     match val {
         Value::Array(arr) => {
-            let mut max_child_array = 0usize;
+            let mut subtree_bytes = 2usize.saturating_add(arr.len().saturating_sub(1));
+            let mut max_trimmable_child = 0usize;
             for (idx, item) in arr.iter().enumerate() {
                 cur_path.push(PathSeg::Index(idx));
-                let child = find_best_array(
+                let (child_bytes, child_trimmable) = find_best_array(
                     item,
                     depth + 1,
                     cur_path,
@@ -249,26 +250,31 @@ fn find_best_array(
                     best_score,
                     best_path,
                 );
-                max_child_array = max_child_array.max(child);
+                subtree_bytes = subtree_bytes.saturating_add(child_bytes);
+                max_trimmable_child = max_trimmable_child.max(child_trimmable);
                 cur_path.pop();
             }
-            let weight = estimate_json_bytes(val);
-            // Skip container arrays when a single child array already holds >50% of its weight.
-            if arr.len() > 1 && max_child_array * 2 < weight {
-                let score = (weight, depth);
-                if score > *best_score {
-                    *best_score = score;
-                    *best_weight = weight;
-                    best_path.clone_from(cur_path);
+            let mut my_trimmable = max_trimmable_child;
+            // Skip container arrays only when a trimmable child array already holds >=50% of their weight.
+            if arr.len() > 1 {
+                my_trimmable = my_trimmable.max(subtree_bytes);
+                if max_trimmable_child <= subtree_bytes / 2 {
+                    let score = (subtree_bytes, depth);
+                    if score > *best_score {
+                        *best_score = score;
+                        *best_weight = subtree_bytes;
+                        best_path.clone_from(cur_path);
+                    }
                 }
             }
-            weight.max(max_child_array)
+            (subtree_bytes, my_trimmable)
         }
         Value::Object(map) => {
-            let mut max_child_array = 0usize;
+            let mut subtree_bytes = 2usize.saturating_add(map.len().saturating_sub(1));
+            let mut max_trimmable_child = 0usize;
             for (k, child) in map {
                 cur_path.push(PathSeg::Key(k.clone()));
-                let w = find_best_array(
+                let (child_bytes, child_trimmable) = find_best_array(
                     child,
                     depth + 1,
                     cur_path,
@@ -276,12 +282,19 @@ fn find_best_array(
                     best_score,
                     best_path,
                 );
-                max_child_array = max_child_array.max(w);
+                subtree_bytes = subtree_bytes
+                    .saturating_add(estimate_json_string_bytes(k))
+                    .saturating_add(1)
+                    .saturating_add(child_bytes);
+                max_trimmable_child = max_trimmable_child.max(child_trimmable);
                 cur_path.pop();
             }
-            max_child_array
+            (subtree_bytes, max_trimmable_child)
         }
-        _ => 0,
+        Value::Null | Value::Bool(true) => (4, 0),
+        Value::Bool(false) => (5, 0),
+        Value::Number(n) => (estimate_json_number_bytes(n), 0),
+        Value::String(s) => (estimate_json_string_bytes(s), 0),
     }
 }
 
@@ -314,24 +327,38 @@ fn format_json_path(path: &[PathSeg]) -> String {
     out
 }
 
-/// Fast allocation-free estimate of a `serde_json::Value`'s compact serialized byte size.
-fn estimate_json_bytes(val: &Value) -> usize {
-    match val {
-        Value::Null => 4,
-        Value::Bool(true) => 4,
-        Value::Bool(false) => 5,
-        Value::Number(n) => n.to_string().len(),
-        Value::String(s) => s.len() + 2,
-        Value::Array(arr) => {
-            2 + arr.len().saturating_sub(1) + arr.iter().map(estimate_json_bytes).sum::<usize>()
+/// Estimates the serialized byte length of a JSON string without allocating,
+/// accounting for enclosing quotes and escaped characters.
+fn estimate_json_string_bytes(s: &str) -> usize {
+    let mut bytes = 2usize.saturating_add(s.len());
+    for b in s.bytes() {
+        match b {
+            b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 0x08 | 0x0c => {
+                bytes = bytes.saturating_add(1);
+            }
+            0x00..=0x1f => {
+                bytes = bytes.saturating_add(5);
+            }
+            _ => {}
         }
-        Value::Object(map) => {
-            2 + map.len().saturating_sub(1)
-                + map
-                    .iter()
-                    .map(|(k, v)| k.len() + 3 + estimate_json_bytes(v))
-                    .sum::<usize>()
-        }
+    }
+    bytes
+}
+
+/// Estimates the serialized byte length of a JSON number without heap allocation.
+fn estimate_json_number_bytes(n: &serde_json::Number) -> usize {
+    if let Some(u) = n.as_u64() {
+        if u == 0 { 1 } else { (u.ilog10() as usize) + 1 }
+    } else if let Some(i) = n.as_i64() {
+        let abs = i.unsigned_abs();
+        let digits = if abs == 0 {
+            1
+        } else {
+            (abs.ilog10() as usize) + 1
+        };
+        digits + usize::from(i < 0)
+    } else {
+        8
     }
 }
 
