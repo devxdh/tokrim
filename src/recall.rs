@@ -1,7 +1,9 @@
 //! Targeted recovery CLI (`tkr recall`) for inspecting spilled `.raw` files
 //! without dumping megabytes back into an AI agent's context window.
 
+use std::collections::HashSet;
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -112,7 +114,12 @@ pub fn run_recall(args: &[String]) -> i32 {
     };
     let text = String::from_utf8_lossy(&raw);
     let out = extract_recall(&text, query, context, errors_only, line_range, max_bytes);
-    print!("{out}");
+    if let Err(e) = io::stdout().write_all(out.as_bytes())
+        && e.kind() != io::ErrorKind::BrokenPipe
+    {
+        eprintln!("tkr recall: failed to write stdout: {e}");
+        return 1;
+    }
     0
 }
 
@@ -137,7 +144,7 @@ pub fn list_spills(dir: &Path, limit: usize) -> Vec<SpillEntry> {
         let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         let age_secs = now.duration_since(modified).unwrap_or_default().as_secs();
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        let tool = stem.split('-').next().unwrap_or("raw").to_string();
+        let tool = parse_spill_tool(stem).to_string();
         items.push((
             modified,
             SpillEntry {
@@ -186,14 +193,12 @@ pub fn extract_recall(
     let q_lower = query.map(|q| q.to_ascii_lowercase());
     let mut matches: Vec<usize> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        let hit = if errors_only {
-            is_error_line(line)
-        } else if let Some(ref ql) = q_lower {
-            line.to_ascii_lowercase().contains(ql)
-        } else {
-            true
+        let err_ok = !errors_only || is_error_line(line);
+        let q_ok = match q_lower.as_deref() {
+            Some(ql) => line.to_ascii_lowercase().contains(ql),
+            None => true,
         };
-        if hit {
+        if err_ok && q_ok {
             matches.push(i);
         }
     }
@@ -201,6 +206,9 @@ pub fn extract_recall(
     if matches.is_empty() {
         return "[tkr recall: 0 matches]\n".to_string();
     }
+
+    let match_set: HashSet<usize> = matches.iter().copied().collect();
+    let highlight = errors_only || q_lower.is_some();
 
     let mut out = String::new();
     let mut last_end = 0usize;
@@ -217,7 +225,7 @@ pub fn extract_recall(
             out.push_str("---\n");
         }
         for (i, line) in lines.iter().enumerate().take(w_end).skip(w_start) {
-            let marker = if i == idx && (errors_only || q_lower.is_some()) {
+            let marker = if highlight && match_set.contains(&i) {
                 '>'
             } else {
                 ' '
@@ -244,10 +252,25 @@ pub fn extract_recall(
     out
 }
 
+/// Strips the trailing `-<epoch>-<hex>` suffix from a `.raw` file stem so
+/// hyphenated tool names like `golangci-lint` are preserved intact.
+pub fn parse_spill_tool(stem: &str) -> &str {
+    if let Some((rest, _hex)) = stem.rsplit_once('-')
+        && let Some((tool, _epoch)) = rest.rsplit_once('-')
+        && !tool.is_empty()
+    {
+        return tool;
+    }
+    stem.split('-').next().unwrap_or("raw")
+}
+
 fn resolve_target(dir: &Path, target: &str) -> Option<PathBuf> {
-    let direct = Path::new(target);
-    if direct.is_file() {
-        return Some(direct.to_path_buf());
+    let looks_like_path = target.contains('/') || target.contains('\\') || target.ends_with(".raw");
+    if looks_like_path {
+        let direct = Path::new(target);
+        if direct.is_file() {
+            return Some(direct.to_path_buf());
+        }
     }
     let entries = list_spills(dir, 200);
     if target == "latest" {

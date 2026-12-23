@@ -1009,4 +1009,22 @@ fn recall_extracts_errors_queries_and_line_ranges_with_cap() {
 
     let capped = extract_recall(&text, Some("log line"), 0, false, None, 160);
     assert!(capped.contains("[tkr recall: capped at 160B"));
+
+    // Combined query + errors filters with AND instead of ignoring query.
+    let combined_text = "error: timeout connecting\nerror: syntax mismatch\n";
+    let combined = extract_recall(combined_text, Some("timeout"), 0, true, None, 4096);
+    assert!(combined.contains(">    1: error: timeout connecting"));
+    assert!(!combined.contains("syntax mismatch"));
+
+    // Overlapping matches in one context window both get `>`.
+    let overlap_text = "ok\nerror: first\nerror: second\nok\n";
+    let overlap = extract_recall(overlap_text, None, 1, true, None, 4096);
+    assert!(overlap.contains(">    2: error: first"));
+    assert!(overlap.contains(">    3: error: second"));
+
+    // Hyphenated tool names stay intact when stripping `-<epoch>-<hex>`.
+    assert_eq!(
+        tokrim::recall::parse_spill_tool("golangci-lint-1797950000-abcd1234"),
+        "golangci-lint"
+    );
 }
