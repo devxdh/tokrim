@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/devxdh/tokrim/compare/v1.18.0...v1.19.0) (2026-12-23)
+
+
+### Features
+
+* **init:** add native Pi (pi.dev) rules and tool_call extension support ([#129](https://github.com/devxdh/tokrim/issues/129)) ([5fdad29](https://github.com/devxdh/tokrim/commit/5fdad293f09caf3839ad0f1aaf0f5067d6702fb2))
+
 ## [1.18.0](https://github.com/devxdh/tokrim/compare/v1.17.0...v1.18.0) (2026-12-23)
 
 
