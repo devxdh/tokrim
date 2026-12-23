@@ -69,6 +69,15 @@ impl DedupConfig {
             (Some("1"), None) => "default".to_string(),
             _ => return None,
         };
+        Self::for_session(session_id)
+    }
+
+    /// Builds a [`DedupConfig`] for an explicit session identifier (e.g. an MCP server
+    /// process ID), still honoring `TOKRIM_DEDUP=0` and `TOKRIM_DEDUP_TTL_SECS`.
+    pub fn for_session(session_id: String) -> Option<Self> {
+        if std::env::var("TOKRIM_DEDUP").ok().as_deref() == Some("0") {
+            return None;
+        }
         let ttl_secs = std::env::var("TOKRIM_DEDUP_TTL_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())

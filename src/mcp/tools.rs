@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
+use crate::dedup;
 use crate::router::{self, Pipeline};
 use crate::runner::{self, MAX_CAPTURE_BYTES};
 use crate::spill;
@@ -207,8 +208,16 @@ fn call_run_compact(args: &Map<String, Value>) -> Value {
 
     let stdout_truncated = captured.stdout_truncated;
     let stderr_truncated = captured.stderr_truncated;
-    let raw_len = captured.stdout.len();
-    let pipeline = router::select_pipeline(target, &parsed_args, &captured.stdout);
+    let dual_pipeline = router::dual_stream_pipeline(target, &parsed_args);
+    let pipeline = dual_pipeline
+        .unwrap_or_else(|| router::select_pipeline(target, &parsed_args, &captured.stdout));
+
+    let total_raw = captured.stdout.len()
+        + if dual_pipeline.is_some() {
+            captured.stderr.len()
+        } else {
+            0
+        };
 
     let out = transformer::apply_pipeline_with_pointer(
         pipeline,
@@ -217,13 +226,89 @@ fn call_run_compact(args: &Map<String, Value>) -> Value {
         captured.stdout,
     );
 
+    let (compacted_stderr, stderr_spilled) =
+        if dual_pipeline.is_some() && !captured.stderr.is_empty() {
+            let err_out = transformer::apply_pipeline_with_pointer(
+                pipeline,
+                target.as_str(),
+                &parsed_args,
+                captured.stderr,
+            );
+            (err_out.bytes, err_out.spilled)
+        } else {
+            (captured.stderr, false)
+        };
+
+    let any_spilled = out.spilled || stderr_spilled;
+
+    // Session-scoped repeat-run deduplication & line-delta mode for deterministic checks.
+    // An MCP server process is naturally a single session, so default to `mcp-<pid>` when
+    // no explicit session env var is set (still honoring `TOKRIM_DEDUP=0`).
+    let mut dedup_message: Option<String> = None;
+    if !stdout_truncated
+        && !stderr_truncated
+        && dedup::is_eligible_pipeline(pipeline)
+        && let Some(dcfg) = dedup::DedupConfig::from_env()
+            .or_else(|| dedup::DedupConfig::for_session(format!("mcp-{}", std::process::id())))
+    {
+        let dedup_cwd = cwd
+            .as_deref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .or_else(|| {
+                std::env::current_dir()
+                    .ok()
+                    .map(|p| p.to_string_lossy().into_owned())
+            })
+            .unwrap_or_default();
+        match dedup::apply_dedup(
+            &dcfg,
+            &dedup::DedupInput {
+                cwd: &dedup_cwd,
+                tool: target.as_str(),
+                args: &parsed_args,
+                exit_code: captured.exit_code,
+                raw_bytes: total_raw,
+                compacted_stdout: &out.bytes,
+                compacted_stderr: &compacted_stderr,
+            },
+        ) {
+            dedup::DedupOutcome::Full => {}
+            dedup::DedupOutcome::Unchanged { message } | dedup::DedupOutcome::Delta { message } => {
+                dedup_message = Some(message);
+            }
+        }
+    }
+
+    if let Some(msg) = dedup_message {
+        if pipeline != Pipeline::Passthrough {
+            let _ = stats::record_run_to_path(
+                &stats::default_stats_path(),
+                target.as_str(),
+                total_raw,
+                msg.len(),
+                any_spilled,
+            );
+        }
+        return json!({
+            "content": [{ "type": "text", "text": msg }],
+            "isError": !captured.success,
+        });
+    }
+
+    let total_out = out.bytes.len()
+        + if dual_pipeline.is_some() {
+            compacted_stderr.len()
+        } else {
+            0
+        };
+
     if pipeline != Pipeline::Passthrough {
         let _ = stats::record_run_to_path(
             &stats::default_stats_path(),
             target.as_str(),
-            raw_len,
-            out.bytes.len(),
-            out.spilled,
+            total_raw,
+            total_out,
+            any_spilled,
         );
     }
 
@@ -238,12 +323,12 @@ fn call_run_compact(args: &Map<String, Value>) -> Value {
         content.push(json!({ "type": "text", "text": ptr }));
     }
 
-    if !captured.stderr.is_empty() {
+    if !compacted_stderr.is_empty() {
         let err_budget = 8_192usize;
-        let err_bytes = if captured.stderr.len() > err_budget {
-            spill::error_focused_cap_utf8(&captured.stderr, err_budget)
+        let err_bytes = if dual_pipeline.is_none() && compacted_stderr.len() > err_budget {
+            spill::error_focused_cap_utf8(&compacted_stderr, err_budget)
         } else {
-            captured.stderr
+            compacted_stderr
         };
         let mut err_text = String::from_utf8_lossy(&err_bytes).into_owned();
         if stderr_truncated {
@@ -273,6 +358,7 @@ struct CapturedCommand {
     stdout_truncated: bool,
     stderr_truncated: bool,
     success: bool,
+    exit_code: i32,
 }
 
 fn read_capped<R: Read>(mut reader: R, limit: usize) -> (Vec<u8>, bool) {
@@ -361,12 +447,16 @@ fn execute_with_timeout(
     let (stdout, stdout_truncated) = stdout_handle.join().unwrap_or((Vec::new(), false));
     let (stderr, stderr_truncated) = stderr_handle.join().unwrap_or((Vec::new(), false));
 
+    let exit_code = status
+        .code()
+        .unwrap_or(if status.success() { 0 } else { 1 });
     Ok(CapturedCommand {
         stdout,
         stderr,
         stdout_truncated,
         stderr_truncated,
         success: status.success(),
+        exit_code,
     })
 }
 

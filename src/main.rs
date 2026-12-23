@@ -171,50 +171,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         };
     }
 
-    let dual_pipeline = match tool {
-        TargetTool::Cargo => Some(Pipeline::Cargo),
-        TargetTool::Go => Some(Pipeline::Go),
-        TargetTool::GolangciLint | TargetTool::Terraform | TargetTool::Tofu => {
-            Some(Pipeline::Infra)
-        }
-        TargetTool::Mvn
-        | TargetTool::Gradle
-        | TargetTool::Ctest
-        | TargetTool::Make
-        | TargetTool::Ninja => Some(Pipeline::Build),
-        TargetTool::Ruff | TargetTool::Mypy | TargetTool::Pip | TargetTool::Uv => {
-            Some(Pipeline::PyTool)
-        }
-        TargetTool::Vitest | TargetTool::Jest | TargetTool::Playwright | TargetTool::Node => {
-            Some(Pipeline::JsTest)
-        }
-        TargetTool::Tsc
-        | TargetTool::Eslint
-        | TargetTool::Oxlint
-        | TargetTool::Biome
-        | TargetTool::Prettier
-        | TargetTool::Oxfmt => Some(Pipeline::JsDiag),
-        TargetTool::Bun => {
-            let sub = args
-                .iter()
-                .find(|a| !a.starts_with('-'))
-                .map(String::as_str);
-            if sub == Some("test") {
-                Some(Pipeline::JsTest)
-            } else {
-                Some(Pipeline::JsPkg)
-            }
-        }
-        TargetTool::Npm
-        | TargetTool::Npx
-        | TargetTool::Bunx
-        | TargetTool::Pnpm
-        | TargetTool::Yarn
-        | TargetTool::Vite
-        | TargetTool::Esbuild
-        | TargetTool::Next => Some(Pipeline::JsPkg),
-        _ => None,
-    };
+    let dual_pipeline = router::dual_stream_pipeline(tool, args);
     if let Some(pipeline) = dual_pipeline {
         let exec = match runner::execute_and_capture_both(&upstream, args) {
             Ok(out) => out,
