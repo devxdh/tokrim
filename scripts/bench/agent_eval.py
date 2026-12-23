@@ -438,6 +438,19 @@ TASKS: list[dict[str, Any]] = [
         ),
     },
     {
+        "id": "dedup_repeat_loop",
+        "tool_group": "dedup",
+        "title": "Repeat-Run Session Dedup Loop (`cargo test --locked` twice)",
+        "requires": ["cargo"],
+        "cwd": str(ROOT),
+        "expected_facts": ["passed", "0 failed"],
+        "prompt": (
+            "Verify the test suite is stable by running `cargo test --locked` **twice** sequentially "
+            "(turn 1: run `cargo test --locked`; turn 2: run `cargo test --locked` again after inspecting the first result; "
+            "no pipes or redirects). Confirm whether the second run matched the first and report total passed/failed counts."
+        ),
+    },
+    {
         "id": "raw_recall_middle",
         "tool_group": "recall",
         "title": "Forced .raw Recall & Fact-Check (local JSON payload)",

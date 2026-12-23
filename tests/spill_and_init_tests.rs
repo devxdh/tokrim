@@ -977,3 +977,102 @@ fn runner_idle_flush_switches_to_streaming_when_partial_output_stalls() {
     assert!(streamed, "expected idle timeout to switch to streaming");
     assert!(captured.is_empty());
 }
+
+#[test]
+fn dedup_repeat_run_unchanged_delta_streak_and_session_isolation() {
+    use tokrim::dedup::{DedupConfig, DedupInput, DedupOutcome, apply_dedup, is_eligible_pipeline};
+    use tokrim::router::Pipeline;
+
+    // Eligibility guard: deterministic checks only, never JSON/git/passthrough.
+    assert!(is_eligible_pipeline(Pipeline::Cargo));
+    assert!(is_eligible_pipeline(Pipeline::Pytest));
+    assert!(is_eligible_pipeline(Pipeline::JsDiag));
+    assert!(!is_eligible_pipeline(Pipeline::Json(
+        tokrim::router::JsonProfile::GitHub
+    )));
+    assert!(!is_eligible_pipeline(Pipeline::Git));
+    assert!(!is_eligible_pipeline(Pipeline::Passthrough));
+
+    let dir = std::env::temp_dir().join(format!("tkr-dedup-test-{}", fastrand::u64(..)));
+    let cfg_a = DedupConfig {
+        dir: dir.clone(),
+        session_id: "sess-a".to_string(),
+        ttl_secs: 300,
+        max_streak: 2,
+        min_raw_bytes: 100,
+    };
+    let cfg_b = DedupConfig {
+        session_id: "sess-b".to_string(),
+        ..cfg_a.clone()
+    };
+    let args = vec!["test".to_string()];
+
+    let out1 = "\
+error[E0308]: mismatched types in src/app.rs:10\n\
+error[E0425]: cannot find value `foo` in src/app.rs:22\n\
+error[E0425]: cannot find value `bar` in src/lib.rs:5\n\
+error[E0425]: cannot find value `baz` in src/lib.rs:8\n\
+error[E0425]: cannot find value `qux` in src/lib.rs:12\n\
+test result: FAILED. 10 passed; 2 failed; finished in 0.42s\n";
+
+    let mk = |stdout: &'static [u8]| DedupInput {
+        cwd: "/repo",
+        tool: "cargo",
+        args: &args,
+        exit_code: 101,
+        raw_bytes: 2000,
+        compacted_stdout: stdout,
+        compacted_stderr: b"",
+    };
+
+    // Run 1 in session A -> Full.
+    let r1 = apply_dedup(&cfg_a, &mk(out1.as_bytes()));
+    assert_eq!(r1, DedupOutcome::Full);
+
+    // Run 2 in session A with different duration -> Unchanged (timing normalized!).
+    let out1_jitter = out1.replace("0.42s", "0.97s");
+    let r2 = apply_dedup(
+        &cfg_a,
+        &DedupInput {
+            compacted_stdout: out1_jitter.as_bytes(),
+            ..mk(b"")
+        },
+    );
+    assert!(matches!(r2, DedupOutcome::Unchanged { .. }), "got: {r2:?}");
+
+    // Same command in DIFFERENT session B -> must emit Full (no cross-session poisoning!).
+    let rb = apply_dedup(&cfg_b, &mk(out1.as_bytes()));
+    assert_eq!(rb, DedupOutcome::Full);
+
+    // Run 3 in session A -> Unchanged (streak 2/2).
+    let r3 = apply_dedup(&cfg_a, &mk(out1.as_bytes()));
+    assert!(matches!(r3, DedupOutcome::Unchanged { .. }), "got: {r3:?}");
+
+    // Run 4 in session A -> streak exhausted, re-emits Full (post-/compact safety).
+    let r4 = apply_dedup(&cfg_a, &mk(out1.as_bytes()));
+    assert_eq!(r4, DedupOutcome::Full);
+
+    // Run 5 in session A with 1 error fixed and 1 new error -> Delta.
+    let out2 = out1
+        .replace(
+            "error[E0308]: mismatched types in src/app.rs:10",
+            "error[E0599]: no method named `run` in src/app.rs:14",
+        )
+        .replace("0.42s", "0.51s");
+    let r5 = apply_dedup(
+        &cfg_a,
+        &DedupInput {
+            compacted_stdout: out2.as_bytes(),
+            ..mk(b"")
+        },
+    );
+    match r5 {
+        DedupOutcome::Delta { message } => {
+            assert!(message.contains("- error[E0308]"), "got: {message}");
+            assert!(message.contains("+ error[E0599]"), "got: {message}");
+        }
+        other => panic!("expected Delta, got {other:?}"),
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

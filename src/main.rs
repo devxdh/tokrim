@@ -12,6 +12,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, exit};
 
 use tokrim::completions;
+use tokrim::dedup;
 use tokrim::hook;
 use tokrim::init;
 use tokrim::router::{self, Pipeline, TargetTool};
@@ -243,34 +244,76 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
 
         let mut total_raw = 0usize;
         let mut total_out = 0usize;
-        let mut any_spilled = false;
+        let exit_code = exit_code_from_status(exec.status);
 
-        if !exec.stdout_streamed {
-            let raw_len = exec.stdout.len();
-            let (out_bytes, spilled) =
-                apply_pipeline_core(pipeline, tool.as_str(), args, exec.stdout);
-            total_raw += raw_len;
-            total_out += out_bytes.len();
-            any_spilled |= spilled;
-            if let Err(e) = io::stdout().write_all(&out_bytes)
-                && e.kind() != io::ErrorKind::BrokenPipe
-            {
-                eprintln!("tkr: failed to write stdout: {}", e);
-                return 1;
+        let (out_bytes, out_spilled) = if !exec.stdout_streamed {
+            total_raw += exec.stdout.len();
+            apply_pipeline_core(pipeline, tool.as_str(), args, exec.stdout)
+        } else {
+            (Vec::new(), false)
+        };
+        let (err_bytes, err_spilled) = if !exec.stderr_streamed {
+            total_raw += exec.stderr.len();
+            apply_pipeline_core(pipeline, tool.as_str(), args, exec.stderr)
+        } else {
+            (Vec::new(), false)
+        };
+        let any_spilled = out_spilled || err_spilled;
+
+        let mut dedup_replaced = false;
+        if !exec.stdout_streamed
+            && !exec.stderr_streamed
+            && dedup::is_eligible_pipeline(pipeline)
+            && let Some(dcfg) = dedup::DedupConfig::from_env()
+        {
+            let cwd = std::env::current_dir()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            match dedup::apply_dedup(
+                &dcfg,
+                &dedup::DedupInput {
+                    cwd: &cwd,
+                    tool: tool.as_str(),
+                    args,
+                    exit_code,
+                    raw_bytes: total_raw,
+                    compacted_stdout: &out_bytes,
+                    compacted_stderr: &err_bytes,
+                },
+            ) {
+                dedup::DedupOutcome::Full => {}
+                dedup::DedupOutcome::Unchanged { message }
+                | dedup::DedupOutcome::Delta { message } => {
+                    total_out = message.len();
+                    if let Err(e) = io::stdout().write_all(message.as_bytes())
+                        && e.kind() != io::ErrorKind::BrokenPipe
+                    {
+                        eprintln!("tkr: failed to write stdout: {}", e);
+                        return 1;
+                    }
+                    dedup_replaced = true;
+                }
             }
         }
-        if !exec.stderr_streamed {
-            let raw_len = exec.stderr.len();
-            let (err_bytes, spilled) =
-                apply_pipeline_core(pipeline, tool.as_str(), args, exec.stderr);
-            total_raw += raw_len;
-            total_out += err_bytes.len();
-            any_spilled |= spilled;
-            if let Err(e) = io::stderr().write_all(&err_bytes)
-                && e.kind() != io::ErrorKind::BrokenPipe
-            {
-                eprintln!("tkr: failed to write stderr: {}", e);
-                return 1;
+
+        if !dedup_replaced {
+            if !exec.stdout_streamed {
+                total_out += out_bytes.len();
+                if let Err(e) = io::stdout().write_all(&out_bytes)
+                    && e.kind() != io::ErrorKind::BrokenPipe
+                {
+                    eprintln!("tkr: failed to write stdout: {}", e);
+                    return 1;
+                }
+            }
+            if !exec.stderr_streamed {
+                total_out += err_bytes.len();
+                if let Err(e) = io::stderr().write_all(&err_bytes)
+                    && e.kind() != io::ErrorKind::BrokenPipe
+                {
+                    eprintln!("tkr: failed to write stderr: {}", e);
+                    return 1;
+                }
             }
         }
 
@@ -285,7 +328,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         }
 
         update::check_and_notify(true);
-        return exit_code_from_status(exec.status);
+        return exit_code;
     }
 
     let exec = match runner::execute_and_capture(&upstream, args) {

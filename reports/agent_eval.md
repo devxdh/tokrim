@@ -1,17 +1,17 @@
 # Full AI Agent Benchmark (`raw` vs `rtk` vs `tkr`)
 
-**Updated:** 2026-12-22  
+**Updated:** 2026-12-23  
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
-**Versions:** `tkr 1.14.0`, `rtk 1.4.0`  
+**Versions:** `tkr 1.14.2`, `rtk 1.4.0`  
 **Size Limit Simulation:** outputs over `24,000` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  
-**Tasks Run:** 9 (14 skipped)  
+**Tasks Run:** 10 (0 skipped)  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)
 
 ### Quick Summary
 
-- **Total API tokens:** `tkr` used **120,247** tokens vs `raw` **157,733** (**23.8%** saved) and `rtk` **316,188** (**62.0%** fewer than `rtk`).
-- **Reliability:** `tkr` had **1 failed** and **0 repeated** commands, compared to `rtk`'s **8 failed** and **3 repeated** commands.
-- **Accuracy:** expected facts matched — `raw` 21/23, `rtk` 21/23, `tkr` 20/23.
+- **Total API tokens:** `tkr` used **127,597** tokens vs `raw` **170,956** (**25.4%** saved) and `rtk` **318,133** (**59.9%** fewer than `rtk`).
+- **Reliability:** `tkr` had **1 failed** and **1 repeated** commands, compared to `rtk`'s **8 failed** and **4 repeated** commands.
+- **Accuracy:** expected facts matched — `raw` 23/25, `rtk` 22/25, `tkr` 21/25.
 
 ---
 
@@ -19,9 +19,9 @@
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Lookup Calls (grep / read / recall) | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 157,733 (baseline) | 20 | 45 | 0 | 1 | 13 | 1 / 1 / 0 | 1,767,027 B (0.0%) | 21/23 |
-| `rtk` | 316,188 (**-100.5%**) | 41 | 52 | 3 | 8 | 12 | 1 / 1 / 0 | 1,538,578 B (12.9%) | 21/23 |
-| `tkr` | 120,247 (**23.8%**) | 24 | 45 | 0 | 1 | 0 | 1 / 1 / 0 | 236,519 B (86.6%) | 20/23 |
+| `raw` | 170,956 (baseline) | 23 | 47 | 1 | 1 | 13 | 1 / 1 / 0 | 1,790,071 B (0.0%) | 23/25 |
+| `rtk` | 318,133 (**-86.1%**) | 44 | 54 | 4 | 8 | 12 | 1 / 1 / 0 | 1,538,762 B (14.0%) | 22/25 |
+| `tkr` | 127,597 (**25.4%**) | 28 | 47 | 1 | 1 | 0 | 1 / 2 / 0 | 236,864 B (86.8%) | 21/25 |
 
 ---
 
@@ -29,7 +29,7 @@
 
 - **`raw`:** 1 commands exited non-zero; 13 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
 - **`rtk`:** 8 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 1 `grep_file` and 1 `read_file` lookups.
-- **`tkr`:** 1 commands exited non-zero; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`tkr`:** 1 commands exited non-zero; the agent ran 1 `grep_file` and 2 `read_file` lookups.
 
 ---
 
@@ -325,6 +325,33 @@
 
 </details>
 
+### Repeat-Run Session Dedup Loop (`cargo test --locked` twice) (`dedup_repeat_loop`)
+
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 13,223 (baseline) | 3 | 2 (1 / 0) | 0 | 0 / 0 / 0 | 23,044 B / 23,044 B (**0.0%**) | 2/2 |
+| `rtk` | 1,945 (85.3%) | 3 | 2 (1 / 0) | 0 | 0 / 0 / 0 | 184 B / 23,044 B (**99.2%**) | 1/2 |
+| `tkr` | 7,350 (44.4%) | 4 | 2 (1 / 0) | 0 | 0 / 1 / 0 | 345 B / 23,044 B (**98.5%**) | 1/2 |
+
+<details><summary>Command-by-command trace</summary>
+
+**`raw` shell calls:**
+- `cargo test --locked`: 11,522 B -> 11,522 B
+- `cargo test --locked`: 11,522 B -> 11,522 B _(REPEATED)_
+
+**`rtk` shell calls:**
+- `cargo test --locked`: 11,522 B -> 131 B
+- `cargo test --locked`: 11,522 B -> 53 B _(REPEATED)_
+- Missing expected facts: 0 failed
+
+**`tkr` shell calls:**
+- `cargo test --locked`: 11,522 B -> 259 B
+- `cargo test --locked`: 11,522 B -> 86 B _(REPEATED)_
+- Recovery calls: 0 `grep_file`, 1 `read_file`
+- Missing expected facts: 0 failed
+
+</details>
+
 ### Forced .raw Recall & Fact-Check (local JSON payload) (`raw_recall_middle`)
 
 | Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
@@ -349,24 +376,6 @@
 
 </details>
 
----
-
-## 4. Skipped Tasks
-
-- `kubectl_cluster_ops` (Kubernetes Cluster Inspection (`kubectl`)): preflight failed: kubectl cluster-info --request-timeout=3s
-- `pytest_suite_ops` (Pytest Pass & Failure Debugging (2 commands)): preflight failed: test -d /tmp/pytest-sample
-- `jstest_suite_ops` (JS/TS Test Runners (`bun test` & `node --test`, 4 commands)): preflight failed: test -d /tmp/jstest-sample
-- `jsdiag_suite_ops` (JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`, 4 commands)): preflight failed: test -d /tmp/jsdiag-bench/node_modules/.bin
-- `jspkg_suite_ops` (JS/TS Runners, Package Ops & Bundlers (`npm`, `vite`, `esbuild`, 5 commands)): preflight failed: test -d /tmp/js-eco-bench/node_modules/.bin
-- `go_suite_ops` (Go Tooling (`go test`, `go vet`, `go build`, 5 commands)): preflight failed: test -d /tmp/go-bench/passpkg
-- `pytool_suite_ops` (Python Lint & Env (`ruff`, `pip`, `uv`, 4 commands)): preflight failed: test -f /tmp/py-bench/app.py
-- `cpp_build_ops` (C/C++ Build & Test (`ninja`, `ctest`, 2 commands)): preflight failed: test -d /tmp/cpp-bench/build
-- `oxc_suite_ops` (Oxc & Bunx Toolchain (`oxlint`, `oxfmt`, `bunx`, 3 commands)): missing `oxlint` binary
-- `playwright_e2e_ops` (Playwright E2E (`playwright test`, 1 command)): missing `playwright` binary
-- `infra_iac_ops` (Infra & Lint (`golangci-lint`, `terraform`, `tofu`, 3 commands)): missing `golangci-lint` binary
-- `cloud_cli_ops` (Cloud CLIs (`aws`, `gcloud`, `az`, 3 commands)): missing `aws` binary
-- `jvm_build_ops` (JVM Build Tools (`mvn`, `gradle`/`gradlew`, 2 commands)): missing `mvn` binary
-- `js_extra_runners_ops` (Extra JS Runners & Bundlers (`vitest`, `jest`, `pnpm`, `yarn`, `next`, 5 commands)): missing `vitest` binary
 
 ---
 
