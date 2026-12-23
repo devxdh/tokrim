@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.0](https://github.com/devxdh/tokrim/compare/v1.16.1...v1.17.0) (2026-12-23)
+
+
+### Features
+
+* add tkr mcp ([#126](https://github.com/devxdh/tokrim/issues/126)) ([52a9505](https://github.com/devxdh/tokrim/commit/52a950587b58a4df4d151fb3d7f79a15e7340a61))
+
 ## [1.16.1](https://github.com/devxdh/tokrim/compare/v1.16.0...v1.16.1) (2026-12-23)
 
 
