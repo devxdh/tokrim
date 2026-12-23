@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.1](https://github.com/devxdh/tokrim/compare/v1.16.0...v1.16.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **stats:** default --card to PNG output with unique filenames ([04de1be](https://github.com/devxdh/tokrim/commit/04de1bedfc804721513563a94f9143c88b264e1b))
+
 ## [1.16.0](https://github.com/devxdh/tokrim/compare/v1.15.0...v1.16.0) (2026-12-23)
 
 
