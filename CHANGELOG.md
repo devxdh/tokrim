@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.18.0](https://github.com/devxdh/tokrim/compare/v1.17.0...v1.18.0) (2026-12-23)
+
+
+### Features
+
+* **recall:** add lightweight tkr recall command for spilled .raw files ([#109](https://github.com/devxdh/tokrim/issues/109)) ([afd8462](https://github.com/devxdh/tokrim/commit/afd8462737988b23e350fc2e57e13fdb0dcfcd89))
+
+
+### Bug Fixes
+
+* **json:** trim heaviest inner arrays by byte weight and report paths on stderr ([#106](https://github.com/devxdh/tokrim/issues/106)) ([482ca9f](https://github.com/devxdh/tokrim/commit/482ca9fb27c25bb36089a5dbd79536973ac03184))
+
 ## [1.17.0](https://github.com/devxdh/tokrim/compare/v1.16.1...v1.17.0) (2026-12-23)
 
 
