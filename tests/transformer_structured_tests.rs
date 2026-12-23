@@ -635,3 +635,54 @@ fn json_github_paginates_and_prunes_redundant_url_and_graphql_defaults() {
     assert!(arr[0].get("authorAssociation").is_none());
     assert!(arr[1].get("isBot").is_none());
 }
+
+#[test]
+fn json_cap_trims_heaviest_array_by_bytes_and_reports_paths() {
+    use serde_json::{Value, json};
+    use tokrim::transformer::json::cap_json_value_with_report;
+
+    // `small_tags` has more elements (6), while `heavy_blobs` dominates byte size (3 elements).
+    let mut val = json!({
+        "small_tags": ["a", "b", "c", "d", "e", "f"],
+        "heavy_blobs": [
+            "x".repeat(800),
+            "y".repeat(800),
+            "z".repeat(800)
+        ]
+    });
+
+    let report = cap_json_value_with_report(&mut val, 1200).unwrap();
+    assert!(report.output.len() <= 1200);
+    let parsed: Value = serde_json::from_slice(&report.output).unwrap();
+    assert_eq!(parsed["small_tags"].as_array().unwrap().len(), 6);
+    assert_eq!(parsed["heavy_blobs"].as_array().unwrap().len(), 1);
+    assert_eq!(parsed["_tkr_truncated"], json!(true));
+    let summary = report.format_summary().expect("must report truncation");
+    assert_eq!(summary, "truncated .heavy_blobs 3->1");
+
+    // 1. Small wrapper array holding a large multi-element inner array trims `.versions`.
+    let versions: Vec<Value> = (0..100).map(|i| json!({"v": format!("0.1.{i}")})).collect();
+    let mut wrapper = json!([{"meta": "a"}, {"versions": versions}]);
+    let w_report = cap_json_value_with_report(&mut wrapper, 512).unwrap();
+    assert!(w_report.output.len() <= 512);
+    let w_parsed: Value = serde_json::from_slice(&w_report.output).unwrap();
+    assert_eq!(w_parsed.as_array().unwrap().len(), 2);
+    assert!(w_parsed[1]["versions"].as_array().unwrap().len() < 100);
+    assert!(
+        w_report
+            .format_summary()
+            .unwrap()
+            .starts_with("truncated [1].versions ")
+    );
+
+    // 2. Multi-element outer array whose heavy child array has only 1 element still trims outer.
+    let mut single_child = json!([
+        {"blobs": ["a".repeat(2000)]},
+        {"blobs": ["b".repeat(100)]}
+    ]);
+    let s_report = cap_json_value_with_report(&mut single_child, 2100).unwrap();
+    assert!(s_report.output.len() <= 2100);
+    let s_parsed: Value = serde_json::from_slice(&s_report.output).unwrap();
+    assert_eq!(s_parsed.as_array().unwrap().len(), 1);
+    assert_eq!(s_report.format_summary().unwrap(), "truncated $ 2->1");
+}

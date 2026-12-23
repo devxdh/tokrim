@@ -63,12 +63,15 @@ src/
 ├── router.rs               # Core routing, bypass dispatch, and tkr pipe payload sniffer
 ├── router/tools.rs         # Tool-specific flag parsers and allowlists (gh/glab/kubectl/curl/wget)
 ├── spill.rs                # 0700/0600 .raw persistence, 24h TTL pruning, Tier-2 error capping
-├── stats.rs                # Append-only savings/spill log (stats.tsv) and tkr stats card UI (--tool, --json, --no-color)
+├── stats.rs                # Append-only savings/spill log (stats.tsv) and tkr stats UI (--tool, --since, --rate, --share, --card/--svg, --png, --out, --json, --no-color)
 ├── init.rs                 # tkr init (global & --project rules, --code-mode) and tkr doctor
 ├── init/hooks.rs           # PreToolUse hook installers for Antigravity and Claude Code
 ├── hook.rs                 # tkr hook <antigravity|claude> PreToolUse command rewriting
+├── mcp.rs                  # Zero-dependency stdio JSON-RPC 2.0 MCP server (`tkr mcp`)
+├── mcp/tools.rs            # Hardened MCP tools (`run_compact`, `recall_raw`, `stats`)
+├── mcp/init.rs             # Capability-based `tkr mcp init` installer (Tier 2 default)
 ├── completions.rs          # Static bash/zsh/fish/powershell completion scripts
-├── transformer.rs          # Transformer trait, TransformContext, TransformResult, shared helpers
+├── transformer.rs          # Transformer trait, TransformContext, TransformResult, apply_pipeline_with_pointer, shared helpers
 └── transformer/
     ├── describe.rs         # kubectl describe cleaner
     ├── markdown.rs         # GitHub/GitLab PR/MR/issue/release Markdown cleaner

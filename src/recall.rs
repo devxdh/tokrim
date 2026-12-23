@@ -255,13 +255,17 @@ pub fn extract_recall(
 /// Strips the trailing `-<epoch>-<hex>` suffix from a `.raw` file stem so
 /// hyphenated tool names like `golangci-lint` are preserved intact.
 pub fn parse_spill_tool(stem: &str) -> &str {
-    if let Some((rest, _hex)) = stem.rsplit_once('-')
-        && let Some((tool, _epoch)) = rest.rsplit_once('-')
+    if let Some((rest, hex)) = stem.rsplit_once('-')
+        && let Some((tool, epoch)) = rest.rsplit_once('-')
         && !tool.is_empty()
+        && !hex.is_empty()
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+        && !epoch.is_empty()
+        && epoch.bytes().all(|b| b.is_ascii_digit())
     {
         return tool;
     }
-    stem.split('-').next().unwrap_or("raw")
+    stem
 }
 
 fn resolve_target(dir: &Path, target: &str) -> Option<PathBuf> {

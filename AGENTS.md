@@ -32,7 +32,7 @@ src/
   router/tools/infra.rs     # Allowlist/bypass parsers for `golangci-lint`, `terraform`/`tofu`, `aws`/`gcloud`/`az`, `mvn`/`gradle`, `ctest`/`make`/`ninja`
   router/tools/js.rs        # Allowlist/bypass parsers for JS/TS tests, diagnostics, pkg managers, and bundlers
   spill.rs                  # 0700/0600 raw log persistence, throttled 24h TTL cleanup, error-focused Tier-2 cap
-  stats.rs                  # Private `0600` append-only savings/spill log (`stats.tsv`, atomic writes) and `tkr stats` UI (`--tool`, `--since`, `--rate`, `--share`, `--json`)
+  stats.rs                  # Private `0600` append-only savings/spill log (`stats.tsv`, atomic writes) and `tkr stats` UI (`--tool`, `--since`, `--rate`, `--share`, `--card`/`--svg`, `--png`, `--out`, `--json`)
   update.rs                 # Non-blocking cached background release check (`tkr __check-update`)
   init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`, `--remove`, `--upgrade-existing`) orchestration
   init/rules.rs             # Rule templates, code-fence-aware HTML-tagged block helpers, atomic writes, and Antigravity plugin rule writer
@@ -40,6 +40,9 @@ src/
   init/hooks.rs             # `PreToolUse` hook/plugin installers for Antigravity, Claude Code, Cursor, Codex, and OpenCode
   init/rtk.rs               # `rtk/config.toml` `[hooks] exclude_commands` coexistence merger (uses `ALL_COMMAND_NAMES`)
   hook.rs                   # `tkr hook` & `tkr rewrite` (single & chained `&&`/`;` commands, safe leading env vars)
+  mcp.rs                    # Zero-dependency stdio JSON-RPC 2.0 MCP server (`tkr mcp`)
+  mcp/tools.rs              # Hardened MCP tools (`run_compact`, `recall_raw`, `stats`)
+  mcp/init.rs               # Capability-based `tkr mcp init` installer (Tier 2 default)
   completions.rs            # Shell completion scripts (bash, zsh, fish, powershell) generated from `PRIMARY_BINARIES`
   transformer.rs            # `Transformer` trait, `TransformContext`, `TransformResult`, shared helpers
   transformer/

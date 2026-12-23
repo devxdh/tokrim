@@ -376,7 +376,7 @@ v1.140.0\tv1.140.0\tabout 1 day ago\n";
     let out = String::from_utf8(res.output).unwrap();
     assert!(res.compacted);
     assert!(out.contains("gitlab-org/cli!4785 | chore(deps): update | (main) <- (renovate/jwt)\n"));
-    assert!(out.contains("v1.140.0 | 1 day ago\n"));
+    assert!(out.contains("v1.140.0 | 1d ago\n"));
 }
 
 #[test]
@@ -447,7 +447,8 @@ Untracked files:\n\
     assert!(res.compacted);
     assert!(!out.contains("use \"git add"));
     assert!(!out.contains("use \"git restore"));
-    assert!(out.contains("On branch main"));
+    assert!(out.contains("* main"));
+    assert!(out.contains("unstaged:"));
     assert!(out.contains("M src/main.rs"));
     assert!(out.contains("src/new_file.rs"));
 }
@@ -1189,4 +1190,145 @@ fail.test.mjs:\n\
     assert!(!h_out.contains("Copy item path"), "got: {h_out}");
     assert!(!h_out.contains("Expand description"), "got: {h_out}");
     assert!(h_out.contains("Real docs."), "got: {h_out}");
+}
+
+#[test]
+fn kubectl_gh_glab_docker_git_optimizations() {
+    use tokrim::router::JsonProfile;
+    use tokrim::transformer::json::JsonTransformer;
+    use tokrim::transformer::list::ListTransformer;
+    use tokrim::transformer::markdown::MarkdownTransformer;
+
+    // 1. kubectl get pods folds >=6 healthy Running pods, keeps unhealthy verbatim.
+    let mut pods = String::from("NAME            READY   STATUS             RESTARTS   AGE\n");
+    for i in 0..8 {
+        pods.push_str(&format!(
+            "web-{i}           1/1     Running            0          3d\n"
+        ));
+    }
+    pods.push_str("api-broken      0/1     CrashLoopBackOff   5          12m\n");
+    let kp_res = ListTransformer.transform(
+        pods.as_bytes(),
+        &TransformContext {
+            tool: "kubectl",
+            args: &s(&["get", "pods"]),
+        },
+    );
+    let kp_out = String::from_utf8(kp_res.output).unwrap();
+    assert!(kp_out.contains("api-broken"), "got: {kp_out}");
+    assert!(kp_out.contains("CrashLoopBackOff"), "got: {kp_out}");
+    assert!(
+        kp_out.contains("ok: 8 Running pods (0 restarts)"),
+        "got: {kp_out}"
+    );
+    assert!(!kp_out.contains("web-0"), "got: {kp_out}");
+
+    // 2. kubectl events groups identical rows with (xN).
+    let events = "\
+LAST SEEN   TYPE      REASON   OBJECT         MESSAGE\n\
+1m          Normal    Pulled   pod/web-0      Container image already present\n\
+2m          Normal    Pulled   pod/web-0      Container image already present\n\
+3m          Warning   Failed   pod/api-bad    Error: ImagePullBackOff\n";
+    let ke_res = ListTransformer.transform(
+        events.as_bytes(),
+        &TransformContext {
+            tool: "kubectl",
+            args: &s(&["events"]),
+        },
+    );
+    let ke_out = String::from_utf8(ke_res.output).unwrap();
+    assert!(ke_out.contains("(x2)"), "got: {ke_out}");
+    assert!(ke_out.contains("ImagePullBackOff"), "got: {ke_out}");
+
+    // 3. gh pr list omits uniform OPEN column on >=3 rows.
+    let prs = "\
+101\tfeat: add a\tfeat/a\tOPEN\t2026-12-20T10:00:00Z\n\
+102\tfix: b\tfix/b\tOPEN\t2026-12-21T10:00:00Z\n\
+103\tperf: c\tperf/c\tOPEN\t2026-12-22T10:00:00Z\n";
+    let gh_res = ListTransformer.transform(
+        prs.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["pr", "list"]),
+        },
+    );
+    let gh_out = String::from_utf8(gh_res.output).unwrap();
+    assert!(gh_out.starts_with("(3 open)\n"), "got: {gh_out}");
+    assert!(!gh_out.contains("| OPEN |"), "got: {gh_out}");
+    assert!(gh_out.contains("feat/a"));
+
+    // 4. glab relative ages compact.
+    let glab = "!1\tgroup/proj!1\tfix bug\t\tabout 2 days ago\n";
+    let gl_res = ListTransformer.transform(
+        glab.as_bytes(),
+        &TransformContext {
+            tool: "glab",
+            args: &s(&["mr", "list"]),
+        },
+    );
+    let gl_out = String::from_utf8(gl_res.output).unwrap();
+    assert!(gl_out.contains("2d ago"), "got: {gl_out}");
+
+    // 5. docker ps header-only -> `0 containers`; volume ls folds 64-hex anonymous IDs.
+    let dp_res = ListTransformer.transform(
+        b"CONTAINER ID   IMAGE   COMMAND   CREATED   STATUS   PORTS   NAMES\n",
+        &TransformContext {
+            tool: "docker",
+            args: &s(&["ps"]),
+        },
+    );
+    assert_eq!(String::from_utf8(dp_res.output).unwrap(), "0 containers\n");
+
+    let dv = format!(
+        "DRIVER    VOLUME NAME\n\
+         local     my_data\n\
+         local     {}\n\
+         local     {}\n",
+        "a".repeat(64),
+        "b".repeat(64)
+    );
+    let dv_res = ListTransformer.transform(
+        dv.as_bytes(),
+        &TransformContext {
+            tool: "docker",
+            args: &s(&["volume", "ls"]),
+        },
+    );
+    let dv_out = String::from_utf8(dv_res.output).unwrap();
+    assert!(dv_out.contains("local | my_data"), "got: {dv_out}");
+    assert!(
+        dv_out.contains("2 anonymous volume(s) (e.g. aaaaaaaaaaaa...)"),
+        "got: {dv_out}"
+    );
+
+    // 6. gh markdown strips Dependabot command checkbox menus.
+    let dep = "Real bump note.\n- [ ] `@dependabot rebase` will rebase this PR\n- [ ] `@dependabot recreate` will recreate this PR\n";
+    let dm_res = MarkdownTransformer.transform(
+        dep.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["pr", "view", "10"]),
+        },
+    );
+    let dm_out = String::from_utf8(dm_res.output).unwrap();
+    assert!(dm_out.contains("Real bump note."));
+    assert!(!dm_out.contains("@dependabot rebase"), "got: {dm_out}");
+
+    // 7. JsonProfile::GitHub strips default-false PR/repo flags & REST author_association: NONE.
+    let gh_json = r#"{"number":1,"title":"hi","draft":false,"locked":false,"archived":false,"author_association":"NONE","mergeable_state":"clean","body":"keep"}"#;
+    let gj_res = JsonTransformer {
+        profile: JsonProfile::GitHub,
+    }
+    .transform(
+        gh_json.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["api", "repos/a/b/pulls/1"]),
+        },
+    );
+    let gj_out = String::from_utf8(gj_res.output).unwrap();
+    assert!(!gj_out.contains("draft"), "got: {gj_out}");
+    assert!(!gj_out.contains("author_association"), "got: {gj_out}");
+    assert!(!gj_out.contains("mergeable_state"), "got: {gj_out}");
+    assert!(gj_out.contains("\"title\":\"hi\""), "got: {gj_out}");
 }

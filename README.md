@@ -118,6 +118,23 @@ tkr update                   # upgrade tkr and refresh saved rules
 
 </details>
 
+### Hook-less / GUI MCP clients (`tkr mcp`)
+
+Using **Claude Desktop**, **Zed**, **Cline**, or **Windsurf** (clients without `PreToolUse` shell hooks)? Run:
+
+```bash
+tkr mcp init      # auto-detects and configures hook-less MCP clients (Claude Desktop, Zed, Cline, Windsurf)
+```
+
+`tkr mcp` is a zero-dependency stdio JSON-RPC 2.0 server exposing 3 read-only tools: `run_compact` (allowlist-only, no shell), `recall_raw` (confined to `.raw` spill dir), and `stats`. Hook-capable agents (Claude Code, Codex, Cursor, OpenCode, Antigravity) are skipped by default because `tkr init` hooks have zero schema token overhead.
+
+```bash
+tkr mcp init --dry-run            # preview config changes
+tkr mcp init --print              # print JSON snippet for manual setup
+tkr mcp init --agent cursor       # explicitly opt in for Cursor (warns if hooks already active)
+tkr mcp init --remove             # remove only the `tokrim` MCP entry
+```
+
 ---
 
 ## What changes
@@ -156,10 +173,18 @@ tsc: 40 error(s) [TS2345 x40]
 Run `tkr stats` anytime to see real numbers from your own machine:
 
 <p align="center">
-  <img src="./assets/demo/tkr-demo-poster.png" alt="tkr stats summary showing 1,995 runs, 85.7 MB raw trimmed to 7.7 MB (91% cut, about 20.4M tokens saved, $20.45 est.) with per-tool bars." width="820">
+  <img src="./assets/images/stats-card.png" alt="tkr stats card showing 23.1M tokens saved (~$46.23 est. at sonnet $2.00/1M), 90.1% average output reduction (97.8 MB to 9.7 MB across 2,663 commands), 274 .raw safety backups, and top savers (pipe, curl, find, gh, wget, cargo)." width="820">
 </p>
 
-Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` as a simple baseline (on higher-priced models, savings are proportionally larger). Supports `--tool <name>`, `--json`, `--no-color`, and `--reset`.
+Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` by default (override with `--rate <preset|$/1M>`, e.g. `sonnet`, `helium`, `opus`, `haiku`). Supports `--tool <name>`, `--since <window>`, `--rate <preset|$/1M>`, `--share`, `--json`, `--no-color`, and `--reset`.
+
+Export a shareable PNG or SVG card anytime (PNG is default and saves to `tkr-stats.png`, auto-numbering if it already exists; uses local `rsvg-convert`, `magick`, `inkscape`, or `convert` with zero extra dependencies):
+
+```bash
+tkr stats --card --rate helium
+tkr stats --card --since 24h --rate sonnet --out tokrim-24h.png
+tkr stats --card --svg --rate sonnet --out tokrim-card.svg
+```
 
 ---
 

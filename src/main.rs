@@ -12,33 +12,15 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, exit};
 
 use tokrim::completions;
+use tokrim::dedup;
 use tokrim::hook;
 use tokrim::init;
+use tokrim::mcp;
 use tokrim::recall;
 use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
-use tokrim::spill::{self, SpillConfig};
 use tokrim::stats;
-use tokrim::transformer::build::BuildTransformer;
-use tokrim::transformer::cargo::CargoTransformer;
-use tokrim::transformer::describe::DescribeTransformer;
-use tokrim::transformer::diff::DiffTransformer;
-use tokrim::transformer::fs::FsTransformer;
-use tokrim::transformer::git::GitTransformer;
-use tokrim::transformer::go::GoTransformer;
-use tokrim::transformer::html::HtmlTransformer;
-use tokrim::transformer::infra::InfraTransformer;
-use tokrim::transformer::jsdiag::JsDiagTransformer;
-use tokrim::transformer::json::JsonTransformer;
-use tokrim::transformer::jspkg::JsPkgTransformer;
-use tokrim::transformer::jstest::JsTestTransformer;
-use tokrim::transformer::list::ListTransformer;
-use tokrim::transformer::logs::LogsTransformer;
-use tokrim::transformer::markdown::MarkdownTransformer;
-use tokrim::transformer::pytest::PytestTransformer;
-use tokrim::transformer::pytool::PyToolTransformer;
-use tokrim::transformer::search::SearchTransformer;
-use tokrim::transformer::{TransformContext, Transformer};
+use tokrim::transformer;
 use tokrim::update;
 
 fn main() {
@@ -59,6 +41,7 @@ fn main() {
                 exit(0);
             }
             "init" => exit(init::run_init(&argv[2..])),
+            "mcp" => exit(mcp::run_mcp(&argv[2..])),
             "doctor" => {
                 let doctor_args = &argv[2..];
                 let code = init::run_doctor_with_args(doctor_args);
@@ -190,50 +173,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         };
     }
 
-    let dual_pipeline = match tool {
-        TargetTool::Cargo => Some(Pipeline::Cargo),
-        TargetTool::Go => Some(Pipeline::Go),
-        TargetTool::GolangciLint | TargetTool::Terraform | TargetTool::Tofu => {
-            Some(Pipeline::Infra)
-        }
-        TargetTool::Mvn
-        | TargetTool::Gradle
-        | TargetTool::Ctest
-        | TargetTool::Make
-        | TargetTool::Ninja => Some(Pipeline::Build),
-        TargetTool::Ruff | TargetTool::Mypy | TargetTool::Pip | TargetTool::Uv => {
-            Some(Pipeline::PyTool)
-        }
-        TargetTool::Vitest | TargetTool::Jest | TargetTool::Playwright | TargetTool::Node => {
-            Some(Pipeline::JsTest)
-        }
-        TargetTool::Tsc
-        | TargetTool::Eslint
-        | TargetTool::Oxlint
-        | TargetTool::Biome
-        | TargetTool::Prettier
-        | TargetTool::Oxfmt => Some(Pipeline::JsDiag),
-        TargetTool::Bun => {
-            let sub = args
-                .iter()
-                .find(|a| !a.starts_with('-'))
-                .map(String::as_str);
-            if sub == Some("test") {
-                Some(Pipeline::JsTest)
-            } else {
-                Some(Pipeline::JsPkg)
-            }
-        }
-        TargetTool::Npm
-        | TargetTool::Npx
-        | TargetTool::Bunx
-        | TargetTool::Pnpm
-        | TargetTool::Yarn
-        | TargetTool::Vite
-        | TargetTool::Esbuild
-        | TargetTool::Next => Some(Pipeline::JsPkg),
-        _ => None,
-    };
+    let dual_pipeline = router::dual_stream_pipeline(tool, args);
     if let Some(pipeline) = dual_pipeline {
         let exec = match runner::execute_and_capture_both(&upstream, args) {
             Ok(out) => out,
@@ -245,34 +185,76 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
 
         let mut total_raw = 0usize;
         let mut total_out = 0usize;
-        let mut any_spilled = false;
+        let exit_code = exit_code_from_status(exec.status);
 
-        if !exec.stdout_streamed {
-            let raw_len = exec.stdout.len();
-            let (out_bytes, spilled) =
-                apply_pipeline_core(pipeline, tool.as_str(), args, exec.stdout);
-            total_raw += raw_len;
-            total_out += out_bytes.len();
-            any_spilled |= spilled;
-            if let Err(e) = io::stdout().write_all(&out_bytes)
-                && e.kind() != io::ErrorKind::BrokenPipe
-            {
-                eprintln!("tkr: failed to write stdout: {}", e);
-                return 1;
+        let (out_bytes, out_spilled) = if !exec.stdout_streamed {
+            total_raw += exec.stdout.len();
+            apply_pipeline_core(pipeline, tool.as_str(), args, exec.stdout)
+        } else {
+            (Vec::new(), false)
+        };
+        let (err_bytes, err_spilled) = if !exec.stderr_streamed {
+            total_raw += exec.stderr.len();
+            apply_pipeline_core(pipeline, tool.as_str(), args, exec.stderr)
+        } else {
+            (Vec::new(), false)
+        };
+        let any_spilled = out_spilled || err_spilled;
+
+        let mut dedup_replaced = false;
+        if !exec.stdout_streamed
+            && !exec.stderr_streamed
+            && dedup::is_eligible_pipeline(pipeline)
+            && let Some(dcfg) = dedup::DedupConfig::from_env()
+        {
+            let cwd = std::env::current_dir()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            match dedup::apply_dedup(
+                &dcfg,
+                &dedup::DedupInput {
+                    cwd: &cwd,
+                    tool: tool.as_str(),
+                    args,
+                    exit_code,
+                    raw_bytes: total_raw,
+                    compacted_stdout: &out_bytes,
+                    compacted_stderr: &err_bytes,
+                },
+            ) {
+                dedup::DedupOutcome::Full => {}
+                dedup::DedupOutcome::Unchanged { message }
+                | dedup::DedupOutcome::Delta { message } => {
+                    total_out = message.len();
+                    if let Err(e) = io::stdout().write_all(message.as_bytes())
+                        && e.kind() != io::ErrorKind::BrokenPipe
+                    {
+                        eprintln!("tkr: failed to write stdout: {}", e);
+                        return 1;
+                    }
+                    dedup_replaced = true;
+                }
             }
         }
-        if !exec.stderr_streamed {
-            let raw_len = exec.stderr.len();
-            let (err_bytes, spilled) =
-                apply_pipeline_core(pipeline, tool.as_str(), args, exec.stderr);
-            total_raw += raw_len;
-            total_out += err_bytes.len();
-            any_spilled |= spilled;
-            if let Err(e) = io::stderr().write_all(&err_bytes)
-                && e.kind() != io::ErrorKind::BrokenPipe
-            {
-                eprintln!("tkr: failed to write stderr: {}", e);
-                return 1;
+
+        if !dedup_replaced {
+            if !exec.stdout_streamed {
+                total_out += out_bytes.len();
+                if let Err(e) = io::stdout().write_all(&out_bytes)
+                    && e.kind() != io::ErrorKind::BrokenPipe
+                {
+                    eprintln!("tkr: failed to write stdout: {}", e);
+                    return 1;
+                }
+            }
+            if !exec.stderr_streamed {
+                total_out += err_bytes.len();
+                if let Err(e) = io::stderr().write_all(&err_bytes)
+                    && e.kind() != io::ErrorKind::BrokenPipe
+                {
+                    eprintln!("tkr: failed to write stderr: {}", e);
+                    return 1;
+                }
             }
         }
 
@@ -287,7 +269,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         }
 
         update::check_and_notify(true);
-        return exit_code_from_status(exec.status);
+        return exit_code;
     }
 
     let exec = match runner::execute_and_capture(&upstream, args) {
@@ -342,66 +324,11 @@ fn apply_pipeline_core(
     args: &[String],
     raw: Vec<u8>,
 ) -> (Vec<u8>, bool) {
-    if pipeline == Pipeline::Passthrough {
-        return (raw, false);
+    let out = transformer::apply_pipeline_with_pointer(pipeline, tool, args, raw);
+    if let Some(ptr) = out.stderr_pointer {
+        eprintln!("{}", ptr);
     }
-
-    let ctx = TransformContext { tool, args };
-    let transformed = match pipeline {
-        Pipeline::Markdown => MarkdownTransformer.transform(&raw, &ctx),
-        Pipeline::Logs => LogsTransformer.transform(&raw, &ctx),
-        Pipeline::Describe => DescribeTransformer.transform(&raw, &ctx),
-        Pipeline::Diff => DiffTransformer.transform(&raw, &ctx),
-        Pipeline::Git => GitTransformer.transform(&raw, &ctx),
-        Pipeline::Pytest => PytestTransformer.transform(&raw, &ctx),
-        Pipeline::PyTool => PyToolTransformer.transform(&raw, &ctx),
-        Pipeline::Cargo => CargoTransformer.transform(&raw, &ctx),
-        Pipeline::Go => GoTransformer.transform(&raw, &ctx),
-        Pipeline::Infra => InfraTransformer.transform(&raw, &ctx),
-        Pipeline::Build => BuildTransformer.transform(&raw, &ctx),
-        Pipeline::JsTest => JsTestTransformer.transform(&raw, &ctx),
-        Pipeline::JsDiag => JsDiagTransformer.transform(&raw, &ctx),
-        Pipeline::JsPkg => JsPkgTransformer.transform(&raw, &ctx),
-        Pipeline::List => ListTransformer.transform(&raw, &ctx),
-        Pipeline::Search => SearchTransformer.transform(&raw, &ctx),
-        Pipeline::Fs => FsTransformer.transform(&raw, &ctx),
-        Pipeline::Json(profile) => JsonTransformer { profile }.transform(&raw, &ctx),
-        Pipeline::Html => HtmlTransformer.transform(&raw, &ctx),
-        Pipeline::Passthrough => unreachable!(),
-    };
-
-    let mut cfg = SpillConfig::default();
-    if matches!(pipeline, Pipeline::Json(_)) {
-        cfg.pointer_on_stdout = false;
-        cfg.cap_utf8_on_overflow = false;
-    }
-
-    // Never inflate output beyond raw when raw already fits inside the inline budget.
-    if transformed.output.len() >= raw.len() && raw.len() <= cfg.max_output_bytes {
-        return (raw, false);
-    }
-
-    match spill::maybe_spill(&raw, &transformed.output, tool, &cfg) {
-        Ok(outcome) => {
-            let has_ptr = outcome.pointer.is_some();
-            if !cfg.pointer_on_stdout
-                && let Some(ptr) = outcome.pointer
-            {
-                eprintln!("{}", ptr);
-            }
-            (outcome.output, has_ptr)
-        }
-        Err(e) => {
-            eprintln!("tkr: warning: failed to save raw spill: {}", e);
-            let out = if cfg.cap_utf8_on_overflow && transformed.output.len() > cfg.max_output_bytes
-            {
-                spill::error_focused_cap_utf8(&transformed.output, cfg.max_output_bytes)
-            } else {
-                transformed.output
-            };
-            (out, false)
-        }
-    }
+    (out.bytes, out.spilled)
 }
 
 /// Converts a process [`ExitStatus`] into a shell exit code (`128 + signal` on Unix).
@@ -549,7 +476,8 @@ fn print_help() {
            find/ls/tree Wrap find, ls -l, and tree (hides noise dirs, compacts rows)\n  \
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
            recall       Search or slice spilled .raw recovery files\n  \
-           init         Add tkr rules to AI agent global or project configs\n  \
+           init         Add tkr rules & hooks for AI coding agents\n  \
+           mcp          Run stdio MCP server or `tkr mcp init` for hook-less clients\n  \
            doctor       Verify upstream binaries, rtk coexistence, and agent configs\n  \
            update       Update tkr via Homebrew, Cargo, or the official installer\n  \
            stats        Show cumulative bytes and tokens saved\n  \

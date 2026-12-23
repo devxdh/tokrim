@@ -74,7 +74,8 @@ jobs:
 
   build_macos:
     name: Build (macOS universal targets)
-    runs-on: macos-latest
+    # Cross-compile from Linux via cargo-zigbuild to avoid GitHub's 15m macOS runner queue timeouts.
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -89,14 +90,22 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: macos-both
+          key: macos-zigbuild
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.0
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
 
       - name: Build and package macOS binaries
         shell: bash
         run: |
           mkdir -p dist
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --release --locked --target "$target"
+            cargo zigbuild --release --locked --target "$target"
             tar -C "target/$target/release" -czf "dist/tkr-$target.tar.gz" tkr
           done
 
