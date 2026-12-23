@@ -1215,3 +1215,59 @@ fn stats_card_svg_requires_explicit_svg_flag_and_auto_suffixes_out() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn recall_extracts_errors_queries_and_line_ranges_with_cap() {
+    use tokrim::recall::extract_recall;
+
+    let mut text = String::new();
+    for i in 1..=50 {
+        if i == 12 {
+            text.push_str("error[E0308]: mismatched types\n");
+        } else if i == 35 {
+            text.push_str("NeedleValue: secret_token_42\n");
+        } else {
+            text.push_str(&format!("log line {i}\n"));
+        }
+    }
+
+    let errs = extract_recall(&text, None, 1, true, None, 4096);
+    assert!(errs.contains(">   12: error[E0308]: mismatched types"));
+    assert!(errs.contains("    11: log line 11"));
+    assert!(errs.contains("    13: log line 13"));
+
+    let found = extract_recall(&text, Some("needlevalue"), 1, false, None, 4096);
+    assert!(found.contains(">   35: NeedleValue: secret_token_42"));
+
+    let range = extract_recall(&text, None, 0, false, Some((11, 13)), 4096);
+    assert_eq!(
+        range,
+        "   11: log line 11\n   12: error[E0308]: mismatched types\n   13: log line 13\n"
+    );
+
+    let capped = extract_recall(&text, Some("log line"), 0, false, None, 160);
+    assert!(capped.contains("[tkr recall: capped at 160B"));
+
+    // Combined query + errors filters with AND instead of ignoring query.
+    let combined_text = "error: timeout connecting\nerror: syntax mismatch\n";
+    let combined = extract_recall(combined_text, Some("timeout"), 0, true, None, 4096);
+    assert!(combined.contains(">    1: error: timeout connecting"));
+    assert!(!combined.contains("syntax mismatch"));
+
+    // Overlapping matches in one context window both get `>`.
+    let overlap_text = "ok\nerror: first\nerror: second\nok\n";
+    let overlap = extract_recall(overlap_text, None, 1, true, None, 4096);
+    assert!(overlap.contains(">    2: error: first"));
+    assert!(overlap.contains(">    3: error: second"));
+
+    // Hyphenated tool names stay intact when stripping `-<epoch>-<hex>`.
+    assert_eq!(
+        tokrim::recall::parse_spill_tool("golangci-lint-1797950000-abcd1234"),
+        "golangci-lint"
+    );
+    // Custom stems without numeric epoch + hex suffix remain intact.
+    assert_eq!(
+        tokrim::recall::parse_spill_tool("my-custom-raw"),
+        "my-custom-raw"
+    );
+}

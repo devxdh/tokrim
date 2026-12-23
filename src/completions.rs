@@ -7,6 +7,7 @@ use crate::router::PRIMARY_BINARIES;
 
 const BUILTINS: &[&str] = &[
     "pipe",
+    "recall",
     "init",
     "doctor",
     "stats",
@@ -54,6 +55,7 @@ complete -F _tkr_completions tkr
             }
             lines.push_str(
                 "    'pipe:Auto-compact stdin from scripts'\n\
+                 'recall:Search or slice spilled .raw recovery files'\n\
                  'init:Configure AI agent rules'\n\
                  'doctor:Verify upstream binaries and agent configs'\n\
                  'stats:Show cumulative token savings'\n\

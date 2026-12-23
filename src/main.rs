@@ -16,6 +16,7 @@ use tokrim::dedup;
 use tokrim::hook;
 use tokrim::init;
 use tokrim::mcp;
+use tokrim::recall;
 use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
 use tokrim::stats;
@@ -55,6 +56,7 @@ fn main() {
             "hook" => exit(hook::run_hook(&argv[2..])),
             "rewrite" => exit(hook::run_rewrite(&argv[2..])),
             "pipe" => exit(run_pipe(&argv[2..])),
+            "recall" => exit(recall::run_recall(&argv[2..])),
             "stats" => {
                 let stats_args = &argv[2..];
                 let code = stats::run_stats(stats_args);
@@ -473,6 +475,7 @@ fn print_help() {
            rg/grep      Wrap ripgrep and grep (file-grouped, caps minified lines)\n  \
            find/ls/tree Wrap find, ls -l, and tree (hides noise dirs, compacts rows)\n  \
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
+           recall       Search or slice spilled .raw recovery files\n  \
            init         Add tkr rules & hooks for AI coding agents\n  \
            mcp          Run stdio MCP server or `tkr mcp init` for hook-less clients\n  \
            doctor       Verify upstream binaries, rtk coexistence, and agent configs\n  \
