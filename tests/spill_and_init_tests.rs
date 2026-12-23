@@ -1076,3 +1076,56 @@ test result: FAILED. 10 passed; 2 failed; finished in 0.42s\n";
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn stats_svg_card_renders_clean_escaped_card_with_filters() {
+    use tokrim::stats::{DetailedStats, RateSpec, StatsSummary, ToolStats, render_svg_card};
+
+    let stats = DetailedStats {
+        total: StatsSummary {
+            runs: 120,
+            raw_bytes: 1_000_000,
+            compacted_bytes: 150_000,
+        },
+        total_spills: 18,
+        legacy_runs: 0,
+        untimestamped_runs: 0,
+        by_tool: vec![
+            ToolStats {
+                tool: "gh".to_string(),
+                runs: 60,
+                spills: 10,
+                raw_bytes: 600_000,
+                compacted_bytes: 60_000,
+            },
+            ToolStats {
+                tool: "curl&wget".to_string(),
+                runs: 40,
+                spills: 6,
+                raw_bytes: 300_000,
+                compacted_bytes: 60_000,
+            },
+            ToolStats {
+                tool: "cargo".to_string(),
+                runs: 20,
+                spills: 2,
+                raw_bytes: 100_000,
+                compacted_bytes: 30_000,
+            },
+        ],
+    };
+    let rate = RateSpec {
+        per_m_tokens: 1.50,
+        label: Some("helium"),
+    };
+    let svg = render_svg_card(&stats, None, Some("24h"), &rate);
+    assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(svg.trim_end().ends_with("</svg>"));
+    assert!(svg.contains("Last 24h Stats"), "got: {svg}");
+    assert!(svg.contains("helium ($1.50/1M tokens)"), "got: {svg}");
+    assert!(svg.contains("85.0%"), "got: {svg}");
+    assert!(svg.contains("18 .raw logs saved"), "got: {svg}");
+    assert!(!svg.contains("<style>"), "must use inline font attributes");
+    assert!(svg.contains("curl&amp;wget"), "must XML-escape: {svg}");
+    assert!(!svg.contains("curl&wget"), "raw & must not appear");
+}
