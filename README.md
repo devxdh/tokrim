@@ -118,6 +118,23 @@ tkr update                   # upgrade tkr and refresh saved rules
 
 </details>
 
+### Hook-less / GUI MCP clients (`tkr mcp`)
+
+Using **Claude Desktop**, **Zed**, **Cline**, or **Windsurf** (clients without `PreToolUse` shell hooks)? Run:
+
+```bash
+tkr mcp init      # auto-detects and configures hook-less MCP clients (Claude Desktop, Zed, Cline, Windsurf)
+```
+
+`tkr mcp` is a zero-dependency stdio JSON-RPC 2.0 server exposing 3 read-only tools: `run_compact` (allowlist-only, no shell), `recall_raw` (confined to `.raw` spill dir), and `stats`. Hook-capable agents (Claude Code, Codex, Cursor, OpenCode, Antigravity) are skipped by default because `tkr init` hooks have zero schema token overhead.
+
+```bash
+tkr mcp init --dry-run            # preview config changes
+tkr mcp init --print              # print JSON snippet for manual setup
+tkr mcp init --agent cursor       # explicitly opt in for Cursor (warns if hooks already active)
+tkr mcp init --remove             # remove only the `tokrim` MCP entry
+```
+
 ---
 
 ## What changes

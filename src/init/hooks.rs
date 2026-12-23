@@ -117,7 +117,7 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
 }
 
 /// Returns true when the given agent already has a `tokrim` hook or plugin installed.
-pub(super) fn is_hook_installed(home: &Path, target: AgentTarget) -> bool {
+pub(crate) fn is_hook_installed(home: &Path, target: AgentTarget) -> bool {
     matches!(
         target,
         AgentTarget::Agy

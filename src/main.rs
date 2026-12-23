@@ -15,30 +15,11 @@ use tokrim::completions;
 use tokrim::dedup;
 use tokrim::hook;
 use tokrim::init;
+use tokrim::mcp;
 use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
-use tokrim::spill::{self, SpillConfig};
 use tokrim::stats;
-use tokrim::transformer::build::BuildTransformer;
-use tokrim::transformer::cargo::CargoTransformer;
-use tokrim::transformer::describe::DescribeTransformer;
-use tokrim::transformer::diff::DiffTransformer;
-use tokrim::transformer::fs::FsTransformer;
-use tokrim::transformer::git::GitTransformer;
-use tokrim::transformer::go::GoTransformer;
-use tokrim::transformer::html::HtmlTransformer;
-use tokrim::transformer::infra::InfraTransformer;
-use tokrim::transformer::jsdiag::JsDiagTransformer;
-use tokrim::transformer::json::JsonTransformer;
-use tokrim::transformer::jspkg::JsPkgTransformer;
-use tokrim::transformer::jstest::JsTestTransformer;
-use tokrim::transformer::list::ListTransformer;
-use tokrim::transformer::logs::LogsTransformer;
-use tokrim::transformer::markdown::MarkdownTransformer;
-use tokrim::transformer::pytest::PytestTransformer;
-use tokrim::transformer::pytool::PyToolTransformer;
-use tokrim::transformer::search::SearchTransformer;
-use tokrim::transformer::{TransformContext, Transformer};
+use tokrim::transformer;
 use tokrim::update;
 
 fn main() {
@@ -59,6 +40,7 @@ fn main() {
                 exit(0);
             }
             "init" => exit(init::run_init(&argv[2..])),
+            "mcp" => exit(mcp::run_mcp(&argv[2..])),
             "doctor" => {
                 let doctor_args = &argv[2..];
                 let code = init::run_doctor_with_args(doctor_args);
@@ -383,66 +365,11 @@ fn apply_pipeline_core(
     args: &[String],
     raw: Vec<u8>,
 ) -> (Vec<u8>, bool) {
-    if pipeline == Pipeline::Passthrough {
-        return (raw, false);
+    let out = transformer::apply_pipeline_with_pointer(pipeline, tool, args, raw);
+    if let Some(ptr) = out.stderr_pointer {
+        eprintln!("{}", ptr);
     }
-
-    let ctx = TransformContext { tool, args };
-    let transformed = match pipeline {
-        Pipeline::Markdown => MarkdownTransformer.transform(&raw, &ctx),
-        Pipeline::Logs => LogsTransformer.transform(&raw, &ctx),
-        Pipeline::Describe => DescribeTransformer.transform(&raw, &ctx),
-        Pipeline::Diff => DiffTransformer.transform(&raw, &ctx),
-        Pipeline::Git => GitTransformer.transform(&raw, &ctx),
-        Pipeline::Pytest => PytestTransformer.transform(&raw, &ctx),
-        Pipeline::PyTool => PyToolTransformer.transform(&raw, &ctx),
-        Pipeline::Cargo => CargoTransformer.transform(&raw, &ctx),
-        Pipeline::Go => GoTransformer.transform(&raw, &ctx),
-        Pipeline::Infra => InfraTransformer.transform(&raw, &ctx),
-        Pipeline::Build => BuildTransformer.transform(&raw, &ctx),
-        Pipeline::JsTest => JsTestTransformer.transform(&raw, &ctx),
-        Pipeline::JsDiag => JsDiagTransformer.transform(&raw, &ctx),
-        Pipeline::JsPkg => JsPkgTransformer.transform(&raw, &ctx),
-        Pipeline::List => ListTransformer.transform(&raw, &ctx),
-        Pipeline::Search => SearchTransformer.transform(&raw, &ctx),
-        Pipeline::Fs => FsTransformer.transform(&raw, &ctx),
-        Pipeline::Json(profile) => JsonTransformer { profile }.transform(&raw, &ctx),
-        Pipeline::Html => HtmlTransformer.transform(&raw, &ctx),
-        Pipeline::Passthrough => unreachable!(),
-    };
-
-    let mut cfg = SpillConfig::default();
-    if matches!(pipeline, Pipeline::Json(_)) {
-        cfg.pointer_on_stdout = false;
-        cfg.cap_utf8_on_overflow = false;
-    }
-
-    // Never inflate output beyond raw when raw already fits inside the inline budget.
-    if transformed.output.len() >= raw.len() && raw.len() <= cfg.max_output_bytes {
-        return (raw, false);
-    }
-
-    match spill::maybe_spill(&raw, &transformed.output, tool, &cfg) {
-        Ok(outcome) => {
-            let has_ptr = outcome.pointer.is_some();
-            if !cfg.pointer_on_stdout
-                && let Some(ptr) = outcome.pointer
-            {
-                eprintln!("{}", ptr);
-            }
-            (outcome.output, has_ptr)
-        }
-        Err(e) => {
-            eprintln!("tkr: warning: failed to save raw spill: {}", e);
-            let out = if cfg.cap_utf8_on_overflow && transformed.output.len() > cfg.max_output_bytes
-            {
-                spill::error_focused_cap_utf8(&transformed.output, cfg.max_output_bytes)
-            } else {
-                transformed.output
-            };
-            (out, false)
-        }
-    }
+    (out.bytes, out.spilled)
 }
 
 /// Converts a process [`ExitStatus`] into a shell exit code (`128 + signal` on Unix).
@@ -589,7 +516,8 @@ fn print_help() {
            rg/grep      Wrap ripgrep and grep (file-grouped, caps minified lines)\n  \
            find/ls/tree Wrap find, ls -l, and tree (hides noise dirs, compacts rows)\n  \
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
-           init         Add tkr rules to AI agent global or project configs\n  \
+           init         Add tkr rules & hooks for AI coding agents\n  \
+           mcp          Run stdio MCP server or `tkr mcp init` for hook-less clients\n  \
            doctor       Verify upstream binaries, rtk coexistence, and agent configs\n  \
            update       Update tkr via Homebrew, Cargo, or the official installer\n  \
            stats        Show cumulative bytes and tokens saved\n  \
