@@ -58,8 +58,12 @@ pub fn run_recall(args: &[String]) -> i32 {
 
     let mut query: Option<&str> = None;
     let mut context = DEFAULT_CONTEXT;
+    let mut context_explicit = false;
     let mut errors_only = false;
     let mut line_range: Option<(usize, usize)> = None;
+    let mut tail_lines: Option<usize> = None;
+    let mut around_line: Option<usize> = None;
+    let mut json_path: Option<&str> = None;
     let mut max_bytes = DEFAULT_MAX_BYTES;
 
     let mut i = 1;
@@ -72,6 +76,7 @@ pub fn run_recall(args: &[String]) -> i32 {
                     return 2;
                 };
                 context = val;
+                context_explicit = true;
                 i += 1;
             }
             "--lines" | "-L" => {
@@ -84,6 +89,32 @@ pub fn run_recall(args: &[String]) -> i32 {
                     return 2;
                 };
                 line_range = Some(range);
+                i += 1;
+            }
+            "--tail" | "-n" => {
+                let Some(val) = args.get(i + 1).and_then(|v| v.parse::<usize>().ok()) else {
+                    eprintln!("tkr recall: --tail expects a non-negative integer");
+                    return 2;
+                };
+                tail_lines = Some(val);
+                i += 1;
+            }
+            "--around" => {
+                let Some(val) = args.get(i + 1).and_then(|v| v.parse::<usize>().ok()) else {
+                    eprintln!("tkr recall: --around expects a 1-indexed line number");
+                    return 2;
+                };
+                around_line = Some(val);
+                i += 1;
+            }
+            "--json-path" => {
+                let Some(jp) = args.get(i + 1) else {
+                    eprintln!(
+                        "tkr recall: --json-path expects a dot/index path (e.g. items[0].name)"
+                    );
+                    return 2;
+                };
+                json_path = Some(jp.as_str());
                 i += 1;
             }
             "--max-bytes" => {
@@ -112,8 +143,28 @@ pub fn run_recall(args: &[String]) -> i32 {
             return 1;
         }
     };
+    let tool_label = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(parse_spill_tool)
+        .unwrap_or("unknown");
+    let _ = crate::stats::record_recall_to_path(&crate::stats::default_stats_path(), tool_label);
+
     let text = String::from_utf8_lossy(&raw);
-    let out = extract_recall(&text, query, context, errors_only, line_range, max_bytes);
+    let out = if let Some(jp) = json_path {
+        extract_json_path(&text, jp, max_bytes)
+    } else if let Some(n) = tail_lines {
+        let total = text.lines().count();
+        let start = total.saturating_sub(n).saturating_add(1);
+        extract_recall(&text, None, 0, false, Some((start, total)), max_bytes)
+    } else if let Some(center) = around_line {
+        let radius = if context_explicit { context } else { 15 };
+        let start = center.saturating_sub(radius).max(1);
+        let end = center.saturating_add(radius);
+        extract_recall(&text, None, 0, false, Some((start, end)), max_bytes)
+    } else {
+        extract_recall(&text, query, context, errors_only, line_range, max_bytes)
+    };
     if let Err(e) = io::stdout().write_all(out.as_bytes())
         && e.kind() != io::ErrorKind::BrokenPipe
     {
@@ -316,6 +367,65 @@ fn fmt_age(secs: u64) -> String {
     }
 }
 
+/// Traverses a JSON `.raw` payload using a lightweight dot/index path
+/// (e.g. `items[0].name`, `data.users[2]`, or `.meta.total`).
+pub fn extract_json_path(text: &str, path: &str, max_bytes: usize) -> String {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(text) else {
+        return "[tkr recall: payload is not valid JSON]\n".to_string();
+    };
+    let mut cur = &val;
+    let trimmed = path.trim().trim_start_matches('.');
+    if !trimmed.is_empty() {
+        for segment in trimmed.split('.') {
+            if segment.is_empty() {
+                continue;
+            }
+            let mut rem = segment;
+            if let Some(bracket) = rem.find('[') {
+                let key = &rem[..bracket];
+                if !key.is_empty() {
+                    let Some(next) = cur.get(key) else {
+                        return format!("[tkr recall: path '{path}' not found]\n");
+                    };
+                    cur = next;
+                }
+                rem = &rem[bracket..];
+                while let Some(rest) = rem.strip_prefix('[') {
+                    let Some(end) = rest.find(']') else {
+                        return format!("[tkr recall: invalid index in '{path}']\n");
+                    };
+                    let Ok(idx) = rest[..end].parse::<usize>() else {
+                        return format!("[tkr recall: non-numeric index in '{path}']\n");
+                    };
+                    let Some(next) = cur.get(idx) else {
+                        return format!("[tkr recall: index [{idx}] out of bounds in '{path}']\n");
+                    };
+                    cur = next;
+                    rem = &rest[end + 1..];
+                }
+            } else {
+                let Some(next) = cur.get(rem) else {
+                    return format!("[tkr recall: path '{path}' not found]\n");
+                };
+                cur = next;
+            }
+        }
+    }
+
+    let mut rendered = serde_json::to_string_pretty(cur).unwrap_or_else(|_| cur.to_string());
+    if rendered.len() > max_bytes {
+        let mut end = max_bytes;
+        while end > 0 && !rendered.is_char_boundary(end) {
+            end -= 1;
+        }
+        rendered.truncate(end);
+        rendered.push_str("\n... [tkr recall: capped]\n");
+    } else {
+        rendered.push('\n');
+    }
+    rendered
+}
+
 fn print_help() {
     println!(
         "Usage: tkr recall <list | latest | tool | path> [query] [options]\n\n\
@@ -324,6 +434,9 @@ fn print_help() {
            -e, --errors          Show error-like lines with context\n  \
            -C, --context <N>     Context lines around each match (default: 2)\n  \
            -L, --lines <A-B>     Print 1-indexed inclusive line range\n  \
+           -n, --tail <N>        Print last N lines\n  \
+               --around <LINE>   Print context around a 1-indexed line number (default radius: 15)\n  \
+               --json-path <P>   Extract a JSON field/element (e.g. items[0].name)\n  \
                --max-bytes <N>   Cap output bytes (default: 16384)\n  \
            -h, --help            Print help"
     );

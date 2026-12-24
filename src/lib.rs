@@ -15,6 +15,7 @@ pub mod dedup;
 pub mod hook;
 pub mod init;
 pub mod mcp;
+pub mod posthook;
 pub mod recall;
 pub mod router;
 pub mod runner;

@@ -74,6 +74,7 @@ pub struct ToolStats {
     pub tool: String,
     pub runs: u64,
     pub spills: u64,
+    pub recalls: u64,
     pub raw_bytes: u64,
     pub compacted_bytes: u64,
 }
@@ -83,6 +84,7 @@ pub struct ToolStats {
 pub struct DetailedStats {
     pub total: StatsSummary,
     pub total_spills: u64,
+    pub total_recalls: u64,
     pub legacy_runs: u64,
     pub untimestamped_runs: u64,
     pub by_tool: Vec<ToolStats>,
@@ -186,6 +188,23 @@ pub fn record_run_at_to_path(
     file.write_all(line.as_bytes())
 }
 
+/// Records a local `.raw` recall event for `tool` (backwards-compatible 6-column TSV row).
+pub fn record_recall_to_path(path: &Path, tool: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let safe_tool = tool.replace(['\t', '\n', '\r'], "");
+    let line = format!("0\t0\t{safe_tool}\t0\t{ts}\t1\n");
+    let mut file = open_stats_append(path)?;
+    file.write_all(line.as_bytes())
+}
+
 /// Reads and sums all recorded entries from `path`.
 pub fn read_from_path(path: &Path) -> io::Result<StatsSummary> {
     Ok(read_detailed_from_path(path)?.total)
@@ -210,9 +229,10 @@ pub fn read_detailed_since_from_path(
     let content = fs::read_to_string(path)?;
     let mut total = StatsSummary::default();
     let mut total_spills = 0u64;
+    let mut total_recalls = 0u64;
     let mut legacy_runs = 0u64;
     let mut untimestamped_runs = 0u64;
-    let mut map: BTreeMap<String, (u64, u64, u64, u64)> = BTreeMap::new();
+    let mut map: BTreeMap<String, (u64, u64, u64, u64, u64)> = BTreeMap::new();
 
     for line in content.lines() {
         let mut parts = line.split('\t');
@@ -225,6 +245,7 @@ pub fn read_detailed_since_from_path(
         let tool_opt = parts.next().filter(|t| !t.is_empty());
         let spilled = parts.next().is_some_and(|v| v == "1");
         let ts_opt = parts.next().and_then(|v| v.parse::<u64>().ok());
+        let is_recall = parts.next().is_some_and(|v| v == "1");
 
         if let Some(cutoff) = cutoff_epoch {
             match ts_opt {
@@ -237,6 +258,15 @@ pub fn read_detailed_since_from_path(
             }
         }
 
+        if is_recall {
+            total_recalls += 1;
+            if let Some(tool) = tool_opt {
+                let entry = map.entry(tool.to_string()).or_insert((0, 0, 0, 0, 0));
+                entry.4 += 1;
+            }
+            continue;
+        }
+
         total.runs += 1;
         total.raw_bytes += r;
         total.compacted_bytes += c;
@@ -245,7 +275,7 @@ pub fn read_detailed_since_from_path(
         }
 
         if let Some(tool) = tool_opt {
-            let entry = map.entry(tool.to_string()).or_insert((0, 0, 0, 0));
+            let entry = map.entry(tool.to_string()).or_insert((0, 0, 0, 0, 0));
             entry.0 += 1;
             entry.1 += u64::from(spilled);
             entry.2 += r;
@@ -258,10 +288,11 @@ pub fn read_detailed_since_from_path(
     let mut by_tool: Vec<ToolStats> = map
         .into_iter()
         .map(
-            |(tool, (runs, spills, raw_bytes, compacted_bytes))| ToolStats {
+            |(tool, (runs, spills, raw_bytes, compacted_bytes, recalls))| ToolStats {
                 tool,
                 runs,
                 spills,
+                recalls,
                 raw_bytes,
                 compacted_bytes,
             },
@@ -277,6 +308,7 @@ pub fn read_detailed_since_from_path(
     Ok(DetailedStats {
         total,
         total_spills,
+        total_recalls,
         legacy_runs,
         untimestamped_runs,
         by_tool,
