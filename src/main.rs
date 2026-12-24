@@ -14,6 +14,7 @@ use std::process::{ExitStatus, exit};
 use tokrim::audit;
 use tokrim::completions;
 use tokrim::dedup;
+use tokrim::filters;
 use tokrim::hook;
 use tokrim::init;
 use tokrim::mcp;
@@ -45,6 +46,8 @@ fn main() {
             "init" => exit(init::run_init(&argv[2..])),
             "mcp" => exit(mcp::run_mcp(&argv[2..])),
             "audit" => exit(audit::run_audit(&argv[2..])),
+            "filter" => exit(filters::run_filter_cmd(&argv[2..])),
+            "trust" => exit(filters::run_trust_cmd(&argv[2..])),
             "doctor" => {
                 let doctor_args = &argv[2..];
                 let code = init::run_doctor_with_args(doctor_args);

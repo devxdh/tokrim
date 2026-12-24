@@ -12,6 +12,7 @@
 pub mod audit;
 pub mod completions;
 pub mod dedup;
+pub mod filters;
 pub mod hook;
 pub mod init;
 pub mod mcp;
