@@ -457,11 +457,16 @@ fn compact_value(val: &mut Value, profile: JsonProfile) {
                 arr.retain(|item| !is_empty_value(item));
             }
         }
-        Value::String(s)
-            if profile == JsonProfile::Generic && s.contains("  ") && !s.contains('\n') =>
-        {
-            let collapsed: Vec<&str> = s.split_whitespace().collect();
-            *s = collapsed.join(" ");
+        Value::String(s) => {
+            if s.len() >= super::base64::MIN_RUN
+                && let std::borrow::Cow::Owned(elided) = super::base64::elide(s)
+            {
+                *s = elided;
+            }
+            if profile == JsonProfile::Generic && s.contains("  ") && !s.contains('\n') {
+                let collapsed: Vec<&str> = s.split_whitespace().collect();
+                *s = collapsed.join(" ");
+            }
         }
         _ => {}
     }

@@ -30,7 +30,12 @@ impl Transformer for LogsTransformer {
             // trim trailing `\r` first so `"Error: ...\r\r\n"` isn't erased to `""`.
             let stripped_eol = raw_line.trim_end_matches('\r');
             let no_cr = stripped_eol.rsplit('\r').next().unwrap_or(stripped_eol);
-            let no_ansi = strip_ansi(no_cr);
+            let mut no_ansi = strip_ansi(no_cr);
+            if no_ansi.len() >= super::base64::MIN_RUN
+                && let std::borrow::Cow::Owned(elided) = super::base64::elide(&no_ansi)
+            {
+                no_ansi = elided;
+            }
 
             // `gh run view --log` prepends `<job>\t<step>\t` to every single line.
             // We emit `[job / step]` once per transition instead of repeating it thousands of times.
