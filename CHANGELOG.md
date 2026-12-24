@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.0](https://github.com/devxdh/tokrim/compare/v1.19.0...v1.20.0) (2026-12-24)
+
+
+### Features
+
+* enhance ux and add tkr audit ([#131](https://github.com/devxdh/tokrim/issues/131)) ([324ea94](https://github.com/devxdh/tokrim/commit/324ea945f7d03ab315f3865d606f832739d545d5))
+
 ## [1.19.0](https://github.com/devxdh/tokrim/compare/v1.18.0...v1.19.0) (2026-12-23)
 
 
