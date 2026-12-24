@@ -40,6 +40,7 @@ if str(BENCH_DIR) not in sys.path:
     sys.path.insert(0, str(BENCH_DIR))
 
 import key_pool  # noqa: E402
+import stats_math  # noqa: E402
 
 DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
@@ -1222,6 +1223,32 @@ def render_report(
             f"{a['repeated']} | {a['failed']} | {a['spills']} | {rec} | "
             f"{a['iso_out_bytes']:,} B ({iso_cut}) | {acc} |"
         )
+
+    # When multi-run samples exist (RUNS >= 3), include mean ± SD, 95% CI, and paired t-test.
+    raw_samples = [float(t["modes"]["raw"]["total_tokens"]) for t in results if "raw" in t.get("modes", {})]
+    tkr_samples = [float(t["modes"]["tkr"]["total_tokens"]) for t in results if "tkr" in t.get("modes", {})]
+    rtk_samples = [float(t["modes"]["rtk"]["total_tokens"]) for t in results if "rtk" in t.get("modes", {})]
+    has_multirun = any(
+        t["modes"].get(m, {}).get("run_count", 1) >= 3
+        for t in results
+        for m in modes
+    )
+    if has_multirun and len(raw_samples) >= 3 and len(tkr_samples) == len(raw_samples):
+        lines.extend(["", "### Statistical Analysis (Mean ± SD, 95% CI, Paired t-test)", ""])
+        for m, samples in (("raw", raw_samples), ("rtk", rtk_samples), ("tkr", tkr_samples)):
+            if len(samples) != len(raw_samples):
+                continue
+            sm = stats_math.summarize(samples)
+            if m == "raw":
+                sig = "baseline"
+            else:
+                t_val, df, p_val = stats_math.paired_t_stat(raw_samples, samples)
+                star = "*" if p_val < 0.05 else ""
+                sig = f"t={t_val:.2f}, df={df}, p={p_val:.4f}{star}"
+            lines.append(
+                f"- **`{m}`:** mean {sm.mean:,.0f} ± {sm.sd:,.0f} tok · "
+                f"95% CI [{sm.ci_low:,.0f}, {sm.ci_high:,.0f}] · {sig}"
+            )
 
     lines.extend(["", "---", "", "## 2. What Happened in Each Mode", ""])
     for m in modes:

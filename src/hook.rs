@@ -287,7 +287,24 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
 
     let tool = TargetTool::from_name(tool_str);
 
-    if tool == TargetTool::Unknown || router::should_bypass(tool, tool_args) {
+    if tool == TargetTool::Unknown {
+        let skip_flag = tool_args
+            .iter()
+            .any(|a| matches!(a.as_str(), "--help" | "-h" | "--version" | "-V"));
+        if skip_flag {
+            return None;
+        }
+        let cwd = std::env::current_dir().ok();
+        let active = crate::filters::load_active_filters(cwd.as_deref());
+        let cmd_line = if tool_args.is_empty() {
+            tool_str.to_string()
+        } else {
+            format!("{tool_str} {}", tool_args.join(" "))
+        };
+        if !active.iter().any(|f| f.matches(&cmd_line)) {
+            return None;
+        }
+    } else if router::should_bypass(tool, tool_args) {
         return None;
     }
 

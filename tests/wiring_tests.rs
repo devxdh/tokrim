@@ -1,0 +1,80 @@
+//! Offline regression tests for the completed Phase 2–5 wiring:
+//! - Claude Code `apply_hook` registers both `PreToolUse` and `PostToolUse`, and `remove_hook` removes both
+//! - `rewrite_command` auto-rewrites commands matched by embedded MIT TOML filters
+//! - `tkr stats` JSON/text exposes `recalls` when present
+
+use std::fs;
+
+use serde_json::Value;
+use tokrim::hook;
+use tokrim::init::{AgentTarget, apply_hook, remove_hook};
+use tokrim::stats::{self, RateSpec};
+
+#[test]
+fn claude_hook_installs_and_removes_both_pre_and_post_tool_use() {
+    let home = std::env::temp_dir().join(format!("tokrim-wiring-hook-{:016x}", fastrand::u64(..)));
+    fs::create_dir_all(home.join(".claude")).unwrap();
+
+    apply_hook(&home, AgentTarget::Claude, false).unwrap();
+    let settings_path = home.join(".claude").join("settings.json");
+    let val: Value = serde_json::from_str(&fs::read_to_string(&settings_path).unwrap()).unwrap();
+    assert_eq!(val["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+    assert_eq!(val["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        val["hooks"]["PostToolUse"][0]["matcher"].as_str(),
+        Some("mcp__.*|WebFetch")
+    );
+
+    // Second apply is idempotent.
+    apply_hook(&home, AgentTarget::Claude, false).unwrap();
+    let val2: Value = serde_json::from_str(&fs::read_to_string(&settings_path).unwrap()).unwrap();
+    assert_eq!(val2["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+    assert_eq!(val2["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
+
+    // Remove cleans up both hooks cleanly.
+    remove_hook(&home, AgentTarget::Claude, false).unwrap();
+    let val3: Value = serde_json::from_str(&fs::read_to_string(&settings_path).unwrap()).unwrap();
+    assert!(
+        val3["hooks"]["PreToolUse"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    );
+    assert!(
+        val3["hooks"]["PostToolUse"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    );
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn hook_rewrites_embedded_declarative_filter_commands() {
+    assert_eq!(
+        hook::rewrite_command("dotnet build").as_deref(),
+        Some("tkr dotnet build")
+    );
+    assert_eq!(
+        hook::rewrite_command("helm list -A").as_deref(),
+        Some("tkr helm list -A")
+    );
+    assert_eq!(hook::rewrite_command("dotnet build --help"), None);
+    assert_eq!(hook::rewrite_command("unknown_custom_bin --flag"), None);
+}
+
+#[test]
+fn stats_card_renders_recall_percentage_when_recalls_exist() {
+    let dir = std::env::temp_dir().join(format!("tokrim-wiring-stats-{:016x}", fastrand::u64(..)));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("stats.tsv");
+    stats::record_run_to_path(&path, "rg", 10_000, 1_000, true).unwrap();
+    stats::record_run_to_path(&path, "rg", 10_000, 1_000, true).unwrap();
+    stats::record_recall_to_path(&path, "rg").unwrap();
+
+    let detailed = stats::read_detailed_from_path(&path).unwrap();
+    let card =
+        stats::render_stats_card_with_opts(&detailed, None, None, &RateSpec::default(), false);
+    assert!(card.contains("recall 50% (1)"), "got:\n{card}");
+
+    let _ = fs::remove_dir_all(&dir);
+}

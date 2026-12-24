@@ -592,17 +592,25 @@ pub fn render_stats_card_with_opts(
             } else {
                 dim
             };
+            let recall_note = if t.recalls > 0 && t.spills > 0 {
+                let r_pct = (t.recalls * 100) / t.spills;
+                format!("  {dim}recall {r_pct}% ({}){reset}", fmt_count(t.recalls))
+            } else if t.recalls > 0 {
+                format!("  {dim}recall ({}){reset}", fmt_count(t.recalls))
+            } else {
+                String::new()
+            };
             out.push_str(&format!(
-                "  {bold}{:<14}{reset} {:>5} {:>6} {:>9} {:>9} {:>9}  {bar_col}{} {:>3}%{reset}\n",
-                t.tool,
-                fmt_count(t.runs),
-                fmt_count(t.spills),
-                fmt_bytes(t.raw_bytes),
-                fmt_bytes(t.compacted_bytes),
-                fmt_bytes(ts),
-                render_bar(tp, 10),
-                tp
-            ));
+            "  {bold}{:<14}{reset} {:>5} {:>6} {:>9} {:>9} {:>9}  {bar_col}{} {:>3}%{reset}{recall_note}\n",
+            t.tool,
+            fmt_count(t.runs),
+            fmt_count(t.spills),
+            fmt_bytes(t.raw_bytes),
+            fmt_bytes(t.compacted_bytes),
+            fmt_bytes(ts),
+            render_bar(tp, 10),
+            tp
+        ));
         }
     } else if s.runs == 0 {
         out.push_str(&format!(
@@ -978,6 +986,7 @@ fn print_json(
                 "tool": t.tool,
                 "runs": t.runs,
                 "spills": t.spills,
+                "recalls": t.recalls,
                 "raw_bytes": t.raw_bytes,
                 "compacted_bytes": t.compacted_bytes,
                 "saved_bytes": ts,
@@ -996,6 +1005,7 @@ fn print_json(
         "rate_label": rate.label,
         "runs": s.runs,
         "spills": stats.total_spills,
+        "recalls": stats.total_recalls,
         "legacy_runs": stats.legacy_runs,
         "untimestamped_runs": stats.untimestamped_runs,
         "raw_bytes": s.raw_bytes,

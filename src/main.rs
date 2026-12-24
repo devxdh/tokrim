@@ -84,6 +84,19 @@ fn main() {
     }
 
     let Some((tool, args)) = router::parse_invocation(&argv) else {
+        // Fallback: dispatch to matching declarative TOML filter (embedded, user, or trusted project).
+        if let Some(cmd_name) = argv.get(1)
+            && !cmd_name.starts_with('-')
+        {
+            let cmd_args = &argv[2..];
+            let cmd_line = argv[1..].join(" ");
+            let cwd = std::env::current_dir().ok();
+            let active = filters::load_active_filters(cwd.as_deref());
+            if let Some(filter) = active.into_iter().find(|f| f.matches(&cmd_line)) {
+                exit(run_filter_proxy(&filter, cmd_name, cmd_args));
+            }
+        }
+
         let mut msg =
             "Usage: tkr <command> [args...] (run `tkr --help` for the full list)".to_string();
         if let Some(bad) = argv.get(1)
@@ -92,6 +105,9 @@ fn main() {
             let mut candidates: Vec<&str> = router::PRIMARY_BINARIES.to_vec();
             candidates.extend_from_slice(&[
                 "audit",
+                "discover",
+                "filter",
+                "trust",
                 "pipe",
                 "recall",
                 "init",
@@ -114,6 +130,82 @@ fn main() {
     };
 
     exit(run_proxy(tool, &args));
+}
+
+/// Runs an external command matched by a declarative TOML filter, spilling raw output
+/// when trimmed significantly and recording savings in `stats.tsv`.
+fn run_filter_proxy(filter: &filters::CompiledFilter, cmd_name: &str, args: &[String]) -> i32 {
+    let Some(bin_path) = runner::find_upstream_binary(cmd_name) else {
+        eprintln!("tkr: '{cmd_name}' not found in PATH");
+        return 127;
+    };
+
+    let bypass = std::env::var_os("TOKRIM_BYPASS").is_some_and(|v| v == "1")
+        || runner::stdout_is_regular_file()
+        || args
+            .iter()
+            .any(|a| matches!(a.as_str(), "--help" | "-h" | "--version" | "-V"));
+    if bypass {
+        return match runner::execute_passthrough(&bin_path, args) {
+            Ok(status) => exit_code_from_status(status),
+            Err(e) => {
+                eprintln!("tkr: failed to run '{cmd_name}': {e}");
+                1
+            }
+        };
+    }
+
+    let exec = match runner::execute_and_capture_both(&bin_path, args) {
+        Ok(out) => out,
+        Err(e) => {
+            eprintln!("tkr: failed to run '{cmd_name}': {e}");
+            return 1;
+        }
+    };
+    if exec.stdout_streamed || exec.stderr_streamed {
+        return exit_code_from_status(exec.status);
+    }
+
+    let mut raw = exec.stdout;
+    if !exec.stderr.is_empty() {
+        if !raw.is_empty() && !raw.ends_with(b"\n") {
+            raw.push(b'\n');
+        }
+        raw.extend_from_slice(&exec.stderr);
+    }
+
+    let raw_str = String::from_utf8_lossy(&raw);
+    let filtered = filter.apply(&raw_str);
+    let candidate = if filtered.len() < raw.len() {
+        let mut b = filtered.into_bytes();
+        if !b.is_empty() && !b.ends_with(b"\n") {
+            b.push(b'\n');
+        }
+        b
+    } else {
+        raw.clone()
+    };
+
+    let cfg = tokrim::spill::SpillConfig::default();
+    let (final_bytes, spilled) = match tokrim::spill::maybe_spill(&raw, &candidate, cmd_name, &cfg)
+    {
+        Ok(outcome) => (outcome.output, outcome.pointer.is_some()),
+        Err(_) => (candidate, false),
+    };
+    let _ = stats::record_run_to_path(
+        &stats::default_stats_path(),
+        cmd_name,
+        raw.len(),
+        final_bytes.len(),
+        spilled,
+    );
+    if let Err(e) = io::stdout().write_all(&final_bytes)
+        && e.kind() != io::ErrorKind::BrokenPipe
+    {
+        eprintln!("tkr: failed to write stdout: {e}");
+        return 1;
+    }
+    exit_code_from_status(exec.status)
 }
 
 /// Reads `stdin` from a pipe (`cmd | tkr pipe`), picks a pipeline from flags or
