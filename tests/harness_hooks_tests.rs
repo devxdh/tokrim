@@ -168,4 +168,26 @@ fn token_weight_and_diag_signature_normalization() {
 
     let norm = normalize_diag_signature("panic at 0x7fff1234abcd after 1.45s (23ms) — ok");
     assert_eq!(norm, "panic at 0xADDR after <dur> (<dur>) — ok");
+
+    // Verify cargo warning dedup uses signature normalization end-to-end.
+    use tokrim::transformer::{TransformContext, Transformer, cargo::CargoTransformer};
+    let raw_cargo = "warning: leak at 0x7fff1111aaaa in 12ms\n  --> src/lib.rs:1:1\n\
+                     warning: leak at 0x7fff2222bbbb in 99ms\n  --> src/lib.rs:1:1\n";
+    let ctx = TransformContext {
+        tool: "cargo",
+        args: &["build".to_string()],
+    };
+    let res = String::from_utf8(
+        CargoTransformer
+            .transform(raw_cargo.as_bytes(), &ctx)
+            .output,
+    )
+    .unwrap();
+    assert!(res.contains("(x2)"), "expected (x2) dedup, got:\n{res}");
+
+    // Verify decode_console_bytes preserves valid UTF-8 cleanly.
+    assert_eq!(
+        tokrim::runner::decode_console_bytes("ok — café".as_bytes()),
+        "ok — café"
+    );
 }

@@ -409,3 +409,31 @@ pub fn execute_passthrough(binary_path: &PathBuf, args: &[String]) -> io::Result
         .stderr(Stdio::inherit())
         .status()
 }
+
+/// Decodes raw process output bytes to UTF-8.
+///
+/// On Unix this is a thin `String::from_utf8_lossy`. On Windows, valid UTF-8 takes the
+/// fast path and non-UTF-8 bytes fall back to the active OEM/ANSI console code page
+/// (`GetOEMCP` / `GetACP`) so localized Windows builds keep readable diagnostics.
+#[cfg(not(windows))]
+pub fn decode_console_bytes(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(bytes)
+}
+
+#[cfg(windows)]
+pub fn decode_console_bytes(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    unsafe extern "system" {
+        fn GetOEMCP() -> u32;
+        fn GetACP() -> u32;
+    }
+    let oem = unsafe { GetOEMCP() };
+    let acp = unsafe { GetACP() };
+    if let Some(enc) = codepage::to_encoding(oem).or_else(|| codepage::to_encoding(acp)) {
+        let (decoded, _, _) = enc.decode(bytes);
+        return decoded;
+    }
+    String::from_utf8_lossy(bytes)
+}
