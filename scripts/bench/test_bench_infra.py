@@ -15,6 +15,7 @@ if str(BENCH_DIR) not in sys.path:
     sys.path.insert(0, str(BENCH_DIR))
 
 import key_pool  # noqa: E402
+import stats_math  # noqa: E402
 import sync_reports  # noqa: E402
 
 
@@ -111,6 +112,28 @@ class SyncReportsTests(unittest.TestCase):
         self.assertIn("inside fence", updated)
         self.assertNotIn("\nold\n", updated)
         self.assertIn("<!-- BEGIN:DEMO -->\nnew content\n<!-- END:DEMO -->\nFooter\n", updated)
+
+
+class StatsMathTests(unittest.TestCase):
+    def test_summarize_and_paired_t_stat(self) -> None:
+        s = stats_math.summarize([10.0, 12.0, 14.0, 16.0])
+        self.assertEqual(s.n, 4)
+        self.assertAlmostEqual(s.mean, 13.0)
+        self.assertGreater(s.sd, 0.0)
+        self.assertLess(s.ci_low, s.mean)
+        self.assertGreater(s.ci_high, s.mean)
+
+        # Identical paired samples -> p = 1.0
+        t0, df0, p0 = stats_math.paired_t_stat([10.0, 20.0, 30.0], [10.0, 20.0, 30.0])
+        self.assertEqual((t0, df0, p0), (0.0, 2, 1.0))
+
+        # Strong consistent improvement -> p < 0.05
+        a = [100.0, 102.0, 99.0, 101.0, 98.0, 100.0]
+        b = [60.0, 61.0, 59.0, 60.0, 58.0, 62.0]
+        t1, df1, p1 = stats_math.paired_t_stat(a, b)
+        self.assertEqual(df1, 5)
+        self.assertGreater(t1, 10.0)
+        self.assertLess(p1, 0.01)
 
 
 if __name__ == "__main__":

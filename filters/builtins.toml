@@ -1,0 +1,286 @@
+# Embedded MIT declarative filters for tokrim (`tkr`).
+#
+# All transforms are pure linear-time regex / line operations (zero shell execution).
+# Verified by `tkr filter test` and `cargo test --locked`.
+
+[[filters]]
+name = "dotnet-build"
+description = "Compact dotnet build output — strip banners and short-circuit clean builds"
+match_command = '^dotnet\s+build\b'
+strip_ansi = true
+strip_lines_matching = [
+  '^\s*$',
+  '^Microsoft \(R\)',
+  '^Copyright \(C\)',
+  '^  Determining projects',
+  '^  All projects are up-to-date',
+]
+short_circuit_on_match = [
+  { pattern = '0 Warning\(s\)\s+0 Error\(s\)', message = "ok (build succeeded, 0 warnings, 0 errors)" },
+]
+group_repeated = true
+max_lines = 40
+
+[[filters.tests]]
+name = "clean dotnet build"
+input = """
+Microsoft (R) Build Engine version 17.8.3
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  MyApp -> /app/bin/Debug/net8.0/MyApp.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+"""
+expected = "ok (build succeeded, 0 warnings, 0 errors)"
+
+[[filters]]
+name = "dotnet-test"
+description = "Compact dotnet test output — strip restore banners and keep failures"
+match_command = '^dotnet\s+test\b'
+strip_ansi = true
+strip_lines_matching = [
+  '^\s*$',
+  '^Microsoft \(R\)',
+  '^Copyright \(C\)',
+  '^  Determining projects',
+  '^  All projects are up-to-date',
+  '^Test run for ',
+]
+group_repeated = true
+max_lines = 60
+
+[[filters.tests]]
+name = "dotnet test summary kept"
+input = """
+  Determining projects to restore...
+Test run for /app/Tests.dll
+Passed!  - Failed:     0, Passed:    12, Skipped:     0, Total:    12, Duration: 84 ms
+"""
+expected_contains = "Passed:    12"
+
+[[filters]]
+name = "bundle-install"
+description = "Compact Ruby bundle install — drop Using lines and keep summary"
+match_command = '^bundle\s+install\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$', '^Using ', '^Fetching ', '^Installing ']
+group_repeated = true
+max_lines = 30
+
+[[filters.tests]]
+name = "bundle install keeps complete line"
+input = """
+Using rake 13.0.6
+Using rails 7.1.0
+Bundle complete! 42 Gemfile dependencies, 118 gems now installed.
+"""
+expected = "Bundle complete! 42 Gemfile dependencies, 118 gems now installed."
+
+[[filters]]
+name = "rspec"
+description = "Compact Ruby rspec output — drop passing dot noise and keep summary/failures"
+match_command = '^(bundle\s+exec\s+)?rspec\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$', '^\.+$']
+group_repeated = true
+max_lines = 60
+
+[[filters.tests]]
+name = "rspec drops dots and keeps summary"
+input = """
+............
+12 examples, 0 failures
+"""
+expected = "12 examples, 0 failures"
+
+[[filters]]
+name = "composer-install"
+description = "Compact PHP composer install — drop download progress and keep summary"
+match_command = '^composer\s+(install|update)\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$', '^\s*-\s+Downloading ', '^\s*-\s+Installing ']
+group_repeated = true
+max_lines = 30
+
+[[filters.tests]]
+name = "composer keeps summary"
+input = """
+  - Downloading monolog/monolog (3.5.0)
+  - Installing monolog/monolog (3.5.0)
+Nothing to modify in lock file
+"""
+expected = "Nothing to modify in lock file"
+
+[[filters]]
+name = "phpunit"
+description = "Compact PHPUnit output — drop progress dot lines"
+match_command = '^(vendor/bin/)?phpunit\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$', '^\.+$', '^PHPUnit \d']
+group_repeated = true
+max_lines = 60
+
+[[filters.tests]]
+name = "phpunit keeps ok summary"
+input = """
+PHPUnit 10.5.0 by Sebastian Bergmann
+..........
+OK (10 tests, 24 assertions)
+"""
+expected = "OK (10 tests, 24 assertions)"
+
+[[filters]]
+name = "helm"
+description = "Compact helm list/status/template boilerplate"
+match_command = '^helm\s+(list|status|history|ls)\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$']
+group_repeated = true
+max_lines = 50
+
+[[filters.tests]]
+name = "helm keeps release line"
+input = """
+NAME	NAMESPACE	STATUS
+web	default	deployed
+"""
+expected_contains = "deployed"
+
+[[filters]]
+name = "pulumi-preview"
+description = "Compact pulumi preview — hide unchanged resources"
+match_command = '^pulumi\s+(preview|up)\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$', '^\s+pulumi:pulumi:Stack\b', '^\s{2,}.*\bunchanged\b']
+group_repeated = true
+max_lines = 60
+
+[[filters.tests]]
+name = "pulumi keeps summary"
+input = """
+    aws:s3:Bucket static unchanged
+Resources:
+    + 1 to create
+"""
+expected_contains = "+ 1 to create"
+
+[[filters]]
+name = "just"
+description = "Compact just recipe output"
+match_command = '^just\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$']
+group_repeated = true
+max_lines = 60
+
+[[filters.tests]]
+name = "just keeps output"
+input = "build ok\n"
+expected = "build ok"
+
+[[filters]]
+name = "shellcheck"
+description = "Compact shellcheck output — strip blank lines and group repeats"
+match_command = '^shellcheck\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$']
+group_repeated = true
+max_lines = 60
+
+[[filters.tests]]
+name = "shellcheck keeps warning code"
+input = """
+In script.sh line 4:
+echo $FOO
+     ^--^ SC2086 (info): Double quote to prevent globbing
+"""
+expected_contains = "SC2086"
+
+[[filters]]
+name = "hadolint"
+description = "Compact hadolint Dockerfile lint output"
+match_command = '^hadolint\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$']
+group_repeated = true
+max_lines = 60
+
+[[filters.tests]]
+name = "hadolint keeps rule code"
+input = "Dockerfile:3 DL3008 warning: Pin versions in apt get install.\n"
+expected_contains = "DL3008"
+
+[[filters]]
+name = "swift-build"
+description = "Compact swift build output — strip Compiling/Linking lines"
+match_command = '^swift\s+build\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$', '^\[[0-9]+/[0-9]+\]\s+(Compiling|Emitting|Linking) ']
+group_repeated = true
+max_lines = 50
+
+[[filters.tests]]
+name = "swift build keeps complete line"
+input = """
+[1/4] Compiling App main.swift
+[4/4] Linking App
+Build complete! (1.23s)
+"""
+expected = "Build complete! (1.23s)"
+
+[[filters]]
+name = "mix-compile"
+description = "Compact Elixir mix compile output"
+match_command = '^mix\s+compile\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$', '^Compiling \d+ files']
+group_repeated = true
+max_lines = 50
+
+[[filters.tests]]
+name = "mix compile keeps warning"
+input = """
+Compiling 12 files (.ex)
+warning: variable "x" is unused
+"""
+expected_contains = "warning: variable"
+
+[[filters]]
+name = "systemctl-status"
+description = "Compact systemctl status — keep unit, active state, and recent log lines"
+match_command = '^systemctl\s+status\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$', '^\s+Docs: ', '^\s+CGroup: ']
+group_repeated = true
+max_lines = 30
+
+[[filters.tests]]
+name = "systemctl keeps active state"
+input = """
+● nginx.service - A high performance web server
+     Active: active (running) since Mon 2026-12-01 00:00:00 UTC
+       Docs: man:nginx(8)
+"""
+expected_contains = "Active: active (running)"
+
+[[filters]]
+name = "df"
+description = "Compact df output — strip virtual tmpfs/loop noise"
+match_command = '^df\b'
+strip_ansi = true
+strip_lines_matching = ['^\s*$', '^(tmpfs|devtmpfs|udev|none|/dev/loop)\s']
+group_repeated = true
+max_lines = 30
+
+[[filters.tests]]
+name = "df drops tmpfs and keeps root"
+input = """
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs           1.6G  2.0M  1.6G   1% /run
+/dev/sda1       100G   42G   58G  42% /
+"""
+expected_contains = "/dev/sda1"

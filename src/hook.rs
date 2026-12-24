@@ -41,11 +41,16 @@ pub fn run_hook(args: &[String]) -> i32 {
     match target {
         "antigravity" => handle_antigravity(&val),
         "claude" => handle_claude(&val),
+        "post" | "claude-post" => {
+            if let Some(out) = crate::posthook::handle_claude_post(&val) {
+                println!("{out}");
+            }
+        }
         "cursor" => handle_cursor(&val),
         "codex" => handle_codex(&val),
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, claude, cursor, or codex)",
+                "tkr hook: unknown target '{}' (expected antigravity, claude, post, cursor, or codex)",
                 other
             );
             return 2;
