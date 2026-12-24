@@ -115,6 +115,7 @@ tkr init --upgrade-existing  # refresh only the agents you already configured
 tkr init --remove            # cleanly remove tkr rules
 tkr completions --install    # turn on Tab completion (bash, zsh, fish, PowerShell)
 tkr doctor                   # check PATH, hooks, completions, and agent setup
+tkr doctor --fix             # repair stale rules, rtk exclusions, and completions
 tkr update                   # upgrade tkr and refresh saved rules and completions
 ```
 

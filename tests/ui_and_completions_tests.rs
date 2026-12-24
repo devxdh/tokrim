@@ -43,6 +43,7 @@ fn completions_include_audit_mcp_and_key_flags() {
     assert!(bash.contains("--share"));
     assert!(bash.contains("--install"));
     assert!(bash.contains("--out"));
+    assert!(bash.contains("--fix"));
 
     let fish = completions::generate("fish").unwrap();
     assert!(fish.contains("-l with-tests"));
