@@ -65,14 +65,26 @@ pub(super) const OPENCODE_PLUGIN_REL_PATH: &str = ".config/opencode/plugins/tokr
 /// Relative path to Pi's native global extension file under `$HOME`.
 pub(super) const PI_EXTENSION_REL_PATH: &str = ".pi/agent/extensions/tokrim.ts";
 
-/// Installs the command-rewriting hook or plugin for supported agents
-/// (`antigravity`, `claude-code`, `cursor`, `codex`, `opencode`, `pi`).
+/// Relative directory for OpenClaw's native plugin under `$HOME`.
+pub(super) const OPENCLAW_PLUGIN_REL_DIR: &str = ".openclaw/extensions/tokrim";
+
+/// Relative path to Cline CLI's executable global PreToolUse hook script.
+pub(super) const CLINE_HOOK_REL_PATH: &str = ".cline/hooks/PreToolUse";
+
+/// Marker comment placed in Cline's executable hook so `--remove` only removes ours.
+const CLINE_HOOK_MARKER: &str = "# tokrim-managed-hook";
+
+/// Installs the command-rewriting hook or plugin for supported agents.
 pub fn apply_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Result<InitOutcome> {
     match target {
         AgentTarget::Agy => apply_hook_agy(home, dry_run),
         AgentTarget::Claude => apply_hook_claude(home, dry_run),
         AgentTarget::Cursor => apply_hook_cursor(home, dry_run),
         AgentTarget::Codex => apply_hook_codex(home, dry_run),
+        AgentTarget::GeminiCli => apply_hook_gemini(home, dry_run),
+        AgentTarget::Copilot => apply_hook_copilot(home, dry_run),
+        AgentTarget::OpenClaw => apply_plugin_openclaw(home, dry_run),
+        AgentTarget::Cline => apply_hook_cline(home, dry_run),
         AgentTarget::OpenCode => apply_plugin_opencode(home, dry_run),
         AgentTarget::Pi => apply_plugin_pi(home, dry_run),
         _ => Err(io::Error::new(
@@ -117,6 +129,38 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
             "codex",
             dry_run,
         ),
+        AgentTarget::GeminiCli => remove_hook_from_array(
+            &home.join(".gemini").join("settings.json"),
+            &["hooks", "BeforeTool"],
+            "gemini",
+            dry_run,
+        ),
+        AgentTarget::Copilot => remove_file_if_present(
+            &home.join(".copilot").join("hooks").join("tokrim.json"),
+            dry_run,
+        ),
+        AgentTarget::OpenClaw => {
+            let dir = home.join(OPENCLAW_PLUGIN_REL_DIR);
+            if !dir.exists() {
+                return Ok(InitOutcome::AlreadyPresent(dir));
+            }
+            if dry_run {
+                return Ok(InitOutcome::WouldModify(dir));
+            }
+            fs::remove_dir_all(&dir)?;
+            Ok(InitOutcome::Removed(dir))
+        }
+        AgentTarget::Cline => {
+            let p = home.join(CLINE_HOOK_REL_PATH);
+            if !p.exists() {
+                return Ok(InitOutcome::AlreadyPresent(p));
+            }
+            let content = fs::read_to_string(&p).unwrap_or_default();
+            if !content.contains(CLINE_HOOK_MARKER) {
+                return Ok(InitOutcome::AlreadyPresent(p));
+            }
+            remove_file_if_present(&p, dry_run)
+        }
         AgentTarget::OpenCode => {
             remove_file_if_present(&home.join(OPENCODE_PLUGIN_REL_PATH), dry_run)
         }
@@ -133,6 +177,10 @@ pub(crate) fn is_hook_installed(home: &Path, target: AgentTarget) -> bool {
             | AgentTarget::Claude
             | AgentTarget::Cursor
             | AgentTarget::Codex
+            | AgentTarget::GeminiCli
+            | AgentTarget::Copilot
+            | AgentTarget::OpenClaw
+            | AgentTarget::Cline
             | AgentTarget::OpenCode
             | AgentTarget::Pi
     ) && apply_hook(home, target, true)
@@ -653,5 +701,232 @@ fn apply_plugin_pi(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         InitOutcome::Updated(ext_path)
     } else {
         InitOutcome::Created(ext_path)
+    })
+}
+
+fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
+    let settings_path = home.join(".gemini").join("settings.json");
+    let existed = settings_path.exists();
+    let mut root: Value = if existed {
+        let raw = fs::read_to_string(&settings_path)?;
+        if raw.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&raw).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
+        }
+    } else {
+        json!({})
+    };
+
+    let already = root
+        .get("hooks")
+        .and_then(|h| h.get("BeforeTool"))
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter()
+                .any(|entry| has_hook_command(&entry.to_string(), "gemini"))
+        });
+    if already {
+        return Ok(InitOutcome::AlreadyPresent(settings_path));
+    }
+    if dry_run {
+        return Ok(InitOutcome::WouldModify(settings_path));
+    }
+
+    let obj = root.as_object_mut().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "settings.json must be an object",
+        )
+    })?;
+    let hooks_obj = obj
+        .entry("hooks")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "hooks must be an object"))?;
+    let before_arr = hooks_obj
+        .entry("BeforeTool")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "BeforeTool must be an array"))?;
+    before_arr.push(json!({
+        "matcher": "run_shell_command",
+        "hooks": [{
+            "name": "tokrim",
+            "type": "command",
+            "command": resolve_tkr_hook_command("gemini"),
+            "timeout": 5000
+        }]
+    }));
+
+    if let Some(parent) = settings_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&settings_path, serde_json::to_string_pretty(&root)? + "\n")?;
+    Ok(if existed {
+        InitOutcome::Appended(settings_path)
+    } else {
+        InitOutcome::Created(settings_path)
+    })
+}
+
+fn apply_hook_copilot(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
+    let hooks_path = home.join(".copilot").join("hooks").join("tokrim.json");
+    let cmd = resolve_tkr_hook_command("copilot");
+    let desired = serde_json::to_string_pretty(&json!({
+        "version": 1,
+        "hooks": {
+            "preToolUse": [{
+                "matcher": "bash",
+                "type": "command",
+                "bash": cmd,
+                "powershell": cmd,
+                "timeoutSec": 5
+            }]
+        }
+    }))? + "\n";
+
+    if hooks_path.exists()
+        && fs::read_to_string(&hooks_path)
+            .map(|c| c == desired)
+            .unwrap_or(false)
+    {
+        return Ok(InitOutcome::AlreadyPresent(hooks_path));
+    }
+    if dry_run {
+        return Ok(InitOutcome::WouldModify(hooks_path));
+    }
+
+    let existed = hooks_path.exists();
+    if let Some(parent) = hooks_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&hooks_path, desired)?;
+    Ok(if existed {
+        InitOutcome::Updated(hooks_path)
+    } else {
+        InitOutcome::Created(hooks_path)
+    })
+}
+
+fn render_openclaw_plugin(tkr_bin: &str) -> String {
+    let escaped_bin = tkr_bin.replace('\\', "\\\\").replace('"', "\\\"");
+    format!(
+        r#"// Auto-generated by `tkr init --openclaw --hook`.
+// Intercepts `exec` tool calls via OpenClaw's typed `before_tool_call` plugin hook.
+import {{ execFileSync }} from "node:child_process";
+
+const TKR_BIN = "{escaped_bin}";
+
+function rewriteCommand(cmd: string): string | null {{
+  try {{
+    const out = execFileSync(TKR_BIN, ["rewrite", cmd], {{
+      encoding: "utf8",
+      timeout: 5000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }}).trim();
+    return out.length > 0 ? out : null;
+  }} catch {{
+    return null;
+  }}
+}}
+
+export default function register(api: any) {{
+  api.on(
+    "before_tool_call",
+    async (event: any) => {{
+      if (event?.toolName !== "exec" || typeof event?.params?.command !== "string") {{
+        return;
+      }}
+      const rewritten = rewriteCommand(event.params.command);
+      if (rewritten) {{
+        return {{
+          params: {{
+            ...event.params,
+            command: rewritten,
+          }},
+        }};
+      }}
+    }},
+    {{ matcher: ["exec"], priority: 10 }},
+  );
+}}
+"#
+    )
+}
+
+fn apply_plugin_openclaw(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
+    let dir = home.join(OPENCLAW_PLUGIN_REL_DIR);
+    let manifest_path = dir.join("openclaw.plugin.json");
+    let entry_path = dir.join("index.ts");
+    let manifest = serde_json::to_string_pretty(&json!({
+        "id": "tokrim",
+        "name": "tokrim",
+        "description": "Rewrite allowlisted exec commands through tkr to cut noisy output.",
+        "entry": "./index.ts"
+    }))? + "\n";
+    let entry = render_openclaw_plugin(&resolve_tkr_binary_path());
+
+    let manifest_ok = manifest_path.exists()
+        && fs::read_to_string(&manifest_path)
+            .map(|c| c == manifest)
+            .unwrap_or(false);
+    let entry_ok = entry_path.exists()
+        && fs::read_to_string(&entry_path)
+            .map(|c| c == entry)
+            .unwrap_or(false);
+    if manifest_ok && entry_ok {
+        return Ok(InitOutcome::AlreadyPresent(entry_path));
+    }
+    if dry_run {
+        return Ok(InitOutcome::WouldModify(entry_path));
+    }
+
+    let existed = entry_path.exists() || manifest_path.exists();
+    fs::create_dir_all(&dir)?;
+    fs::write(&manifest_path, manifest)?;
+    fs::write(&entry_path, entry)?;
+    Ok(if existed {
+        InitOutcome::Updated(entry_path)
+    } else {
+        InitOutcome::Created(entry_path)
+    })
+}
+
+fn apply_hook_cline(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
+    let hook_path = home.join(CLINE_HOOK_REL_PATH);
+    let cmd = resolve_tkr_hook_command("cline");
+    let desired = format!("#!/bin/sh\n{CLINE_HOOK_MARKER}\nexec {cmd}\n");
+
+    if hook_path.exists() {
+        let existing = fs::read_to_string(&hook_path).unwrap_or_default();
+        if existing == desired {
+            return Ok(InitOutcome::AlreadyPresent(hook_path));
+        }
+        // Do not overwrite a user's custom PreToolUse script.
+        if !existing.contains(CLINE_HOOK_MARKER) {
+            return Ok(InitOutcome::AlreadyPresent(hook_path));
+        }
+    }
+    if dry_run {
+        return Ok(InitOutcome::WouldModify(hook_path));
+    }
+
+    let existed = hook_path.exists();
+    if let Some(parent) = hook_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&hook_path, desired)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&hook_path)?.permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&hook_path, perms)?;
+    }
+    Ok(if existed {
+        InitOutcome::Updated(hook_path)
+    } else {
+        InitOutcome::Created(hook_path)
     })
 }

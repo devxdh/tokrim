@@ -33,9 +33,13 @@ pub enum AgentTarget {
     Agy,
     Claude,
     Codex,
+    GeminiCli,
+    Copilot,
+    OpenClaw,
     OpenCode,
     Pi,
     Cursor,
+    Cline,
     Windsurf,
 }
 
@@ -45,9 +49,13 @@ impl AgentTarget {
             AgentTarget::Agy,
             AgentTarget::Claude,
             AgentTarget::Codex,
+            AgentTarget::GeminiCli,
+            AgentTarget::Copilot,
+            AgentTarget::OpenClaw,
             AgentTarget::OpenCode,
             AgentTarget::Pi,
             AgentTarget::Cursor,
+            AgentTarget::Cline,
             AgentTarget::Windsurf,
         ]
     }
@@ -57,9 +65,13 @@ impl AgentTarget {
             AgentTarget::Agy => "antigravity",
             AgentTarget::Claude => "claude-code",
             AgentTarget::Codex => "codex",
+            AgentTarget::GeminiCli => "gemini-cli",
+            AgentTarget::Copilot => "copilot",
+            AgentTarget::OpenClaw => "openclaw",
             AgentTarget::OpenCode => "opencode",
             AgentTarget::Pi => "pi",
             AgentTarget::Cursor => "cursor",
+            AgentTarget::Cline => "cline",
             AgentTarget::Windsurf => "windsurf",
         }
     }
@@ -70,9 +82,13 @@ impl AgentTarget {
             AgentTarget::Agy => ".gemini/config/plugins/tokrim/rules/AGENTS.md",
             AgentTarget::Claude => ".claude/CLAUDE.md",
             AgentTarget::Codex => ".codex/AGENTS.md",
+            AgentTarget::GeminiCli => ".gemini/GEMINI.md",
+            AgentTarget::Copilot => ".copilot/copilot-instructions.md",
+            AgentTarget::OpenClaw => ".openclaw/AGENTS.md",
             AgentTarget::OpenCode => ".config/opencode/AGENTS.md",
             AgentTarget::Pi => ".pi/agent/AGENTS.md",
             AgentTarget::Cursor => ".cursor/rules/tokrim.mdc",
+            AgentTarget::Cline => ".cline/AGENTS.md",
             AgentTarget::Windsurf => ".codeium/windsurf/memories/global_rules.md",
         }
     }
@@ -83,10 +99,24 @@ impl AgentTarget {
             AgentTarget::Agy => ".gemini",
             AgentTarget::Claude => ".claude",
             AgentTarget::Codex => ".codex",
+            AgentTarget::GeminiCli => ".gemini",
+            AgentTarget::Copilot => ".copilot",
+            AgentTarget::OpenClaw => ".openclaw",
             AgentTarget::OpenCode => ".config/opencode",
             AgentTarget::Pi => ".pi/agent",
             AgentTarget::Cursor => ".cursor",
+            AgentTarget::Cline => ".cline",
             AgentTarget::Windsurf => ".codeium/windsurf",
+        }
+    }
+
+    /// Returns true when the agent looks installed under `home`.
+    /// `GeminiCli` checks `~/.gemini/settings.json` so it does not falsely match Antigravity-only installs.
+    pub fn is_detected(&self, home: &Path) -> bool {
+        if *self == AgentTarget::GeminiCli {
+            home.join(".gemini").join("settings.json").exists()
+        } else {
+            home.join(self.detect_dir()).exists()
         }
     }
 }
@@ -118,6 +148,10 @@ pub fn run_init(args: &[String]) -> i32 {
             "--agy" | "--antigravity" | "--gemini" => explicit.push(AgentTarget::Agy),
             "--claude" => explicit.push(AgentTarget::Claude),
             "--codex" => explicit.push(AgentTarget::Codex),
+            "--gemini-cli" => explicit.push(AgentTarget::GeminiCli),
+            "--copilot" => explicit.push(AgentTarget::Copilot),
+            "--openclaw" => explicit.push(AgentTarget::OpenClaw),
+            "--cline" => explicit.push(AgentTarget::Cline),
             "--opencode" => explicit.push(AgentTarget::OpenCode),
             "--pi" => explicit.push(AgentTarget::Pi),
             "--cursor" => explicit.push(AgentTarget::Cursor),
@@ -133,6 +167,10 @@ pub fn run_init(args: &[String]) -> i32 {
                     "--antigravity",
                     "--claude",
                     "--codex",
+                    "--gemini-cli",
+                    "--copilot",
+                    "--openclaw",
+                    "--cline",
                     "--opencode",
                     "--cursor",
                     "--windsurf",
@@ -210,7 +248,7 @@ pub fn run_init(args: &[String]) -> i32 {
         AgentTarget::all()
             .iter()
             .copied()
-            .filter(|t| home.join(t.detect_dir()).exists())
+            .filter(|t| t.is_detected(&home))
             .collect()
     };
 
@@ -330,6 +368,10 @@ pub fn run_init(args: &[String]) -> i32 {
                 AgentTarget::Claude
                     | AgentTarget::Cursor
                     | AgentTarget::Codex
+                    | AgentTarget::GeminiCli
+                    | AgentTarget::Copilot
+                    | AgentTarget::OpenClaw
+                    | AgentTarget::Cline
                     | AgentTarget::OpenCode
                     | AgentTarget::Pi
             ) {
@@ -477,6 +519,10 @@ pub fn run_init(args: &[String]) -> i32 {
                     | AgentTarget::Claude
                     | AgentTarget::Cursor
                     | AgentTarget::Codex
+                    | AgentTarget::GeminiCli
+                    | AgentTarget::Copilot
+                    | AgentTarget::OpenClaw
+                    | AgentTarget::Cline
                     | AgentTarget::OpenCode
                     | AgentTarget::Pi
             )
@@ -498,7 +544,7 @@ pub fn run_init(args: &[String]) -> i32 {
         true
     } else if !dry_run && !auto_yes && !hook_targets.is_empty() {
         confirm(
-            "Also install automatic tkr hooks/plugins (Antigravity/Claude/Cursor/Codex/OpenCode/Pi)? [y/N]: ",
+            "Also install automatic tkr hooks/plugins (Antigravity/Claude/Cursor/Codex/Gemini CLI/Copilot/OpenClaw/Cline/OpenCode/Pi)? [y/N]: ",
             false,
         )
     } else {

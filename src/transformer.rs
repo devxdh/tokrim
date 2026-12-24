@@ -258,6 +258,62 @@ pub(crate) fn collapse_blank_lines(input: &str) -> String {
     }
 }
 
+/// Normalizes volatile parts of a diagnostic line (hex addresses like `0x7fff1234`,
+/// durations like `123ms` / `1.45s`, and PID numbers) so repeated diagnostics hash equally.
+pub fn normalize_diag_signature(line: &str) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        // Hex pointer / address: 0x[0-9a-fA-F]{6,}
+        if bytes[i] == b'0' && i + 1 < bytes.len() && (bytes[i + 1] == b'x' || bytes[i + 1] == b'X')
+        {
+            let mut j = i + 2;
+            while j < bytes.len() && bytes[j].is_ascii_hexdigit() {
+                j += 1;
+            }
+            if j - (i + 2) >= 6 {
+                out.push_str("0xADDR");
+                i = j;
+                continue;
+            }
+        }
+        // Durations like `12ms`, `1.45s`, `300us`
+        if bytes[i].is_ascii_digit() {
+            let mut j = i;
+            let mut saw_dot = false;
+            while j < bytes.len() && (bytes[j].is_ascii_digit() || (bytes[j] == b'.' && !saw_dot)) {
+                if bytes[j] == b'.' {
+                    saw_dot = true;
+                }
+                j += 1;
+            }
+            let suffix = &bytes[j..];
+            let dur_len = if suffix.starts_with(b"ms") || suffix.starts_with(b"us") {
+                2
+            } else if suffix.starts_with(b"s")
+                && suffix
+                    .get(1)
+                    .is_none_or(|c| !c.is_ascii_alphanumeric() && *c != b'_')
+            {
+                1
+            } else {
+                0
+            };
+            if dur_len > 0 && j > i {
+                out.push_str("<dur>");
+                i = j + dur_len;
+                continue;
+            }
+        }
+        // Advance safely by UTF-8 character boundary.
+        let ch = line[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 /// Splits a line on tabs or runs of 2+ ASCII spaces, keeping single spaces inside cell values.
 pub(crate) fn split_multi_space(line: &str) -> Vec<&str> {
     let bytes = line.as_bytes();

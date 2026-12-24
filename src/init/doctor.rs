@@ -89,7 +89,7 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
     let mut agent_rows: Vec<(String, String, Option<String>, Option<String>)> = Vec::new();
     if let Some(ref h) = home {
         for &target in AgentTarget::all() {
-            let detected = h.join(target.detect_dir()).exists();
+            let detected = target.is_detected(h);
             let rules_path = h.join(target.rel_path());
             let (status, fix) = inspect_agent_status(h, target, detected, &rules_path);
             let hook_state = match target {
@@ -97,6 +97,10 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
                 | AgentTarget::Claude
                 | AgentTarget::Cursor
                 | AgentTarget::Codex
+                | AgentTarget::GeminiCli
+                | AgentTarget::Copilot
+                | AgentTarget::OpenClaw
+                | AgentTarget::Cline
                 | AgentTarget::OpenCode
                 | AgentTarget::Pi => match apply_hook(h, target, true) {
                     Ok(InitOutcome::AlreadyPresent(_)) => Some("ok".to_string()),
@@ -456,6 +460,10 @@ fn inspect_agent_status(
         AgentTarget::Agy => "--agy --hook --yes",
         AgentTarget::Claude => "--claude --hook --yes",
         AgentTarget::Codex => "--codex --hook --yes",
+        AgentTarget::GeminiCli => "--gemini-cli --hook --yes",
+        AgentTarget::Copilot => "--copilot --hook --yes",
+        AgentTarget::OpenClaw => "--openclaw --hook --yes",
+        AgentTarget::Cline => "--cline --hook --yes",
         AgentTarget::OpenCode => "--opencode --hook --yes",
         AgentTarget::Pi => "--pi --hook --yes",
         AgentTarget::Cursor => "--cursor --hook --yes",

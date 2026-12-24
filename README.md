@@ -99,6 +99,10 @@ Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`
 | **Claude Code** | `--claude` | `CLAUDE.md` + auto-rewrite hook |
 | **Cursor** | `--cursor` | `tokrim.mdc` + `beforeShellExecution` hook |
 | **OpenAI Codex CLI** | `--codex` | `AGENTS.md` + `PreToolUse` hook (run `/hooks` once in Codex) |
+| **Gemini CLI** | `--gemini-cli` | `GEMINI.md` + `BeforeTool` hook (`~/.gemini/settings.json`) |
+| **GitHub Copilot CLI** | `--copilot` | `copilot-instructions.md` + `preToolUse` hook (`~/.copilot/hooks/tokrim.json`) |
+| **OpenClaw** | `--openclaw` | `AGENTS.md` + native plugin (`~/.openclaw/extensions/tokrim`) |
+| **Cline CLI** | `--cline` | `AGENTS.md` + `PreToolUse` hint hook (`~/.cline/hooks/PreToolUse`) + MCP |
 | **OpenCode** | `--opencode` | `AGENTS.md` + native TS plugin |
 | **Pi** | `--pi` | `~/.pi/agent/AGENTS.md` + native TS extension (`/reload` in Pi) |
 | **Windsurf** | `--windsurf` | `~/.codeium/windsurf/memories/global_rules.md` |
