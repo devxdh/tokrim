@@ -203,9 +203,8 @@ pub fn apply_dedup(cfg: &DedupConfig, input: &DedupInput<'_>) -> DedupOutcome {
                 && p.streak < cfg.max_streak =>
         {
             let age = now.saturating_sub(p.timestamp);
-            let msg = format!(
-                "[tkr: identical to previous run ({age}s ago, exit {exit_code}, {raw_bytes}B raw) - same results as above]\n"
-            );
+            let msg =
+                format!("[tkr: unchanged ({age}s ago, exit {exit_code}, {raw_bytes}B raw)]\n");
             if msg.len() < combined_len {
                 (DedupOutcome::Unchanged { message: msg }, p.streak + 1)
             } else {

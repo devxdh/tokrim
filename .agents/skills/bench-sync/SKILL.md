@@ -24,14 +24,22 @@ Results are saved under `scripts/bench/results/<tool>.json`, and `scripts/bench/
 Set one or more keys in `.env` (`GEMINI_API_KEY`, `GEMINI_API_KEY2`, `GEMINI_API_KEY3`, ... or `GEMINI_API_KEYS=k1,k2,k3`). Never commit `.env` or paste keys into reports.
 
 ```bash
-# Single tool group (resumes completed runs, rotates keys on 429)
-make eval TOOL=gh
+# Single tool group (fresh run, rotates all keys on 429)
+make eval TOOL=git
+
+# Run raw, rtk, and tkr simultaneously (best with 3+ Gemini keys)
+make eval TOOL=git PARALLEL=1
 
 # Multiple runs per task for median/min-max spread
-make eval TOOL=git RUNS=3
+make eval TOOL=git RUNS=3 PARALLEL=1
+
+# Resume from saved checkpoints after an interruption
+make eval-resume PARALLEL=1
 ```
 
 Per-tool JSON is saved to `scripts/bench/results/agent_eval/<tool>.json` (survives `cargo clean`).
+
+`make sync-reports` updates both **`REPORT.md`** (`TKR_AGENT_EVAL_TABLE`, `TKR_BENCH_TABLE`, `TKR_TOOL_LINKS`) and **`README.md`** (`TKR_README_AGENT_EVAL`, `TKR_README_BENCH_TABLE`), including **Output Cut** percentages and cross-links.
 
 ## Verify before opening a PR
 

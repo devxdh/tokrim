@@ -221,8 +221,8 @@ fn list_compacts_tabular_gh_output() {
     let res = ListTransformer.transform(raw.as_bytes(), &ctx);
     let out = String::from_utf8(res.output).unwrap();
     assert!(res.compacted);
-    assert!(out.contains("42 | feat: add tkr init | OPEN"));
-    assert!(out.contains("43 | fix: bug | MERGED"));
+    assert!(out.contains("42\tfeat: add tkr init\tOPEN"));
+    assert!(out.contains("43\tfix: bug\tMERGED"));
 }
 
 #[test]
@@ -1119,6 +1119,29 @@ Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s\n";
         "got: {c_out}"
     );
     assert!(c_out.contains("ok (0.04s)"), "got: {c_out}");
+
+    // Ensure passing tests that printed partial output without a trailing newline are collapsed.
+    let leak_raw = "running 1 test\npartial prompt? test stalls_ok ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n";
+    let leak_out = String::from_utf8(
+        tokrim::transformer::cargo::CargoTransformer
+            .transform(
+                leak_raw.as_bytes(),
+                &TransformContext {
+                    tool: "cargo",
+                    args: &s(&["test"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(
+        !leak_out.contains("stalls_ok"),
+        "leaked passing line: {leak_out}"
+    );
+    assert!(
+        leak_out.contains("ok: 1 passed, 0 failed"),
+        "got: {leak_out}"
+    );
 
     // 5. pytest: deduplicates identical warnings across different line numbers.
     let p_raw = "\
