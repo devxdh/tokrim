@@ -1,0 +1,244 @@
+{
+  "tool_group": "git",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite-preview",
+  "tkr_version": "tkr 1.19.0",
+  "rtk_version": "rtk 1.4.0",
+  "results": [
+    {
+      "id": "git_repo_ops",
+      "title": "Git History, Diff & Working Tree Inspection (5 commands)",
+      "tool_group": "git",
+      "modes": {
+        "tkr": {
+          "mode": "tkr",
+          "turns": 2,
+          "elapsed_s": 2.45,
+          "prompt_tokens": 10082,
+          "candidate_tokens": 395,
+          "thought_tokens": 0,
+          "total_tokens": 10477,
+          "shell_call_count": 5,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 259434,
+          "iso_out_bytes": 24630,
+          "iso_cut_pct": 90.5,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "git -C /home/dev/projects/tokrim status",
+              "executed": "tkr git -C /home/dev/projects/tokrim status",
+              "exit_code": 0,
+              "raw_bytes": 1166,
+              "out_bytes": 645,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim log -n 15",
+              "executed": "tkr git -C /home/dev/projects/tokrim log -n 15",
+              "exit_code": 0,
+              "raw_bytes": 3468,
+              "out_bytes": 1296,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim show 1ecda9e",
+              "executed": "tkr git -C /home/dev/projects/tokrim show 1ecda9e",
+              "exit_code": 0,
+              "raw_bytes": 94130,
+              "out_bytes": 11161,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
+              "executed": "tkr git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
+              "exit_code": 0,
+              "raw_bytes": 160398,
+              "out_bytes": 11418,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim branch -a",
+              "executed": "tkr git -C /home/dev/projects/tokrim branch -a",
+              "exit_code": 0,
+              "raw_bytes": 272,
+              "out_bytes": 110,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The repository `/home/dev/projects/tokrim` is currently on the branch `fix/update-spinner`.\n\n### Summary\n*   **Current Branch:** `fix/update-spinner`\n*   **Latest Commit:** `a76219f` - \"feat(bench): add multi-key pool, persistent eval json, marker sync, makefile, and skills\"\n*   **Commit `1ecda9e` Changes:** This commit expanded the read-only allowlist for `gh`, `glab`, and `kubectl` subcommands, added rules for adding new tool support, established a `.raw`-first recovery contract for agents, and added various regression tests (e.g., `tests/transformer_structured_tests.rs`, `tests/transformer_"
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 2,
+          "elapsed_s": 2.76,
+          "prompt_tokens": 14503,
+          "candidate_tokens": 418,
+          "thought_tokens": 0,
+          "total_tokens": 14921,
+          "shell_call_count": 5,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 2,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 259434,
+          "iso_out_bytes": 59079,
+          "iso_cut_pct": 77.2,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "git -C /home/dev/projects/tokrim status",
+              "executed": "rtk git -C /home/dev/projects/tokrim status",
+              "exit_code": 0,
+              "raw_bytes": 1166,
+              "out_bytes": 613,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim log -n 15",
+              "executed": "rtk git -C /home/dev/projects/tokrim log -n 15",
+              "exit_code": 0,
+              "raw_bytes": 3468,
+              "out_bytes": 1365,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim show 1ecda9e",
+              "executed": "rtk git -C /home/dev/projects/tokrim show 1ecda9e",
+              "exit_code": 0,
+              "raw_bytes": 94130,
+              "out_bytes": 31211,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
+              "executed": "rtk git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
+              "exit_code": 0,
+              "raw_bytes": 160398,
+              "out_bytes": 25792,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim branch -a",
+              "executed": "rtk git -C /home/dev/projects/tokrim branch -a",
+              "exit_code": 0,
+              "raw_bytes": 272,
+              "out_bytes": 98,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The repository `/home/dev/projects/tokrim` is currently on the branch `fix/update-spinner`.\n\n### Summary\n*   **Current Branch:** `fix/update-spinner`\n*   **Latest Commit:** `a76219f` - \"feat(bench): add multi-key pool, persistent eval json, marker sync, makefile, and skills\" (10 minutes ago).\n*   **Commit `1ecda9e` Changes:** This commit (from 6 days ago) expanded read-only subcommands, optimized pipelines, and added reproducible agent evaluation (v0.7.2). It updated `src/router.rs` to include more allowlisted subcommands (e.g., `gh` cache/label/status, `kubectl` explain/rollout), added `scrip"
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 2,
+          "elapsed_s": 3.38,
+          "prompt_tokens": 16782,
+          "candidate_tokens": 428,
+          "thought_tokens": 0,
+          "total_tokens": 17210,
+          "shell_call_count": 5,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 2,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 259434,
+          "iso_out_bytes": 259434,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "git -C /home/dev/projects/tokrim status",
+              "executed": "git -C /home/dev/projects/tokrim status",
+              "exit_code": 0,
+              "raw_bytes": 1166,
+              "out_bytes": 1166,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim log -n 15",
+              "executed": "git -C /home/dev/projects/tokrim log -n 15",
+              "exit_code": 0,
+              "raw_bytes": 3468,
+              "out_bytes": 3468,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim show 1ecda9e",
+              "executed": "git -C /home/dev/projects/tokrim show 1ecda9e",
+              "exit_code": 0,
+              "raw_bytes": 94130,
+              "out_bytes": 94130,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
+              "executed": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
+              "exit_code": 0,
+              "raw_bytes": 160398,
+              "out_bytes": 160398,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim branch -a",
+              "executed": "git -C /home/dev/projects/tokrim branch -a",
+              "exit_code": 0,
+              "raw_bytes": 272,
+              "out_bytes": 272,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The Git repository at `/home/dev/projects/tokrim` is currently on the branch `fix/update-spinner`.\n\n### Summary\n*   **Current Branch:** `fix/update-spinner`\n*   **Latest Commit:** `a76219f` (\"feat(bench): add multi-key pool, persistent eval json, marker sync, makefile, and skills\")\n*   **Commit `1ecda9e` Changes:** This commit (v0.7.2) expanded read-only subcommands (adding support for `gh`, `glab`, and `kubectl` commands), optimized pipelines, added reproducible agent evaluation, and introduced the `tkr audit` command. It also updated documentation, added new regression test suites, and estab"
+        }
+      }
+    }
+  ]
+}

@@ -1115,7 +1115,7 @@ Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s\n";
     );
     let c_out = String::from_utf8(c_res.output).unwrap();
     assert!(
-        c_out.contains("ok: 29 passed, 2 ignored (2 suites)"),
+        c_out.contains("ok: 29 passed, 0 failed, 2 ignored (2 suites)"),
         "got: {c_out}"
     );
     assert!(c_out.contains("ok (0.04s)"), "got: {c_out}");

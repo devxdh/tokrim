@@ -1,0 +1,244 @@
+{
+  "tool_group": "fs",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite-preview",
+  "tkr_version": "tkr 1.19.0",
+  "rtk_version": "rtk 1.4.0",
+  "results": [
+    {
+      "id": "fs_search_ops",
+      "title": "Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`, 5 commands)",
+      "tool_group": "fs",
+      "modes": {
+        "raw": {
+          "mode": "raw",
+          "turns": 2,
+          "elapsed_s": 2.55,
+          "prompt_tokens": 14162,
+          "candidate_tokens": 391,
+          "thought_tokens": 0,
+          "total_tokens": 14553,
+          "shell_call_count": 5,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 34553,
+          "iso_out_bytes": 34553,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "rg -n TargetTool src/",
+              "executed": "rg -n TargetTool src/",
+              "exit_code": 0,
+              "raw_bytes": 15697,
+              "out_bytes": 15697,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "grep -rn TargetTool src/",
+              "executed": "grep -rn TargetTool src/",
+              "exit_code": 0,
+              "raw_bytes": 15697,
+              "out_bytes": 15697,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "find src -name '*.rs'",
+              "executed": "find src -name '*.rs'",
+              "exit_code": 0,
+              "raw_bytes": 916,
+              "out_bytes": 916,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "ls -la src/transformer",
+              "executed": "ls -la src/transformer",
+              "exit_code": 0,
+              "raw_bytes": 1091,
+              "out_bytes": 1091,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "tree -L 2 src",
+              "executed": "tree -L 2 src",
+              "exit_code": 0,
+              "raw_bytes": 1152,
+              "out_bytes": 1152,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The repository inspection is complete. Here is the structured summary:\n\n### **Summary**\n*   **Total files under `src/`**: 42\n*   **Key matches in `router.rs`**:\n    *   Defines the `TargetTool` enum (line 140).\n    *   Implements `TargetTool::from_name` for mapping string commands (e.g., \"gh\", \"git\", \"cargo\") to enum variants (lines 193\u2013308).\n    *   Contains logic for `should_bypass` (lines 387\u2013619) and `select_pipeline` (lines 673\u2013908) to determine how different tools are handled.\n*   **Transformer modules listed (`src/transformer/`)**:\n    *   `build.rs`, `cargo.rs`, `describe.rs`, `diff.rs"
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 6,
+          "elapsed_s": 6.34,
+          "prompt_tokens": 13092,
+          "candidate_tokens": 354,
+          "thought_tokens": 0,
+          "total_tokens": 13446,
+          "shell_call_count": 5,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 1,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 33640,
+          "iso_out_bytes": 4911,
+          "iso_cut_pct": 85.4,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "rg -n TargetTool src/",
+              "executed": "tkr rg -n TargetTool src/",
+              "exit_code": 0,
+              "raw_bytes": 15697,
+              "out_bytes": 2101,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "grep -rn TargetTool src/",
+              "executed": "tkr grep -rn TargetTool src/",
+              "exit_code": 0,
+              "raw_bytes": 15697,
+              "out_bytes": 2103,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "find src -name '*.rs' | wc -l",
+              "executed": "find src -name '*.rs' | wc -l",
+              "exit_code": 0,
+              "raw_bytes": 3,
+              "out_bytes": 3,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "ls -la src/transformer",
+              "executed": "tkr ls -la src/transformer",
+              "exit_code": 0,
+              "raw_bytes": 1091,
+              "out_bytes": 248,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "tree -L 2 src",
+              "executed": "tkr tree -L 2 src",
+              "exit_code": 0,
+              "raw_bytes": 1152,
+              "out_bytes": 456,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "### Repository Inspection Summary\n\n*   **Total files under `src/`**: 46 `.rs` files.\n*   **Key matches in `router.rs`**: Defines the `TargetTool` enum (line 140) and implements `TargetTool` (line 193), mapping variants like `Gh`, `Glab`, `Kubectl`, `Docker`, `Git`, `Pytest`, `Ruff`, `Mypy`, `Cargo`, `Go`, etc., to their respective CLI command strings.\n*   **Transformer modules**: The `src/transformer/` directory contains the following modules:\n    *   `build.rs`, `cargo.rs`, `describe.rs`, `diff.rs`, `fs.rs`, `git.rs`, `go.rs`, `html/` (directory), `html.rs`, `infra.rs`, `jsdiag.rs`, `json.rs`"
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 6,
+          "elapsed_s": 7.88,
+          "prompt_tokens": 15743,
+          "candidate_tokens": 338,
+          "thought_tokens": 61,
+          "total_tokens": 16142,
+          "shell_call_count": 5,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 1,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 33640,
+          "iso_out_bytes": 6948,
+          "iso_cut_pct": 79.3,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "rg -n TargetTool src/",
+              "executed": "rtk rg -n TargetTool src/",
+              "exit_code": 0,
+              "raw_bytes": 15697,
+              "out_bytes": 2707,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "grep -rn TargetTool src/",
+              "executed": "rtk grep -rn TargetTool src/",
+              "exit_code": 0,
+              "raw_bytes": 15697,
+              "out_bytes": 2707,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "find src -name '*.rs' | wc -l",
+              "executed": "find src -name '*.rs' | wc -l",
+              "exit_code": 0,
+              "raw_bytes": 3,
+              "out_bytes": 3,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "ls -la src/transformer",
+              "executed": "rtk ls -la src/transformer",
+              "exit_code": 0,
+              "raw_bytes": 1091,
+              "out_bytes": 404,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "tree -L 2 src",
+              "executed": "rtk tree -L 2 src",
+              "exit_code": 0,
+              "raw_bytes": 1152,
+              "out_bytes": 1127,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "### Repository Inspection Summary\n\n*   **Total files under `src/`**: 46 `.rs` files.\n*   **Key matches in `router.rs`**:\n    *   Defines the `TargetTool` enum (line 140).\n    *   Implements `TargetTool` with mappings for various CLI tools (e.g., `Gh`, `Glab`, `Kubectl`, `Docker`, `Git`, `Pytest`, `Ruff`, `Cargo`, etc.).\n*   **Transformer modules listed**:\n    *   `build.rs`, `cargo.rs`, `describe.rs`, `diff.rs`, `fs.rs`, `git.rs`, `go.rs`, `html.rs` (and `html/` directory), `infra.rs`, `jsdiag.rs`, `json.rs`, `jspkg.rs`, `jstest.rs`, `list.rs`, `logs.rs`, `markdown.rs`, `pytest.rs`, `pytool.rs"
+        }
+      }
+    }
+  ]
+}

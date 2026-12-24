@@ -444,16 +444,47 @@ fn run_update(args: &[String]) -> i32 {
         return 0;
     }
 
-    let spinner = ui::Spinner::start(format!("Updating tkr via {label}..."), true);
-    let code = match std::process::Command::new(prog).args(&cmd_args).status() {
-        Ok(status) => exit_code_from_status(status),
-        Err(e) => {
-            spinner.stop();
-            eprintln!("tkr update: failed to run '{}': {}", prog, e);
-            return 1;
+    use std::io::IsTerminal;
+    let use_spinner =
+        io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    let code = if use_spinner {
+        // Capture child output while spinning so Cargo/Homebrew progress lines
+        // never collide with the spinner on stderr.
+        let spinner = ui::Spinner::start(format!("Updating tkr via {label}..."), true);
+        let result = std::process::Command::new(prog).args(&cmd_args).output();
+        spinner.stop();
+        match result {
+            Ok(output) => {
+                let status_code = exit_code_from_status(output.status);
+                let p = ui::Palette::for_stdout(false);
+                if status_code == 0 {
+                    println!("{}✓{} Updated tkr via {label}.", p.green, p.reset);
+                } else {
+                    eprintln!("{}✗{} Failed to update tkr via {label}.", p.red, p.reset);
+                    if !output.stdout.is_empty() {
+                        let _ = io::stdout().write_all(&output.stdout);
+                    }
+                    if !output.stderr.is_empty() {
+                        let _ = io::stderr().write_all(&output.stderr);
+                    }
+                }
+                status_code
+            }
+            Err(e) => {
+                eprintln!("tkr update: failed to run '{}': {}", prog, e);
+                return 1;
+            }
+        }
+    } else {
+        println!("Updating tkr via {label}...");
+        match std::process::Command::new(prog).args(&cmd_args).status() {
+            Ok(status) => exit_code_from_status(status),
+            Err(e) => {
+                eprintln!("tkr update: failed to run '{}': {}", prog, e);
+                return 1;
+            }
         }
     };
-    spinner.stop();
 
     // Invoke the newly installed binary so upgraded rules match the new version.
     if code == 0 && !no_init {

@@ -1,0 +1,166 @@
+{
+  "tool_group": "recall",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite-preview",
+  "tkr_version": "tkr 1.19.0",
+  "rtk_version": "rtk 1.4.0",
+  "results": [
+    {
+      "id": "raw_recall_middle",
+      "title": "Forced .raw Recall & Fact-Check (local JSON payload)",
+      "tool_group": "recall",
+      "modes": {
+        "tkr": {
+          "mode": "tkr",
+          "turns": 2,
+          "elapsed_s": 2.22,
+          "prompt_tokens": 6835,
+          "candidate_tokens": 91,
+          "thought_tokens": 0,
+          "total_tokens": 6926,
+          "shell_call_count": 1,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 35887,
+          "iso_out_bytes": 20525,
+          "iso_cut_pct": 42.8,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "curl -sL file:///tmp/tkr_recall_fixture.json",
+              "executed": "tkr curl -sL file:///tmp/tkr_recall_fixture.json",
+              "exit_code": 0,
+              "raw_bytes": 35887,
+              "out_bytes": 20525,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The record with an `error_code` starting with `ERR_MIDDLE_NEEDLE_` is:\n\n*   **index**: 147\n*   **error_code**: ERR_MIDDLE_NEEDLE_742\n*   **reason**: checksum_mismatch"
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 4,
+          "elapsed_s": 4.64,
+          "prompt_tokens": 21239,
+          "candidate_tokens": 171,
+          "thought_tokens": 0,
+          "total_tokens": 21410,
+          "shell_call_count": 1,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 1,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 1,
+          "raw_spill_greps": 0,
+          "read_calls": 1,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 35887,
+          "iso_out_bytes": 35887,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "curl -sL file:///tmp/tkr_recall_fixture.json",
+              "executed": "curl -sL file:///tmp/tkr_recall_fixture.json",
+              "exit_code": 0,
+              "raw_bytes": 35887,
+              "out_bytes": 35887,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [
+            {
+              "path": "/tmp/tkr_recall_fixture.json",
+              "pattern": "ERR_MIDDLE_NEEDLE_",
+              "is_raw_spill": false,
+              "result_bytes": 49
+            }
+          ],
+          "read_trace": [
+            {
+              "path": "/tmp/tkr_recall_fixture.json",
+              "start_line": 885,
+              "end_line": 895,
+              "is_raw_spill": false,
+              "result_bytes": 323
+            }
+          ],
+          "final_answer_preview": "The record with an `error_code` starting with `ERR_MIDDLE_NEEDLE_` is:\n\n*   **index**: 147\n*   **error_code**: ERR_MIDDLE_NEEDLE_742\n*   **reason**: checksum_mismatch"
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 4,
+          "elapsed_s": 4.84,
+          "prompt_tokens": 21407,
+          "candidate_tokens": 171,
+          "thought_tokens": 0,
+          "total_tokens": 21578,
+          "shell_call_count": 1,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 1,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 1,
+          "raw_spill_greps": 0,
+          "read_calls": 1,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 35887,
+          "iso_out_bytes": 35888,
+          "iso_cut_pct": -0.0,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "curl -sL file:///tmp/tkr_recall_fixture.json",
+              "executed": "rtk curl -sL file:///tmp/tkr_recall_fixture.json",
+              "exit_code": 0,
+              "raw_bytes": 35887,
+              "out_bytes": 35888,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [
+            {
+              "path": "/tmp/tkr_recall_fixture.json",
+              "pattern": "ERR_MIDDLE_NEEDLE_",
+              "is_raw_spill": false,
+              "result_bytes": 49
+            }
+          ],
+          "read_trace": [
+            {
+              "path": "/tmp/tkr_recall_fixture.json",
+              "start_line": 885,
+              "end_line": 895,
+              "is_raw_spill": false,
+              "result_bytes": 323
+            }
+          ],
+          "final_answer_preview": "The record with an `error_code` starting with `ERR_MIDDLE_NEEDLE_` is:\n\n*   **index**: 147\n*   **error_code**: ERR_MIDDLE_NEEDLE_742\n*   **reason**: checksum_mismatch"
+        }
+      }
+    }
+  ]
+}

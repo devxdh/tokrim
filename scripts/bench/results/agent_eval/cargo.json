@@ -1,0 +1,190 @@
+{
+  "tool_group": "cargo",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite-preview",
+  "tkr_version": "tkr 1.19.0",
+  "rtk_version": "rtk 1.4.0",
+  "results": [
+    {
+      "id": "cargo_workspace_ops",
+      "title": "Cargo Workspace Test & Lint Checks (3 commands)",
+      "tool_group": "cargo",
+      "modes": {
+        "tkr": {
+          "mode": "tkr",
+          "turns": 2,
+          "elapsed_s": 3.79,
+          "prompt_tokens": 3486,
+          "candidate_tokens": 195,
+          "thought_tokens": 0,
+          "total_tokens": 3681,
+          "shell_call_count": 3,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 1,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 81396,
+          "iso_out_bytes": 3904,
+          "iso_cut_pct": 95.2,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "cargo test --manifest-path /home/dev/projects/tokrim/Cargo.toml --locked",
+              "executed": "tkr cargo test --manifest-path /home/dev/projects/tokrim/Cargo.toml --locked",
+              "exit_code": 0,
+              "raw_bytes": 13654,
+              "out_bytes": 260,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo clippy --manifest-path /home/dev/projects/tokrim/Cargo.toml --all-targets --locked -- -D warnings",
+              "executed": "tkr cargo clippy --manifest-path /home/dev/projects/tokrim/Cargo.toml --all-targets --locked -- -D warnings",
+              "exit_code": 0,
+              "raw_bytes": 72,
+              "out_bytes": 11,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo fmt --manifest-path /home/dev/projects/tokrim/Cargo.toml --all -- --check",
+              "executed": "tkr cargo fmt --manifest-path /home/dev/projects/tokrim/Cargo.toml --all -- --check",
+              "exit_code": 1,
+              "raw_bytes": 67670,
+              "out_bytes": 3633,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "Summary of `cargo` commands:\n\n*   **`cargo test`**: Passed (155 passed, 6 ignored across 10 suites).\n*   **`cargo clippy`**: Passed (no warnings/errors).\n*   **`cargo fmt`**: Failed (43 files need formatting, 140 diff hunks identified)."
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 2,
+          "elapsed_s": 4.06,
+          "prompt_tokens": 8636,
+          "candidate_tokens": 191,
+          "thought_tokens": 0,
+          "total_tokens": 8827,
+          "shell_call_count": 3,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 1,
+          "harness_spills": 1,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 81396,
+          "iso_out_bytes": 67753,
+          "iso_cut_pct": 16.8,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "cargo test --manifest-path /home/dev/projects/tokrim/Cargo.toml --locked",
+              "executed": "rtk cargo test --manifest-path /home/dev/projects/tokrim/Cargo.toml --locked",
+              "exit_code": 0,
+              "raw_bytes": 13654,
+              "out_bytes": 53,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo clippy --manifest-path /home/dev/projects/tokrim/Cargo.toml --all-targets --locked -- -D warnings",
+              "executed": "rtk cargo clippy --manifest-path /home/dev/projects/tokrim/Cargo.toml --all-targets --locked -- -D warnings",
+              "exit_code": 0,
+              "raw_bytes": 72,
+              "out_bytes": 30,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo fmt --manifest-path /home/dev/projects/tokrim/Cargo.toml --all -- --check",
+              "executed": "rtk cargo fmt --manifest-path /home/dev/projects/tokrim/Cargo.toml --all -- --check",
+              "exit_code": 1,
+              "raw_bytes": 67670,
+              "out_bytes": 67670,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The results of the requested `cargo` commands are as follows:\n\n*   **`cargo test`**: Passed (155 passed, 6 ignored).\n*   **`cargo clippy`**: Passed (No issues found).\n*   **`cargo fmt`**: Failed (Formatting is not clean; multiple files require reformatting)."
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 2,
+          "elapsed_s": 4.3,
+          "prompt_tokens": 13113,
+          "candidate_tokens": 387,
+          "thought_tokens": 0,
+          "total_tokens": 13500,
+          "shell_call_count": 3,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 1,
+          "harness_spills": 1,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 81396,
+          "iso_out_bytes": 81396,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "cargo test --manifest-path /home/dev/projects/tokrim/Cargo.toml --locked",
+              "executed": "cargo test --manifest-path /home/dev/projects/tokrim/Cargo.toml --locked",
+              "exit_code": 0,
+              "raw_bytes": 13654,
+              "out_bytes": 13654,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo clippy --manifest-path /home/dev/projects/tokrim/Cargo.toml --all-targets --locked -- -D warnings",
+              "executed": "cargo clippy --manifest-path /home/dev/projects/tokrim/Cargo.toml --all-targets --locked -- -D warnings",
+              "exit_code": 0,
+              "raw_bytes": 72,
+              "out_bytes": 72,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo fmt --manifest-path /home/dev/projects/tokrim/Cargo.toml --all -- --check",
+              "executed": "cargo fmt --manifest-path /home/dev/projects/tokrim/Cargo.toml --all -- --check",
+              "exit_code": 1,
+              "raw_bytes": 67670,
+              "out_bytes": 67670,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The results of the requested `cargo` commands are summarized below:\n\n### Summary\n*   **`cargo test`**: **Passed**. All test suites executed successfully (0 failed, 6 ignored).\n*   **`cargo clippy`**: **Passed**. No warnings or errors were reported.\n*   **`cargo fmt`**: **Failed**. The codebase is not formatted according to the project's style guidelines (multiple files require formatting changes).\n\n### Detailed Breakdown\n\n| Command | Status | Notes |\n| :--- | :--- | :--- |\n| `cargo test` | **Pass** | 0 failed, 6 ignored (network-dependent tests). |\n| `cargo clippy` | **Pass** | Clean (no warni"
+        }
+      }
+    }
+  ]
+}

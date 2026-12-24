@@ -2,8 +2,8 @@
   "id": "glab",
   "title": "GitLab CLI (`glab`) Benchmark Report",
   "report_path": "reports/glab.md",
-  "date": "2026-12-20",
-  "env": "Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`",
+  "date": "2026-12-24",
+  "env": "Linux (x86_64), `tkr 1.19.0`, `rtk 1.4.0`",
   "notes": [
     "Runs against public `gitlab-org/cli` (no auth required for public read/API calls).",
     "`glab mr/issue/release list` deduplicates repeated `Name == Tag` / `!id` prefixes and trims `about ` age prefixes.",
@@ -14,28 +14,28 @@
       "category": "glab-mr",
       "name": "glab_mr_list",
       "cmd_display": "glab mr list -R gitlab-org/cli --per-page 10",
-      "raw_bytes": 1476,
-      "rtk_bytes": 850,
+      "raw_bytes": 1359,
+      "rtk_bytes": 922,
       "rtk_exit": 0,
-      "tkr_bytes": 1454
+      "tkr_bytes": 1337
     },
     {
       "category": "glab-issue",
       "name": "glab_issue_list",
       "cmd_display": "glab issue list -R gitlab-org/cli --per-page 10",
-      "raw_bytes": 2279,
+      "raw_bytes": 2486,
       "rtk_bytes": 0,
       "rtk_exit": 1,
-      "tkr_bytes": 2279
+      "tkr_bytes": 2451
     },
     {
       "category": "glab-rel",
       "name": "glab_release_list",
       "cmd_display": "glab release list -R gitlab-org/cli",
-      "raw_bytes": 1158,
-      "rtk_bytes": 631,
+      "raw_bytes": 1156,
+      "rtk_bytes": 629,
       "rtk_exit": 0,
-      "tkr_bytes": 769
+      "tkr_bytes": 635
     },
     {
       "category": "glab-api",
@@ -44,34 +44,34 @@
       "raw_bytes": 970,
       "rtk_bytes": 970,
       "rtk_exit": 0,
-      "tkr_bytes": 745
+      "tkr_bytes": 632
     },
     {
       "category": "glab-api",
       "name": "glab_api_mrs",
       "cmd_display": "glab api 'projects/gitlab-org%2Fcli/merge_requests?per_page=5'",
-      "raw_bytes": 32001,
-      "rtk_bytes": 32001,
+      "raw_bytes": 26227,
+      "rtk_bytes": 26227,
       "rtk_exit": 0,
-      "tkr_bytes": 9702
+      "tkr_bytes": 19080
     },
     {
       "category": "glab-api",
       "name": "glab_api_issues",
       "cmd_display": "glab api 'projects/gitlab-org%2Fcli/issues?per_page=5'",
-      "raw_bytes": 26119,
-      "rtk_bytes": 26119,
+      "raw_bytes": 19782,
+      "rtk_bytes": 19782,
       "rtk_exit": 0,
-      "tkr_bytes": 19984
+      "tkr_bytes": 14269
     },
     {
       "category": "glab-api",
       "name": "glab_api_pipelines",
       "cmd_display": "glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=10'",
-      "raw_bytes": 3452,
-      "rtk_bytes": 3452,
+      "raw_bytes": 3336,
+      "rtk_bytes": 3336,
       "rtk_exit": 0,
-      "tkr_bytes": 3332
+      "tkr_bytes": 3216
     }
   ]
 }

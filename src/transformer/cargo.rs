@@ -192,18 +192,20 @@ fn compact_cargo(input: &str) -> String {
         let total_ig: usize = ok_suites.iter().map(|&(_, ig)| ig).sum();
         if ok_suites.len() == 1 {
             if total_ig > 0 {
-                out.push_str(&format!("ok: {total_p} passed, {total_ig} ignored\n"));
+                out.push_str(&format!(
+                    "ok: {total_p} passed, 0 failed, {total_ig} ignored\n"
+                ));
             } else {
-                out.push_str(&format!("ok: {total_p} passed\n"));
+                out.push_str(&format!("ok: {total_p} passed, 0 failed\n"));
             }
         } else {
             let n = ok_suites.len();
             if total_ig > 0 {
                 out.push_str(&format!(
-                    "ok: {total_p} passed, {total_ig} ignored ({n} suites)\n"
+                    "ok: {total_p} passed, 0 failed, {total_ig} ignored ({n} suites)\n"
                 ));
             } else {
-                out.push_str(&format!("ok: {total_p} passed ({n} suites)\n"));
+                out.push_str(&format!("ok: {total_p} passed, 0 failed ({n} suites)\n"));
             }
         }
     }
