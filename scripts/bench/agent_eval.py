@@ -34,9 +34,17 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[2]
+BENCH_DIR = Path(__file__).resolve().parent
+if str(BENCH_DIR) not in sys.path:
+    sys.path.insert(0, str(BENCH_DIR))
+
+import key_pool  # noqa: E402
+
 DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
+PER_TOOL_RESULTS_DIR = BENCH_DIR / "results" / "agent_eval"
+_ACTIVE_KEY_POOL: key_pool.KeyPool | None = None
 
 SUPPORTED_TOOLS = (
     "gh", "glab", "kubectl", "docker", "git",
@@ -729,6 +737,7 @@ def _normalize_gemini_resp(usage: dict[str, Any], parts: list[dict[str, Any]]) -
             "prompt_tokens": int(usage.get("promptTokenCount", 0)),
             "candidate_tokens": int(usage.get("candidatesTokenCount", 0)),
             "thought_tokens": int(usage.get("thoughtsTokenCount", 0)),
+            "cached_tokens": int(usage.get("cachedContentTokenCount", 0)),
             "total_tokens": int(usage.get("totalTokenCount", 0)),
         },
         "assistant_message": {"role": "model", "parts": parts},
@@ -754,14 +763,22 @@ def call_llm_turn(
     messages: list[dict[str, Any]],
 ) -> dict[str, Any]:
     if provider == "gemini":
-        url = f"{base_url.rstrip('/')}/models/{model}:generateContent?key={api_key}"
         payload = {
             "system_instruction": {"parts": [{"text": system_instruction}]},
             "contents": messages,
             "tools": TOOLS_SCHEMA,
             "generationConfig": {"temperature": 0.0},
         }
-        resp = _http_post_json(url, {"Content-Type": "application/json"}, payload)
+        base = base_url.rstrip("/")
+
+        def _do_call(key: str) -> dict[str, Any]:
+            url = f"{base}/models/{model}:generateContent?key={key}"
+            return _http_post_json(url, {"Content-Type": "application/json"}, payload)
+
+        if _ACTIVE_KEY_POOL is not None:
+            resp = _ACTIVE_KEY_POOL.execute(_do_call)
+        else:
+            resp = _do_call(api_key)
         usage = resp.get("usageMetadata", {})
         candidates = resp.get("candidates", [])
         parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
@@ -1316,7 +1333,8 @@ def load_dotenv(path: Path) -> None:
 
 
 def main() -> int:
-    load_dotenv(ROOT / ".env")
+    global _ACTIVE_KEY_POOL
+    key_pool.load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(
         description="Reproducible paired agent evaluation for raw vs rtk vs tkr"
     )
@@ -1327,13 +1345,14 @@ def main() -> int:
     parser.add_argument("--rtk-bin", default="rtk")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--json-out", type=Path, default=DEFAULT_JSON_OUT)
+    parser.add_argument("--results-dir", type=Path, default=PER_TOOL_RESULTS_DIR)
     parser.add_argument("--tool", default="", help="Comma-separated tool groups (gh,glab,kubectl,docker,git,pytest,curl_wget,recall)")
     parser.add_argument("--only", default="", help="Comma-separated task IDs to run")
     parser.add_argument("--runs", type=int, default=1, help="Number of runs per task/mode for variance reporting (default: 1)")
     parser.add_argument(
         "--resume",
         action="store_true",
-        help="Reuse completed tasks/modes from --json-out if present",
+        help="Reuse completed tasks/modes from --results-dir or --json-out if present",
     )
     args = parser.parse_args()
     args.tkr_bin = args.tkr_bin.resolve()
@@ -1345,7 +1364,14 @@ def main() -> int:
     default_url, default_model, env_var = DEFAULT_ENDPOINTS[args.provider]
     base_url = args.base_url or default_url
     model = args.model or default_model
-    api_key = os.environ.get(env_var, "").strip()
+    discovered_keys = key_pool.discover_keys(env_var, f"{env_var}S")
+    if discovered_keys:
+        api_key = discovered_keys[0]
+        if args.provider == "gemini":
+            _ACTIVE_KEY_POOL = key_pool.KeyPool(discovered_keys)
+            print(f"[keys] loaded {len(discovered_keys)} key(s) for provider={args.provider}")
+    else:
+        api_key = os.environ.get(env_var, "").strip()
     if not api_key and not (args.provider == "openai" and args.base_url):
         print(f"error: {env_var} environment variable is required for provider={args.provider}", file=sys.stderr)
         return 2
@@ -1364,10 +1390,19 @@ def main() -> int:
     only_ids = {x.strip() for x in args.only.split(",") if x.strip()}
     only_tools = {x.strip() for x in args.tool.split(",") if x.strip()}
     existing_by_id: dict[str, dict[str, Any]] = {}
-    if args.resume and args.json_out.is_file():
-        prev = json.loads(args.json_out.read_text())
-        for item in prev.get("results", []):
-            existing_by_id[item["id"]] = item
+    if args.resume:
+        if args.results_dir.is_dir():
+            for tool_file in sorted(args.results_dir.glob("*.json")):
+                try:
+                    prev = json.loads(tool_file.read_text(encoding="utf-8"))
+                    for item in prev.get("results", []):
+                        existing_by_id[item["id"]] = item
+                except Exception:
+                    continue
+        if args.json_out.is_file():
+            prev = json.loads(args.json_out.read_text(encoding="utf-8"))
+            for item in prev.get("results", []):
+                existing_by_id.setdefault(item["id"], item)
 
     results: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
@@ -1375,8 +1410,30 @@ def main() -> int:
     def save_progress() -> None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(
-            json.dumps({"results": results, "skipped": skipped}, indent=2)
+            json.dumps({"results": results, "skipped": skipped}, indent=2),
+            encoding="utf-8",
         )
+        # Also persist per-tool JSON outside target/ so `cargo clean` never wipes eval runs.
+        args.results_dir.mkdir(parents=True, exist_ok=True)
+        by_group: dict[str, list[dict[str, Any]]] = {}
+        for item in results:
+            by_group.setdefault(item.get("tool_group", "misc"), []).append(item)
+        for group, items in by_group.items():
+            out_path = args.results_dir / f"{group}.json"
+            out_path.write_text(
+                json.dumps(
+                    {
+                        "tool_group": group,
+                        "provider": args.provider,
+                        "model": model,
+                        "tkr_version": tkr_ver,
+                        "rtk_version": rtk_ver,
+                        "results": items,
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
 
     for task in TASKS:
         if (only_ids and task["id"] not in only_ids) or (
@@ -1438,7 +1495,9 @@ def main() -> int:
     save_progress()
     report_md = render_report(results, skipped, f"{args.provider}:{model}", tkr_ver, rtk_ver)
     args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(report_md)
+    args.report.write_text(report_md, encoding="utf-8")
+    if _ACTIVE_KEY_POOL is not None:
+        print(f"[keys] {_ACTIVE_KEY_POOL.summary()}")
     print(f"\nReport written to {args.report}")
     return 0
 

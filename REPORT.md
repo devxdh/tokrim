@@ -30,6 +30,7 @@ See every command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md
 
 Every command is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
 
+<!-- BEGIN:TKR_BENCH_TABLE -->
 | Tool | Commands | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** | Report |
 | :--- | ---: | ---: | ---: | ---: | :--- |
 | `gh` | 10 | 292,060 B (~73,015 tok) | 282,514 B (3.3%) | 48,596 B (**83.4%**) | [`reports/gh.md`](./reports/gh.md) |
@@ -51,11 +52,13 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 **Combined (83 targets):** Raw 2,966,090 B (~741,523 tok) → `tkr` 304,388 B (~76,097 tok) (**89.7%**) | `rtk` 2,888,223 B (~722,056 tok) (2.6%)
 
 **Where both `rtk` and `tkr` succeeded (81 targets):** Raw 2,957,203 B (~739,301 tok) → `tkr` 297,537 B (~74,385 tok) (**89.9%**) | `rtk` 2,888,223 B (~722,056 tok) (2.3%)
+<!-- END:TKR_BENCH_TABLE -->
 
 ---
 
 ## Browse by Tool
 
+<!-- BEGIN:TKR_TOOL_LINKS -->
 - [GitHub CLI (`gh`) Benchmark Report](./reports/gh.md) — 10 targets, **83.4%** saved
 - [HTTP (`curl` & `wget`) Benchmark Report](./reports/curl_wget.md) — 7 targets, **94.9%** saved
 - [Kubernetes (`kubectl`) Benchmark Report](./reports/kubectl.md) — 8 targets, **79.7%** saved
@@ -71,6 +74,7 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 - [Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`) Benchmark Report](./reports/pytool.md) — 5 targets, **69.0%** saved
 - [C/C++ Build & Test (`ninja`, `ctest`) Benchmark Report](./reports/cpp.md) — 2 targets, **95.9%** saved
 - [Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`) Benchmark Report](./reports/fs.md) — 5 targets, **81.8%** saved
+<!-- END:TKR_TOOL_LINKS -->
 
 ## Agent Head-to-Head Reports (`raw` vs `rtk` vs `tkr`)
 
