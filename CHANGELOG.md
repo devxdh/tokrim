@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.0](https://github.com/devxdh/tokrim/compare/v1.22.1...v1.23.0) (2026-12-24)
+
+
+### Features
+
+* **phase1:** add shell lexer, permission guard, content-addressed spills, and base64-elide ([#139](https://github.com/devxdh/tokrim/issues/139)) ([886de4d](https://github.com/devxdh/tokrim/commit/886de4d8adc7962b59a45056cce0f553bf8d4e30))
+
 ## [1.22.1](https://github.com/devxdh/tokrim/compare/v1.22.0...v1.22.1) (2026-12-24)
 
 
