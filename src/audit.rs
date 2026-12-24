@@ -25,6 +25,7 @@ use crate::router::{self, Pipeline, TargetTool};
 use crate::runner;
 use crate::stats::{self, RateSpec};
 use crate::transformer;
+use crate::ui;
 
 const DEFAULT_READONLY_TIMEOUT_SECS: u64 = 5;
 const DEFAULT_CHECK_TIMEOUT_SECS: u64 = 30;
@@ -132,7 +133,11 @@ pub fn run_audit(args: &[String]) -> i32 {
         return 2;
     }
 
+    let show_spinner =
+        !opts.json && (opts.checks || opts.with_tests || opts.online || opts.custom_cmd.is_some());
+    let spinner = ui::Spinner::start("Running tkr audit...", show_spinner);
     let report = run_audit_with_options(&opts);
+    spinner.stop();
     let show_sample = opts.sample || opts.file.is_some() || opts.custom_cmd.is_some();
 
     let output = if opts.json {
@@ -1348,11 +1353,8 @@ fn take_sample(bytes: &[u8]) -> String {
 
 /// Renders the friendly terminal report.
 pub fn render_human(report: &AuditReport, show_sample: bool, use_color: bool) -> String {
-    let (bold, dim, green, yellow, reset) = if use_color {
-        ("\x1b[1m", "\x1b[2m", "\x1b[32m", "\x1b[33m", "\x1b[0m")
-    } else {
-        ("", "", "", "", "")
-    };
+    let p = ui::Palette::new(use_color);
+    let (bold, dim, green, yellow, reset) = (p.bold, p.dim, p.green, p.yellow, p.reset);
 
     let repo_name = report
         .dir

@@ -113,8 +113,9 @@ tkr init --code-mode         # add rules for smaller, batched reads
 tkr init --exclude-rtk       # tell rtk to skip tools that tkr already handles
 tkr init --upgrade-existing  # refresh only the agents you already configured
 tkr init --remove            # cleanly remove tkr rules
-tkr doctor                   # check PATH, hooks, and agent setup
-tkr update                   # upgrade tkr and refresh saved rules
+tkr completions --install    # turn on Tab completion (bash, zsh, fish, PowerShell)
+tkr doctor                   # check PATH, hooks, completions, and agent setup
+tkr update                   # upgrade tkr and refresh saved rules and completions
 ```
 
 </details>
@@ -127,7 +128,7 @@ Using **Claude Desktop**, **Zed**, **Cline**, or **Windsurf** (clients without `
 tkr mcp init      # auto-detects and configures hook-less MCP clients (Claude Desktop, Zed, Cline, Windsurf)
 ```
 
-`tkr mcp` is a zero-dependency stdio JSON-RPC 2.0 server exposing 3 read-only tools: `run_compact` (allowlist-only, no shell), `recall_raw` (confined to `.raw` spill dir), and `stats`. Hook-capable agents (Claude Code, Codex, Cursor, OpenCode, Pi, Antigravity) are skipped by default because `tkr init` hooks have zero schema token overhead.
+`tkr mcp` is a small built-in local server with 3 read-only tools: `run_compact` (allowlisted commands only, no shell), `recall_raw` (reads only from `.raw` backup files), and `stats`. Agents that already support hooks (Claude Code, Codex, Cursor, OpenCode, Pi, Antigravity) are skipped by default because hooks do not add extra tool text to every message.
 
 ```bash
 tkr mcp init --dry-run            # preview config changes
@@ -254,9 +255,9 @@ You can run `tkr` automatically via `tkr init`, or put `tkr` in front of any com
 | :--- | :--- | :--- |
 | **GitHub & GitLab** | `gh`, `glab` | Bot comments, HTML badges, empty API fields, passing CI steps (keeps failing checks, links, and code blocks). |
 | **Web & APIs** | `curl`, `wget -O-` | Navbars, scripts, footers, and empty JSON fields (keeps main content as clean Markdown or valid JSON). |
-| **Git** | `status`, `log`, `diff`, `show`, `branch`, `stash` | Beginner hints, multi-line log stanzas, and giant lockfile diffs. |
+| **Git** | `status`, `log`, `diff`, `show`, `branch`, `stash` | Beginner hints, long multi-line commit blocks, and giant lockfile diffs. |
 | **Rust** | `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`) | Long compile lists and passing test noise (keeps suite counts, warnings, and failures). |
-| **JS & TypeScript** | `vitest`, `jest`, `playwright test`, `bun`, `bunx`, `node --test`, `tsc`, `eslint`, `oxlint`, `biome`, `prettier --check`, `oxfmt --check`, `npm`, `npx`, `pnpm`, `yarn`, `vite build`, `esbuild`, `next` | Passing tests, funding notices, repeated errors, and bundler asset dumps. |
+| **JS & TypeScript** | `vitest`, `jest`, `playwright test`, `bun`, `bunx`, `node --test`, `tsc`, `eslint`, `oxlint`, `biome`, `prettier --check`, `oxfmt --check`, `npm`, `npx`, `pnpm`, `yarn`, `vite build`, `esbuild`, `next` | Passing tests, funding notices, repeated errors, and long build output lists. |
 | **Python** | `pytest`, `ruff`, `mypy`, `pip`/`pip3`, `uv` | Passing tests, gutters, download bars, and repeated lint codes (keeps failures and captured `print()`). |
 | **Go** | `go` (`test`, `build`, `vet`, `doc`), `golangci-lint` | Verbose passing logs and no-test packages (keeps `FAIL` logs and exact `file:line:col`). |
 | **Infra & Cloud** | `terraform`/`tofu`, `aws`, `gcloud`, `az` | `Refreshing state...` lines, unchanged attributes, and empty cloud JSON fields. |
@@ -301,7 +302,7 @@ Prefix a command with `TOKRIM_BYPASS=1` or run the bare command directly.
 <details>
 <summary>SSH, Devcontainers, and Remote Agents</summary>
 
-- **SSH / Remote Linux:** install `tkr` on the remote host, then run `tkr init --yes --hook`. Hooks store the full binary path so they work even with minimal non-interactive `PATH`.
+- **SSH / Remote Linux:** install `tkr` on the remote host, then run `tkr init --yes --hook`. Hooks save the full path to `tkr` so they work even with a minimal shell `PATH`.
 - **Antigravity Remote Control:** works out of the box because commands still run locally.
 - **Antigravity Remote Agents (`agy --remote-agent`):** add this to **Project Settings > Environment > Setup script** or `.agents/environment.json`:
   ```json

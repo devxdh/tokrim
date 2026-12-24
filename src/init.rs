@@ -127,7 +127,31 @@ pub fn run_init(args: &[String]) -> i32 {
                 return 0;
             }
             other => {
-                eprintln!("tkr init: unknown option '{}'", other);
+                let flags = [
+                    "--all",
+                    "--agy",
+                    "--antigravity",
+                    "--claude",
+                    "--codex",
+                    "--opencode",
+                    "--cursor",
+                    "--windsurf",
+                    "--pi",
+                    "--project",
+                    "--hook",
+                    "--code-mode",
+                    "--remove",
+                    "--exclude-rtk",
+                    "--upgrade-existing",
+                    "--yes",
+                    "--dry-run",
+                    "--help",
+                ];
+                if let Some(sug) = crate::ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr init: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr init: unknown option '{other}'");
+                }
                 print_help();
                 return 2;
             }

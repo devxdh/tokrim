@@ -493,12 +493,9 @@ pub fn render_stats_card_with_opts(
     rate: &RateSpec,
     color: bool,
 ) -> String {
-    let bold = if color { "\x1b[1m" } else { "" };
-    let dim = if color { "\x1b[2m" } else { "" };
-    let cyan = if color { "\x1b[36m" } else { "" };
-    let green = if color { "\x1b[32m" } else { "" };
-    let yellow = if color { "\x1b[33m" } else { "" };
-    let reset = if color { "\x1b[0m" } else { "" };
+    let p = crate::ui::Palette::new(color);
+    let (bold, dim, cyan, green, yellow, reset) =
+        (p.bold, p.dim, p.cyan, p.green, p.yellow, p.reset);
 
     let s = &stats.total;
     let saved = s.raw_bytes.saturating_sub(s.compacted_bytes);
