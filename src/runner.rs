@@ -431,7 +431,11 @@ pub fn decode_console_bytes(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
     }
     let oem = unsafe { GetOEMCP() };
     let acp = unsafe { GetACP() };
-    if let Some(enc) = codepage::to_encoding(oem).or_else(|| codepage::to_encoding(acp)) {
+    let enc = u16::try_from(oem)
+        .ok()
+        .and_then(codepage::to_encoding)
+        .or_else(|| u16::try_from(acp).ok().and_then(codepage::to_encoding));
+    if let Some(enc) = enc {
         let (decoded, _, _) = enc.decode(bytes);
         return decoded;
     }
