@@ -1,0 +1,271 @@
+{
+  "tool_group": "curl_wget",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite-preview",
+  "tkr_version": "tkr 1.19.0",
+  "rtk_version": "rtk 1.4.0",
+  "results": [
+    {
+      "id": "curl_wget_web_api",
+      "title": "HTTP Web Docs & JSON API Research (6 commands)",
+      "tool_group": "curl_wget",
+      "modes": {
+        "raw": {
+          "mode": "raw",
+          "turns": 2,
+          "elapsed_s": 9.62,
+          "prompt_tokens": 44199,
+          "candidate_tokens": 432,
+          "thought_tokens": 0,
+          "total_tokens": 44631,
+          "shell_call_count": 6,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 6,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 1118416,
+          "iso_out_bytes": 1118416,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "curl -sL https://docs.rs/memchr/latest/memchr/",
+              "executed": "curl -sL https://docs.rs/memchr/latest/memchr/",
+              "exit_code": 0,
+              "raw_bytes": 26444,
+              "out_bytes": 26444,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html",
+              "executed": "curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html",
+              "exit_code": 0,
+              "raw_bytes": 62816,
+              "out_bytes": 62816,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "curl -sL -A tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "executed": "curl -sL -A tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "exit_code": 0,
+              "raw_bytes": 311142,
+              "out_bytes": 311142,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "curl -sL https://github.com/asyncapi/generator",
+              "executed": "curl -sL https://github.com/asyncapi/generator",
+              "exit_code": 0,
+              "raw_bytes": 380428,
+              "out_bytes": 380428,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "wget -qO- -U tokrim-bench/0.1 https://docs.rs/memchr/latest/memchr/",
+              "executed": "wget -qO- -U tokrim-bench/0.1 https://docs.rs/memchr/latest/memchr/",
+              "exit_code": 0,
+              "raw_bytes": 26444,
+              "out_bytes": 26444,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "wget -qO- -U tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "executed": "wget -qO- -U tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "exit_code": 0,
+              "raw_bytes": 311142,
+              "out_bytes": 311142,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "Here is the summary of the requested endpoints:\n\n*   **`memchr`**:\n    *   **Purpose**: Provides heavily optimized routines for string search primitives (1, 2, or 3 byte search and single substring search).\n    *   **Functions**: `memchr`, `memchr2`, `memchr3` (and their reverse/iterator variants).\n*   **Cargo `[package]` required fields**: According to the Cargo documentation, the `[package]` section requires the `name` and `version` fields.\n*   **`serde_json`**:\n    *   **Newest Version**: `1.0.157`\n    *   **Downloads**: 1,910,198,961 (total)\n*   **`asyncapi/generator`**:\n    *   **Purpose*"
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 2,
+          "elapsed_s": 11.67,
+          "prompt_tokens": 35593,
+          "candidate_tokens": 478,
+          "thought_tokens": 0,
+          "total_tokens": 36071,
+          "shell_call_count": 6,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 1118416,
+          "iso_out_bytes": 97123,
+          "iso_cut_pct": 91.3,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "curl -sL https://docs.rs/memchr/latest/memchr/",
+              "executed": "tkr curl -sL https://docs.rs/memchr/latest/memchr/",
+              "exit_code": 0,
+              "raw_bytes": 26444,
+              "out_bytes": 8876,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html",
+              "executed": "tkr curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html",
+              "exit_code": 0,
+              "raw_bytes": 62816,
+              "out_bytes": 20655,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "curl -sL -A tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "executed": "tkr curl -sL -A tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "exit_code": 0,
+              "raw_bytes": 311142,
+              "out_bytes": 19030,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "curl -sL https://github.com/asyncapi/generator",
+              "executed": "tkr curl -sL https://github.com/asyncapi/generator",
+              "exit_code": 0,
+              "raw_bytes": 380428,
+              "out_bytes": 20656,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "wget -qO- -U tokrim-bench/0.1 https://docs.rs/memchr/latest/memchr/",
+              "executed": "tkr wget -qO- -U tokrim-bench/0.1 https://docs.rs/memchr/latest/memchr/",
+              "exit_code": 0,
+              "raw_bytes": 26444,
+              "out_bytes": 8876,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "wget -qO- -U tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "executed": "tkr wget -qO- -U tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "exit_code": 0,
+              "raw_bytes": 311142,
+              "out_bytes": 19030,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "Here is the summary of the requested endpoints:\n\n### **1. `memchr` Crate**\n*   **Purpose:** Provides heavily optimized routines for string search primitives (searching for bytes in a slice).\n*   **Functions:** `memchr` (search for the first occurrence of a byte) and `memchr2` (search for the first occurrence of two possible bytes).\n\n### **2. Cargo `[package]` Manifest**\n*   **Required Fields:** The only field strictly required by Cargo is `name`. (Note: Publishing to a registry like crates.io may require additional fields such as `version`, `description`, `license`, etc.)\n\n### **3. `serde_json"
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 7,
+          "elapsed_s": 32.56,
+          "prompt_tokens": 142646,
+          "candidate_tokens": 498,
+          "thought_tokens": 0,
+          "total_tokens": 143144,
+          "shell_call_count": 6,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 5,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 1,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 1092407,
+          "iso_out_bytes": 1092401,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "curl -sL https://docs.rs/memchr/latest/memchr/",
+              "executed": "rtk curl -sL https://docs.rs/memchr/latest/memchr/",
+              "exit_code": 0,
+              "raw_bytes": 26444,
+              "out_bytes": 26445,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html",
+              "executed": "rtk curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html",
+              "exit_code": 0,
+              "raw_bytes": 62816,
+              "out_bytes": 62816,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "curl -sL -A tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "executed": "rtk curl -sL -A tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "exit_code": 0,
+              "raw_bytes": 311142,
+              "out_bytes": 311143,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "curl -sL https://github.com/asyncapi/generator",
+              "executed": "rtk curl -sL https://github.com/asyncapi/generator",
+              "exit_code": 0,
+              "raw_bytes": 380421,
+              "out_bytes": 380413,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "rtk wget -qO- -U tokrim-bench/0.1 https://docs.rs/memchr/latest/memchr/ | grep -i \"purpose\" -A 5",
+              "executed": "rtk wget -qO- -U tokrim-bench/0.1 https://docs.rs/memchr/latest/memchr/ | grep -i \"purpose\" -A 5",
+              "exit_code": 0,
+              "raw_bytes": 442,
+              "out_bytes": 442,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "wget -qO- -U tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "executed": "rtk wget -qO- -U tokrim-bench/0.1 https://crates.io/api/v1/crates/serde_json",
+              "exit_code": 0,
+              "raw_bytes": 311142,
+              "out_bytes": 311142,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The requested information is summarized below:\n\n### **memchr**\n*   **Purpose:** Provides heavily optimized routines for string search primitives (1, 2, or 3 byte search and single substring search).\n*   **2 Functions:** `memchr` (search for the first occurrence of a byte in a slice), `memrchr` (search for the last occurrence of a byte in a slice).\n\n### **Cargo `[package]` Required Fields**\n*   `name`\n*   `version`\n*   `authors` (Note: While historically required, modern Cargo allows omitting this if the `Cargo.toml` is in a workspace or if other metadata is provided, but it remains a primary f"
+        }
+      }
+    }
+  ]
+}

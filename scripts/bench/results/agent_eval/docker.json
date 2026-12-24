@@ -1,0 +1,277 @@
+{
+  "tool_group": "docker",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite-preview",
+  "tkr_version": "tkr 1.19.0",
+  "rtk_version": "rtk 1.4.0",
+  "results": [
+    {
+      "id": "docker_runtime_ops",
+      "title": "Docker Daemon & Container Runtime Inspection (6 commands)",
+      "tool_group": "docker",
+      "modes": {
+        "raw": {
+          "mode": "raw",
+          "turns": 2,
+          "elapsed_s": 3.17,
+          "prompt_tokens": 5890,
+          "candidate_tokens": 307,
+          "thought_tokens": 0,
+          "total_tokens": 6197,
+          "shell_call_count": 6,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 13214,
+          "iso_out_bytes": 13214,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [
+            "Server"
+          ],
+          "facts_passed": 1,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "docker info",
+              "executed": "docker info",
+              "exit_code": 0,
+              "raw_bytes": 1553,
+              "out_bytes": 1553,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker info --format json",
+              "executed": "docker info --format json",
+              "exit_code": 0,
+              "raw_bytes": 10423,
+              "out_bytes": 10423,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker ps -a",
+              "executed": "docker ps -a",
+              "exit_code": 0,
+              "raw_bytes": 71,
+              "out_bytes": 71,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker images",
+              "executed": "docker images",
+              "exit_code": 0,
+              "raw_bytes": 680,
+              "out_bytes": 680,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker network ls",
+              "executed": "docker network ls",
+              "exit_code": 0,
+              "raw_bytes": 205,
+              "out_bytes": 205,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker system df",
+              "executed": "docker system df",
+              "exit_code": 0,
+              "raw_bytes": 282,
+              "out_bytes": 282,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "### Docker Environment Summary\n\n*   **Docker Version:** 29.10.2\n*   **Storage Driver:** `overlayfs` (io.containerd.snapshotter.v1)\n*   **Runtimes:** `io.containerd.runc.v2`, `runc` (default)\n*   **Containers:** 0 total (0 running, 0 stopped)\n*   **Images:** 4\n*   **Networks:** 4 (`bridge`, `host`, `kind`, `none`)\n*   **Disk Usage:**\n    *   **Images:** 3.422 GB (all reclaimable)\n    *   **Containers:** 0 B\n    *   **Local Volumes:** 2.596 GB (23 volumes, all reclaimable)\n    *   **Build Cache:** 3.88 GB (1.887 GB reclaimable)"
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 2,
+          "elapsed_s": 3.53,
+          "prompt_tokens": 5826,
+          "candidate_tokens": 305,
+          "thought_tokens": 0,
+          "total_tokens": 6131,
+          "shell_call_count": 6,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 13214,
+          "iso_out_bytes": 12626,
+          "iso_cut_pct": 4.4,
+          "missing_facts": [
+            "Server"
+          ],
+          "facts_passed": 1,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "docker info",
+              "executed": "rtk docker info",
+              "exit_code": 0,
+              "raw_bytes": 1553,
+              "out_bytes": 1553,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker info --format json",
+              "executed": "rtk docker info --format json",
+              "exit_code": 0,
+              "raw_bytes": 10423,
+              "out_bytes": 10423,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker ps -a",
+              "executed": "rtk docker ps -a",
+              "exit_code": 0,
+              "raw_bytes": 71,
+              "out_bytes": 20,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker images",
+              "executed": "rtk docker images",
+              "exit_code": 0,
+              "raw_bytes": 680,
+              "out_bytes": 143,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker network ls",
+              "executed": "rtk docker network ls",
+              "exit_code": 0,
+              "raw_bytes": 205,
+              "out_bytes": 205,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker system df",
+              "executed": "rtk docker system df",
+              "exit_code": 0,
+              "raw_bytes": 282,
+              "out_bytes": 282,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "### Docker Environment Summary\n\n*   **Version:** 29.10.2\n*   **Storage Driver:** `overlayfs` (io.containerd.snapshotter.v1)\n*   **Runtimes:** `runc` (default), `io.containerd.runc.v2`\n*   **Containers:** 0 total (0 running, 0 paused, 0 stopped)\n*   **Images:** 4 total\n*   **Networks:** 4 (bridge, host, kind, none)\n*   **Disk Usage:**\n    *   **Images:** 3.422 GB (100% reclaimable)\n    *   **Local Volumes:** 2.596 GB (23 volumes, 100% reclaimable)\n    *   **Build Cache:** 3.88 GB (1.887 GB reclaimable)"
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 2,
+          "elapsed_s": 6.45,
+          "prompt_tokens": 3244,
+          "candidate_tokens": 289,
+          "thought_tokens": 0,
+          "total_tokens": 3533,
+          "shell_call_count": 6,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 13214,
+          "iso_out_bytes": 4326,
+          "iso_cut_pct": 67.3,
+          "missing_facts": [
+            "Server"
+          ],
+          "facts_passed": 1,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "docker info",
+              "executed": "tkr docker info",
+              "exit_code": 0,
+              "raw_bytes": 1553,
+              "out_bytes": 1063,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker info --format json",
+              "executed": "tkr docker info --format json",
+              "exit_code": 0,
+              "raw_bytes": 10423,
+              "out_bytes": 2700,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker ps -a",
+              "executed": "tkr docker ps -a",
+              "exit_code": 0,
+              "raw_bytes": 71,
+              "out_bytes": 13,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker images",
+              "executed": "tkr docker images",
+              "exit_code": 0,
+              "raw_bytes": 680,
+              "out_bytes": 166,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker network ls",
+              "executed": "tkr docker network ls",
+              "exit_code": 0,
+              "raw_bytes": 205,
+              "out_bytes": 181,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "docker system df",
+              "executed": "tkr docker system df",
+              "exit_code": 0,
+              "raw_bytes": 282,
+              "out_bytes": 203,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "### Docker Environment Summary\n\n*   **Docker Version:** 29.10.2\n*   **Storage Driver:** `overlayfs` (driver-type: `io.containerd.snapshotter.v1`)\n*   **Runtimes:** `runc` (default), `io.containerd.runc.v2`\n*   **Containers:** 0 total (0 running, 0 stopped)\n*   **Images:** 4 total\n*   **Networks:** 4 (`bridge`, `host`, `kind`, `none`)\n*   **Disk Usage:**\n    *   **Images:** 3.422 GB\n    *   **Local Volumes:** 2.596 GB\n    *   **Build Cache:** 3.88 GB (1.887 GB reclaimable)"
+        }
+      }
+    }
+  ]
+}

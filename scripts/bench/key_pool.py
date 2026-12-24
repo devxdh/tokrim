@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import random
 import re
+import threading
 import time
 import urllib.error
 from dataclasses import dataclass
@@ -111,6 +112,7 @@ class KeyPool:
         self._max_attempts = max(max_attempts, len(keys) * 2)
         self._sleep = sleep_fn
         self._clock = clock_fn
+        self._lock = threading.Lock()
         self.retries = 0
 
     def __len__(self) -> int:
@@ -145,50 +147,56 @@ class KeyPool:
         """Calls `fn(api_key)`, rotating on 429/5xx/timeouts and retiring 401/403 keys."""
         last_err: Exception | None = None
         for attempt in range(self._max_attempts):
-            state, wait_secs = self._pick_next()
+            with self._lock:
+                state, wait_secs = self._pick_next()
             if state is None:
                 if wait_secs < 0:
                     raise RuntimeError("all API keys failed authorization (401/403)") from last_err
                 sleep_for = min(wait_secs + random.uniform(0.1, 0.5), self._max_wait_secs)
                 self._sleep(sleep_for)
-                state, _ = self._pick_next()
+                with self._lock:
+                    state, _ = self._pick_next()
                 if state is None:
                     raise RuntimeError("no API keys available after cooldown") from last_err
 
-            state.requests += 1
+            with self._lock:
+                state.requests += 1
             try:
                 result = fn(state.key)
-                state.backoff_secs = 10.0
+                with self._lock:
+                    state.backoff_secs = 10.0
                 return result
             except urllib.error.HTTPError as err:
-                state.errors += 1
-                last_err = err
-                code = err.code
-                if code in (401, 403):
-                    state.dead = True
-                    self.retries += 1
-                    continue
-                if code == 429:
-                    retry_after = err.headers.get("Retry-After") if err.headers else None
-                    if retry_after and retry_after.strip().isdigit():
-                        delay = float(retry_after.strip())
-                    else:
-                        delay = state.backoff_secs + random.uniform(0.2, 1.5)
-                        state.backoff_secs = min(state.backoff_secs * 2.0, 60.0)
-                    state.cooldown_until = self._clock() + delay
-                    self.retries += 1
-                    continue
-                if 500 <= code < 600:
-                    delay = 2.0 + random.uniform(0.2, 1.0)
-                    state.cooldown_until = self._clock() + delay
-                    self.retries += 1
-                    continue
+                with self._lock:
+                    state.errors += 1
+                    last_err = err
+                    code = err.code
+                    if code in (401, 403):
+                        state.dead = True
+                        self.retries += 1
+                        continue
+                    if code == 429:
+                        retry_after = err.headers.get("Retry-After") if err.headers else None
+                        if retry_after and retry_after.strip().isdigit():
+                            delay = float(retry_after.strip())
+                        else:
+                            delay = state.backoff_secs + random.uniform(0.2, 1.5)
+                            state.backoff_secs = min(state.backoff_secs * 2.0, 60.0)
+                        state.cooldown_until = self._clock() + delay
+                        self.retries += 1
+                        continue
+                    if 500 <= code < 600:
+                        delay = 2.0 + random.uniform(0.2, 1.0)
+                        state.cooldown_until = self._clock() + delay
+                        self.retries += 1
+                        continue
                 raise RuntimeError(self.redact(f"HTTP {code}: {err.reason}")) from err
             except (urllib.error.URLError, TimeoutError, OSError) as err:
-                state.errors += 1
-                last_err = err
-                state.cooldown_until = self._clock() + 2.0 + random.uniform(0.2, 0.8)
-                self.retries += 1
+                with self._lock:
+                    state.errors += 1
+                    last_err = err
+                    state.cooldown_until = self._clock() + 2.0 + random.uniform(0.2, 0.8)
+                    self.retries += 1
                 if attempt + 1 == self._max_attempts:
                     raise RuntimeError(self.redact(f"network error: {err}")) from err
 

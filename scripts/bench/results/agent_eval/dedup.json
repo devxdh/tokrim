@@ -1,0 +1,165 @@
+{
+  "tool_group": "dedup",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite-preview",
+  "tkr_version": "tkr 1.19.0",
+  "rtk_version": "rtk 1.4.0",
+  "results": [
+    {
+      "id": "dedup_repeat_loop",
+      "title": "Repeat-Run Session Dedup Loop (`cargo test --locked` twice)",
+      "tool_group": "dedup",
+      "modes": {
+        "raw": {
+          "mode": "raw",
+          "turns": 3,
+          "elapsed_s": 4.49,
+          "prompt_tokens": 15042,
+          "candidate_tokens": 124,
+          "thought_tokens": 0,
+          "total_tokens": 15166,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 1,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 26840,
+          "iso_out_bytes": 26840,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "cargo test --locked",
+              "executed": "cargo test --locked",
+              "exit_code": 0,
+              "raw_bytes": 13342,
+              "out_bytes": 13342,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo test --locked",
+              "executed": "cargo test --locked",
+              "exit_code": 0,
+              "raw_bytes": 13498,
+              "out_bytes": 13498,
+              "repeated": true,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The test suite is stable. Both sequential runs of `cargo test --locked` produced identical results, with all tests passing.\n\n**Summary of Results:**\n*   **Run 1:** 117 tests passed, 0 failed, 6 ignored.\n*   **Run 2:** 117 tests passed, 0 failed, 6 ignored.\n\nThe test suite is consistent and stable."
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 3,
+          "elapsed_s": 4.8,
+          "prompt_tokens": 1836,
+          "candidate_tokens": 69,
+          "thought_tokens": 0,
+          "total_tokens": 1905,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 1,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 26684,
+          "iso_out_bytes": 106,
+          "iso_cut_pct": 99.6,
+          "missing_facts": [
+            "0 failed"
+          ],
+          "facts_passed": 1,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "cargo test --locked",
+              "executed": "rtk cargo test --locked",
+              "exit_code": 0,
+              "raw_bytes": 13342,
+              "out_bytes": 53,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo test --locked",
+              "executed": "rtk cargo test --locked",
+              "exit_code": 0,
+              "raw_bytes": 13342,
+              "out_bytes": 53,
+              "repeated": true,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The test suite is stable. Both runs of `cargo test --locked` produced identical results: 155 tests passed and 6 tests ignored."
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 3,
+          "elapsed_s": 5.52,
+          "prompt_tokens": 2206,
+          "candidate_tokens": 74,
+          "thought_tokens": 0,
+          "total_tokens": 2280,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 1,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 26684,
+          "iso_out_bytes": 356,
+          "iso_cut_pct": 98.7,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "cargo test --locked",
+              "executed": "tkr cargo test --locked",
+              "exit_code": 0,
+              "raw_bytes": 13342,
+              "out_bytes": 270,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo test --locked",
+              "executed": "tkr cargo test --locked",
+              "exit_code": 0,
+              "raw_bytes": 13342,
+              "out_bytes": 86,
+              "repeated": true,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The test suite is stable. Both runs of `cargo test --locked` produced identical results, with 155 tests passed, 0 failed, and 6 ignored."
+        }
+      }
+    }
+  ]
+}

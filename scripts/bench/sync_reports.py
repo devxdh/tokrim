@@ -220,6 +220,13 @@ def render_tool_links(tools: list[dict[str, Any]]) -> str:
 
 def load_agent_eval_results() -> list[dict[str, Any]]:
     by_id: dict[str, dict[str, Any]] = {}
+    if LEGACY_AGENT_EVAL_JSON.is_file():
+        try:
+            data = json.loads(LEGACY_AGENT_EVAL_JSON.read_text(encoding="utf-8"))
+            for item in data.get("results", []):
+                by_id[item["id"]] = item
+        except Exception:
+            pass
     if AGENT_EVAL_RESULTS_DIR.is_dir():
         for path in sorted(AGENT_EVAL_RESULTS_DIR.glob("*.json")):
             try:
@@ -228,14 +235,66 @@ def load_agent_eval_results() -> list[dict[str, Any]]:
                     by_id[item["id"]] = item
             except Exception:
                 continue
-    if not by_id and LEGACY_AGENT_EVAL_JSON.is_file():
-        try:
-            data = json.loads(LEGACY_AGENT_EVAL_JSON.read_text(encoding="utf-8"))
-            for item in data.get("results", []):
-                by_id[item["id"]] = item
-        except Exception:
-            pass
     return list(by_id.values())
+
+
+def render_agent_eval_table(eval_tasks: list[dict[str, Any]]) -> str:
+    if not eval_tasks:
+        return "_No agent_eval results found. Run `make eval` to generate them._"
+    modes = ("raw", "rtk", "tkr")
+    agg: dict[str, dict[str, int]] = {}
+    for m in modes:
+        runs = [t["modes"][m] for t in eval_tasks if m in t.get("modes", {})]
+        agg[m] = {
+            "tokens": sum(int(r.get("total_tokens", 0)) for r in runs),
+            "turns": sum(int(r.get("turns", 0)) for r in runs),
+            "cmds": sum(int(r.get("shell_call_count", 0)) for r in runs),
+            "rep": sum(int(r.get("repeated_shell_calls", 0)) for r in runs),
+            "fail": sum(int(r.get("failed_shell_calls", 0)) for r in runs),
+            "spills": sum(int(r.get("harness_spills", 0)) for r in runs),
+            "facts_passed": sum(int(r.get("facts_passed", 0)) for r in runs),
+            "facts_tot": sum(int(r.get("facts_total", 0)) for r in runs),
+            "iso_raw": sum(int(r.get("iso_raw_bytes", 0)) for r in runs),
+            "iso_out": sum(int(r.get("iso_out_bytes", 0)) for r in runs),
+        }
+    raw_tok = agg["raw"]["tokens"]
+    rtk_tok = agg["rtk"]["tokens"]
+    tkr_tok = agg["tkr"]["tokens"]
+
+    def pct_saved(base: int, val: int) -> str:
+        if base <= 0:
+            return "0.0%"
+        return f"{(base - val) * 100.0 / base:.1f}%"
+
+    lines = [
+        f"## Full AI Agent Run ({len(eval_tasks)} tasks, Gemini API)",
+        "",
+        f"**`tkr` saved {pct_saved(raw_tok, tkr_tok)} total API tokens vs `raw`** ({tkr_tok:,} vs {raw_tok:,}) "
+        f"and used **{pct_saved(rtk_tok, tkr_tok)} fewer than `rtk`** ({rtk_tok:,}) — "
+        f"**{pct_saved(agg['tkr']['iso_raw'], agg['tkr']['iso_out'])} raw output cut**, "
+        f"**{agg['tkr']['rep']} repeated calls, {agg['tkr']['spills']} cut-off outputs**.",
+        "",
+        "| Mode | Total API Tokens (vs `raw`) | Output Cut | Turns | Commands | Repeated | Failed | Cut-off | Accuracy |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for m in modes:
+        a = agg[m]
+        vs = "baseline" if m == "raw" else f"**{pct_saved(raw_tok, a['tokens'])}**"
+        out_cut = (
+            "0.0% (baseline)"
+            if m == "raw"
+            else f"**{pct_saved(a['iso_raw'], a['iso_out'])}** ({a['iso_out']:,} B)"
+        )
+        acc = f"{a['facts_passed']}/{a['facts_tot']}" if a["facts_tot"] else "n/a"
+        lines.append(
+            f"| `{m}` | {a['tokens']:,} ({vs}) | {out_cut} | {a['turns']} | {a['cmds']} | {a['rep']} | {a['fail']} | {a['spills']} | {acc} |"
+        )
+    lines.append("")
+    lines.append(
+        "**Explore:** [Full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md) · "
+        "[Per-tool reports below](#browse-by-tool) · [Back to `README.md`](./README.md)"
+    )
+    return "\n".join(lines)
 
 
 def sync_file(path: Path, updates: dict[str, str], check_only: bool) -> list[str]:
@@ -257,6 +316,88 @@ def sync_file(path: Path, updates: dict[str, str], check_only: bool) -> list[str
     return [str(path.relative_to(ROOT))]
 
 
+def render_readme_agent_eval(eval_tasks: list[dict[str, Any]]) -> str:
+    if not eval_tasks:
+        return "_No agent_eval results found. Run `make eval` to generate them._"
+    modes = ("raw", "rtk", "tkr")
+    agg: dict[str, dict[str, int]] = {}
+    for m in modes:
+        runs = [t["modes"][m] for t in eval_tasks if m in t.get("modes", {})]
+        agg[m] = {
+            "tokens": sum(int(r.get("total_tokens", 0)) for r in runs),
+            "rep": sum(int(r.get("repeated_shell_calls", 0)) for r in runs),
+            "spills": sum(int(r.get("harness_spills", 0)) for r in runs),
+            "facts_passed": sum(int(r.get("facts_passed", 0)) for r in runs),
+            "facts_total": sum(int(r.get("facts_total", 0)) for r in runs),
+            "iso_raw": sum(int(r.get("iso_raw_bytes", 0)) for r in runs),
+            "iso_out": sum(int(r.get("iso_out_bytes", 0)) for r in runs),
+        }
+    raw_tok = agg["raw"]["tokens"]
+    rtk_tok = agg["rtk"]["tokens"]
+    tkr_tok = agg["tkr"]["tokens"]
+
+    def vs_raw(val: int) -> str:
+        if raw_tok <= 0:
+            return "0.0%"
+        diff = (raw_tok - val) * 100.0 / raw_tok
+        return f"{diff:.1f}% saved" if diff >= 0 else f"{abs(diff):.1f}% worse"
+
+    def fewer_pct(base: int, val: int) -> str:
+        if base <= 0:
+            return "0.0%"
+        return f"{(base - val) * 100.0 / base:.1f}%"
+
+    def out_cut(a: dict[str, int]) -> str:
+        return fewer_pct(a["iso_raw"], a["iso_out"])
+
+    def acc_str(a: dict[str, int]) -> str:
+        return f"{a['facts_passed']}/{a['facts_total']}" if a["facts_total"] else "n/a"
+
+    lines = [
+        f"| {len(eval_tasks)} real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        f"| `raw` (no tool) | {raw_tok:,} (baseline) | 0.0% | {agg['raw']['spills']} | {agg['raw']['rep']} | {acc_str(agg['raw'])} |",
+        f"| `rtk` | {rtk_tok:,} ({vs_raw(rtk_tok)}) | {out_cut(agg['rtk'])} | {agg['rtk']['spills']} | {agg['rtk']['rep']} | {acc_str(agg['rtk'])} |",
+        f"| **`tkr`** | **{tkr_tok:,} ({vs_raw(tkr_tok)})** | **{out_cut(agg['tkr'])}** | **{agg['tkr']['spills']}** | **{agg['tkr']['rep']}** | **{acc_str(agg['tkr'])}** |",
+        "",
+        f"- **{fewer_pct(rtk_tok, tkr_tok)} fewer total API tokens than `rtk`** on the same {len(eval_tasks)} tasks, with **{out_cut(agg['tkr'])} raw output cut** and {agg['tkr']['spills']} cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).",
+    ]
+    return "\n".join(lines)
+
+
+def render_readme_bench_table(tools: list[dict[str, Any]]) -> str:
+    if not tools:
+        return "_No benchmark JSON results found._"
+    tot_n = tot_raw = tot_rtk = tot_tkr = 0
+    rows = []
+    for data in tools:
+        tid = data["id"]
+        n, raw_b, rtk_b, tkr_b, *_ = _tool_totals(data)
+        tot_n += n
+        tot_raw += raw_b
+        tot_rtk += rtk_b
+        tot_tkr += tkr_b
+        raw_kb = f"{round(raw_b / 1024):,} KB" if raw_b >= 1024 else f"{raw_b:,} B"
+        rows.append(
+            f"| **`{tid}`** | {n} | {raw_kb} | {pct_str(raw_b, rtk_b)} | **{pct_str(raw_b, tkr_b)}** | [reports/{tid}.md](./reports/{tid}.md) |"
+        )
+    tot_kb = f"{round(tot_raw / 1024):,} KB" if tot_raw >= 1024 else f"{tot_raw:,} B"
+    lines = [
+        "<details>",
+        f"<summary>Full {tot_n}-command benchmark table ({pct_str(tot_raw, tot_tkr)} combined cut vs {pct_str(tot_raw, tot_rtk)} <code>rtk</code>)</summary>",
+        "",
+        "| Tool | Commands | Raw Size | `rtk` Cut | **`tkr` Cut** | Report |",
+        "| :--- | ---: | ---: | ---: | ---: | :--- |",
+        *rows,
+        f"| **Combined** | **{tot_n}** | **{tot_kb}** | **{pct_str(tot_raw, tot_rtk)}** | **{pct_str(tot_raw, tot_tkr)}** | [REPORT.md](./REPORT.md) |",
+        "",
+        "Every report records the exact `tkr`/`rtk` version measured. You can reproduce these numbers with `make bench` or run your own agent comparison with `make eval` (see [`.agents/skills/bench-sync/SKILL.md`](./.agents/skills/bench-sync/SKILL.md) and [`reports/agents/`](./reports/agents/README.md)).",
+        "",
+        "</details>",
+    ]
+    return "\n".join(lines)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sync modular Markdown benchmark marker blocks.")
     parser.add_argument(
@@ -267,13 +408,21 @@ def main() -> int:
     args = parser.parse_args()
 
     tools = load_bench_results()
+    eval_tasks = load_agent_eval_results()
     report_updates = {
         "TKR_BENCH_TABLE": render_bench_table(tools),
         "TKR_TOOL_LINKS": render_tool_links(tools),
     }
+    readme_updates = {
+        "TKR_README_BENCH_TABLE": render_readme_bench_table(tools),
+    }
+    if eval_tasks:
+        report_updates["TKR_AGENT_EVAL_TABLE"] = render_agent_eval_table(eval_tasks)
+        readme_updates["TKR_README_AGENT_EVAL"] = render_readme_agent_eval(eval_tasks)
 
     changed: list[str] = []
     changed.extend(sync_file(REPORT_MD, report_updates, args.check))
+    changed.extend(sync_file(README_MD, readme_updates, args.check))
 
     if args.check:
         if changed:

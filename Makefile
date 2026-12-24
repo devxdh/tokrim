@@ -1,7 +1,8 @@
-.PHONY: help check fmt lint test test-bench build bench eval sync-reports verify-reports audit
+.PHONY: help check fmt lint test test-bench build bench eval eval-resume sync-reports verify-reports audit
 
 TOOL ?=
 RUNS ?= 1
+PARALLEL ?=
 TKR := ./target/release/tkr
 
 help: ## Show available developer commands
@@ -28,8 +29,12 @@ bench: build ## Run deterministic benchmarks (optional TOOL=<id>) and sync REPOR
 	python3 scripts/bench/run.py $(if $(TOOL),--tool $(TOOL),)
 	python3 scripts/bench/sync_reports.py
 
-eval: build ## Run agent_eval (uses .env multi-key pool + --resume; optional TOOL=<id> RUNS=<n>)
-	python3 scripts/bench/agent_eval.py --resume --runs $(RUNS) $(if $(TOOL),--tool $(TOOL),)
+eval: build ## Run fresh agent_eval (uses .env multi-key pool; optional TOOL=<id> RUNS=<n> PARALLEL=1)
+	python3 scripts/bench/agent_eval.py --runs $(RUNS) $(if $(PARALLEL),--parallel-modes,) $(if $(TOOL),--tool $(TOOL),)
+	python3 scripts/bench/sync_reports.py
+
+eval-resume: build ## Resume agent_eval from saved checkpoints (optional TOOL=<id> RUNS=<n> PARALLEL=1)
+	python3 scripts/bench/agent_eval.py --resume --runs $(RUNS) $(if $(PARALLEL),--parallel-modes,) $(if $(TOOL),--tool $(TOOL),)
 	python3 scripts/bench/sync_reports.py
 
 sync-reports: ## Update HTML marker blocks in REPORT.md from saved JSON results
