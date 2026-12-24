@@ -107,10 +107,14 @@ main() {
   install -m 0755 "${tmp_dir}/${BIN_NAME}" "${INSTALL_DIR}/${BIN_NAME}"
 
   echo "Installed ${BIN_NAME} to ${INSTALL_DIR}/${BIN_NAME}"
+  # Install user-level shell completions only (agent configs stay opt-in via `tkr init`).
+  "${INSTALL_DIR}/${BIN_NAME}" completions --install >/dev/null 2>&1 || true
   if [ "${TOKRIM_INIT:-0}" = "1" ]; then
     "${INSTALL_DIR}/${BIN_NAME}" init --yes
   else
-    echo "Tip: run 'tkr init' to add tkr rules to installed AI agents (agy, claude, codex, opencode, cursor, windsurf)"
+    echo "Next steps:"
+    echo "  tkr audit        # see how much output tkr cuts on your repo"
+    echo "  tkr init --hook  # connect tkr to your AI agents"
   fi
   case ":${PATH}:" in
     *":${INSTALL_DIR}:"*) ;;

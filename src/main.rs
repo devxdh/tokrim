@@ -11,6 +11,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, exit};
 
+use tokrim::audit;
 use tokrim::completions;
 use tokrim::dedup;
 use tokrim::hook;
@@ -21,6 +22,7 @@ use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
 use tokrim::stats;
 use tokrim::transformer;
+use tokrim::ui;
 use tokrim::update;
 
 fn main() {
@@ -42,6 +44,7 @@ fn main() {
             }
             "init" => exit(init::run_init(&argv[2..])),
             "mcp" => exit(mcp::run_mcp(&argv[2..])),
+            "audit" => exit(audit::run_audit(&argv[2..])),
             "doctor" => {
                 let doctor_args = &argv[2..];
                 let code = init::run_doctor_with_args(doctor_args);
@@ -76,9 +79,32 @@ fn main() {
     }
 
     let Some((tool, args)) = router::parse_invocation(&argv) else {
-        eprintln!(
-            "Usage: tkr <gh|glab|kubectl|docker|git|pytest|cargo|curl|wget|pipe|init|doctor|stats|update|completions> [args...]"
-        );
+        let mut msg =
+            "Usage: tkr <command> [args...] (run `tkr --help` for the full list)".to_string();
+        if let Some(bad) = argv.get(1)
+            && !bad.starts_with('-')
+        {
+            let mut candidates: Vec<&str> = router::PRIMARY_BINARIES.to_vec();
+            candidates.extend_from_slice(&[
+                "audit",
+                "pipe",
+                "recall",
+                "init",
+                "mcp",
+                "doctor",
+                "stats",
+                "hook",
+                "rewrite",
+                "update",
+                "completions",
+            ]);
+            if let Some(sug) = ui::did_you_mean(bad, &candidates) {
+                msg = format!("tkr: unknown command '{bad}'. Did you mean '{sug}'?\n{msg}");
+            } else {
+                msg = format!("tkr: unknown command '{bad}'.\n{msg}");
+            }
+        }
+        eprintln!("{msg}");
         exit(2);
     };
 
@@ -418,19 +444,16 @@ fn run_update(args: &[String]) -> i32 {
         return 0;
     }
 
-    println!(
-        "Updating tkr via {} ({} {})...",
-        label,
-        prog,
-        cmd_args.join(" ")
-    );
+    let spinner = ui::Spinner::start(format!("Updating tkr via {label}..."), true);
     let code = match std::process::Command::new(prog).args(&cmd_args).status() {
         Ok(status) => exit_code_from_status(status),
         Err(e) => {
+            spinner.stop();
             eprintln!("tkr update: failed to run '{}': {}", prog, e);
-            1
+            return 1;
         }
     };
+    spinner.stop();
 
     // Invoke the newly installed binary so upgraded rules match the new version.
     if code == 0 && !no_init {
@@ -444,6 +467,14 @@ fn run_update(args: &[String]) -> i32 {
                 new_tkr.display(),
                 e
             );
+        }
+        // Keep user-level shell completions in sync (never modifies agent configs).
+        if let Some(shell) = completions::detect_shell()
+            && matches!(shell, "bash" | "zsh" | "fish" | "powershell")
+        {
+            let _ = std::process::Command::new(&new_tkr)
+                .args(["completions", "--install", shell])
+                .status();
         }
     }
     code
@@ -478,6 +509,7 @@ fn print_help() {
            recall       Search or slice spilled .raw recovery files\n  \
            init         Add tkr rules & hooks for AI coding agents\n  \
            mcp          Run stdio MCP server or `tkr mcp init` for hook-less clients\n  \
+           audit        Test tkr on your local repo with safe read-only commands\n  \
            doctor       Verify upstream binaries, rtk coexistence, and agent configs\n  \
            update       Update tkr via Homebrew, Cargo, or the official installer\n  \
            stats        Show cumulative bytes and tokens saved\n  \

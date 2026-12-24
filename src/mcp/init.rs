@@ -328,10 +328,22 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
         Some(raw) => match McpAgent::parse(raw) {
             Some(a) => vec![a],
             None => {
-                eprintln!(
-                    "tkr mcp init: unknown agent '{}' (expected claude-desktop, windsurf, cline, zed, cursor, or all)",
-                    raw
-                );
+                let candidates = [
+                    "claude-desktop",
+                    "windsurf",
+                    "cline",
+                    "zed",
+                    "cursor",
+                    "all",
+                ];
+                if let Some(sug) = crate::ui::did_you_mean(raw, &candidates) {
+                    eprintln!("tkr mcp init: unknown agent '{raw}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!(
+                        "tkr mcp init: unknown agent '{}' (expected claude-desktop, windsurf, cline, zed, cursor, or all)",
+                        raw
+                    );
+                }
                 return 2;
             }
         },

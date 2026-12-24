@@ -5,8 +5,10 @@ use std::path::Path;
 
 use serde_json::json;
 
+use crate::completions;
 use crate::router::PRIMARY_BINARIES as SUPPORTED_BINARIES;
 use crate::runner;
+use crate::ui;
 
 use super::rules::{
     AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH, InitOutcome, TOKRIM_TAG, apply_to_file,
@@ -130,11 +132,18 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
             }
         });
 
+    let shell_name = completions::detect_shell();
+    let completions_installed = shell_name.is_some_and(completions::is_installed_for_shell);
+
     if as_json {
         let payload = json!({
             "version": env!("CARGO_PKG_VERSION"),
             "environment": env_kind,
             "noninteractive_path_ok": path_ok,
+            "completions": {
+                "shell": shell_name,
+                "installed": completions_installed,
+            },
             "binaries_found": binaries_found,
             "binaries_total": SUPPORTED_BINARIES.len(),
             "binaries": binaries_json,
@@ -158,64 +167,129 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         return if warnings.is_empty() { 0 } else { 1 };
     }
 
-    println!("tkr {} doctor\n", env!("CARGO_PKG_VERSION"));
+    let p = ui::Palette::for_stdout(false);
+    println!(
+        "{}tkr {} doctor{}\n",
+        p.bold,
+        env!("CARGO_PKG_VERSION"),
+        p.reset
+    );
     if let Some(env_name) = env_kind {
-        println!("Environment: {env_name}");
+        println!("{}Environment:{} {env_name}", p.bold, p.reset);
         if env_name == "ssh" {
             println!(
-                "  [info]  Remote SSH detected — ensure tkr & rules are installed on this host."
+                "  {}[info]{}  Remote SSH detected — ensure tkr & rules are installed on this host.",
+                p.cyan, p.reset
             );
         } else {
             println!(
-                "  [info]  Container/cloud environment detected — add tkr install + init to your setup script."
+                "  {}[info]{}  Container/cloud environment detected — add tkr install + init to your setup script.",
+                p.cyan, p.reset
             );
         }
         println!();
     }
 
     println!(
-        "Upstream binaries in PATH ({}/{} found):",
+        "{}Upstream binaries in PATH ({}/{} found):{}",
+        p.bold,
         binaries_found,
-        SUPPORTED_BINARIES.len()
+        SUPPORTED_BINARIES.len(),
+        p.reset
     );
     for &tool in SUPPORTED_BINARIES {
         match runner::find_upstream_binary(tool) {
-            Some(p) => println!("  [ok]    {:<8} -> {}", tool, p.display()),
-            None => println!("  [miss]  {:<8} not found in PATH", tool),
+            Some(bin_path) => println!(
+                "  {}[ok]{}    {:<8} -> {}",
+                p.green,
+                p.reset,
+                tool,
+                bin_path.display()
+            ),
+            None => println!(
+                "  {}[miss]{}  {:<8} not found in PATH",
+                p.dim, p.reset, tool
+            ),
         }
     }
 
     if let Some(rtk_p) = rtk_bin {
-        println!("\nRTK coexistence ({}):", rtk_p.display());
+        println!(
+            "\n{}RTK coexistence ({}):{}",
+            p.bold,
+            rtk_p.display(),
+            p.reset
+        );
         if let Some(cfg) = rtk_cfg_path {
             if rtk_missing.is_empty() {
                 println!(
-                    "  [ok]    rtk excludes all {} tkr-owned tools ({})",
+                    "  {}[ok]{}    rtk excludes all {} tkr-owned tools ({})",
+                    p.green,
+                    p.reset,
                     rtk::TKR_OWNED_TOOLS.len(),
                     cfg
                 );
             } else {
-                println!("  [warn]  rtk still intercepts: {}", rtk_missing.join(", "));
+                println!(
+                    "  {}[warn]{}  rtk still intercepts: {}",
+                    p.yellow,
+                    p.reset,
+                    rtk_missing.join(", ")
+                );
                 println!("          Fix: tkr init --exclude-rtk");
             }
         }
     }
 
-    println!("\nNon-interactive shell visibility:");
+    println!("\n{}Non-interactive shell visibility:{}", p.bold, p.reset);
     if path_ok {
-        println!("  [ok]    tkr is reachable in non-interactive shell PATH");
+        println!(
+            "  {}[ok]{}    tkr is reachable in non-interactive shell PATH",
+            p.green, p.reset
+        );
     } else {
-        println!("  [warn]  tkr is NOT in non-interactive shell PATH (e.g. .bashrc brew shellenv)");
+        println!(
+            "  {}[warn]{}  tkr is NOT in non-interactive shell PATH (e.g. .bashrc brew shellenv)",
+            p.yellow, p.reset
+        );
         println!("          Fix: tkr init --hook --yes  (or symlink tkr into /usr/local/bin)");
     }
 
-    println!("\nAgent configurations:");
+    println!("\n{}Shell completions:{}", p.bold, p.reset);
+    match shell_name {
+        Some(sh) if completions_installed => {
+            println!("  {}[ok]{}    {sh} completions installed", p.green, p.reset);
+        }
+        Some(sh) => {
+            println!(
+                "  {}[miss]{}  {sh} completions not installed (optional)",
+                p.dim, p.reset
+            );
+            println!("          Fix: tkr completions --install {sh}");
+        }
+        None => {
+            println!(
+                "  {}[info]{}  could not detect shell (run `tkr completions --install <bash|zsh|fish>`)",
+                p.dim, p.reset
+            );
+        }
+    }
+
+    println!("\n{}Agent configurations:{}", p.bold, p.reset);
     for (name, status, hook_state, fix) in &agent_rows {
         let hook_note = match hook_state.as_deref() {
             Some(h) => format!(", hook: {h}"),
             None => String::new(),
         };
-        println!("  {:<12} {}{}", name, status, hook_note);
+        let status_color = match status.as_str() {
+            "configured" => p.green,
+            "not detected" => p.dim,
+            _ => p.yellow,
+        };
+        println!(
+            "  {:<12} {}{}{}{}",
+            name, status_color, status, p.reset, hook_note
+        );
         if name == "codex" && hook_state.as_deref() == Some("ok") {
             println!("               Note: run `/hooks` once in Codex to trust tokrim's hook");
         }
@@ -225,7 +299,7 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
     }
 
     if let Some(proj) = project_agents_status {
-        println!("\nProject AGENTS.md: {proj}");
+        println!("\n{}Project AGENTS.md:{} {proj}", p.bold, p.reset);
     }
 
     0

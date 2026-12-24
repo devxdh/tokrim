@@ -9,6 +9,7 @@
 //!
 //! [`init`], [`hook`], and [`completions`] handle agent setup, `PreToolUse` rewriting, and shell scripts.
 
+pub mod audit;
 pub mod completions;
 pub mod dedup;
 pub mod hook;
@@ -20,4 +21,5 @@ pub mod runner;
 pub mod spill;
 pub mod stats;
 pub mod transformer;
+pub mod ui;
 pub mod update;
