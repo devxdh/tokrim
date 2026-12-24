@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.1](https://github.com/devxdh/tokrim/compare/v1.22.0...v1.22.1) (2026-12-24)
+
+
+### Performance Improvements
+
+* tighten gh pr list, cargo passing line, and dedup notice + add Claude Opus report ([#137](https://github.com/devxdh/tokrim/issues/137)) ([c84101a](https://github.com/devxdh/tokrim/commit/c84101a8ea3e7850ea157ba2cf91cf3680a59271))
+
 ## [1.22.0](https://github.com/devxdh/tokrim/compare/v1.21.0...v1.22.0) (2026-12-24)
 
 
