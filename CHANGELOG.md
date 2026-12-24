@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.0](https://github.com/devxdh/tokrim/compare/v1.23.0...v1.24.0) (2026-12-24)
+
+
+### Features
+
+* add MIT PostToolUse, declarative TOML filters, tkr discover, and CI bench checks ([#141](https://github.com/devxdh/tokrim/issues/141)) ([0e32727](https://github.com/devxdh/tokrim/commit/0e32727b5ad38f379a13450a95773c03a99f9d2a))
+
 ## [1.23.0](https://github.com/devxdh/tokrim/compare/v1.22.1...v1.23.0) (2026-12-24)
 
 
