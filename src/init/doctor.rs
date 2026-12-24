@@ -21,12 +21,27 @@ pub fn run_doctor() -> i32 {
     run_doctor_with_args(&[])
 }
 
-/// Runs `tkr doctor [--json] [--quiet|-q]` to verify upstream binaries, environment, and active
-/// agent setups across all 6 supported agents (`antigravity`, `claude-code`, `codex`, `opencode`,
-/// `cursor`, `windsurf`).
+/// Runs `tkr doctor [--fix] [--dry-run] [--json] [--quiet|-q]` to verify upstream binaries,
+/// environment, and active agent setups across all supported agents.
 pub fn run_doctor_with_args(args: &[String]) -> i32 {
+    if args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
+        println!(
+            "Usage: tkr doctor [--fix] [--dry-run] [--json] [--quiet|-q]\n\n\
+             Checks upstream tools, shell PATH, Tab completions, rtk coexistence, and agent setup.\n\n\
+             Options:\n  \
+               --fix      Auto-repair stale rules/hooks (existing agents only), rtk exclusions, and completions\n  \
+               --dry-run  Preview what --fix would do without changing files\n  \
+               --json     Print machine-readable JSON output\n  \
+               -q, --quiet  Print only warnings and exit non-zero if any exist\n  \
+               -h, --help   Print help"
+        );
+        return 0;
+    }
+
     let as_json = args.iter().any(|a| a == "--json");
     let quiet = args.iter().any(|a| matches!(a.as_str(), "--quiet" | "-q"));
+    let do_fix = args.iter().any(|a| a == "--fix");
+    let dry_run = args.iter().any(|a| a == "--dry-run");
 
     let env_kind = detect_environment();
     let path_ok = is_tkr_in_noninteractive_shell();
@@ -300,6 +315,118 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
 
     if let Some(proj) = project_agents_status {
         println!("\n{}Project AGENTS.md:{} {proj}", p.bold, p.reset);
+    }
+
+    let has_stale_agents = agent_rows
+        .iter()
+        .any(|(_, status, _, _)| status.starts_with("outdated") || status.contains("legacy"));
+    let has_missing_rtk = !rtk_missing.is_empty();
+    let has_missing_completions = shell_name.is_some() && !completions_installed;
+    let has_fixable = has_stale_agents || has_missing_rtk || has_missing_completions;
+
+    if do_fix {
+        println!("\n{}Auto-fix:{}", p.bold, p.reset);
+        let mut fixed_any = false;
+        let mut failed_any = false;
+
+        if has_stale_agents {
+            fixed_any = true;
+            if dry_run {
+                println!(
+                    "  {}[dry-run]{} would refresh rules/hooks for already-configured agents",
+                    p.cyan, p.reset
+                );
+            } else {
+                let mut init_args = vec!["--upgrade-existing".to_string(), "--yes".to_string()];
+                if agent_rows
+                    .iter()
+                    .any(|(_, _, hook, _)| hook.as_deref() == Some("off"))
+                {
+                    init_args.push("--hook".to_string());
+                }
+                let rc = super::run_init(&init_args);
+                if rc == 0 {
+                    println!(
+                        "  {}[ok]{}    refreshed rules for already-configured agents",
+                        p.green, p.reset
+                    );
+                } else {
+                    println!(
+                        "  {}[err]{}   failed to refresh agent rules",
+                        p.red, p.reset
+                    );
+                    failed_any = true;
+                }
+            }
+        }
+
+        if has_missing_rtk {
+            fixed_any = true;
+            if dry_run {
+                println!(
+                    "  {}[dry-run]{} would update rtk config to exclude tkr-owned tools",
+                    p.cyan, p.reset
+                );
+            } else {
+                let rc = super::run_init(&["--exclude-rtk".to_string(), "--yes".to_string()]);
+                if rc == 0 {
+                    println!(
+                        "  {}[ok]{}    updated rtk exclusions for tkr-owned tools",
+                        p.green, p.reset
+                    );
+                } else {
+                    println!(
+                        "  {}[err]{}   failed to update rtk exclusions",
+                        p.red, p.reset
+                    );
+                    failed_any = true;
+                }
+            }
+        }
+
+        if has_missing_completions && let Some(sh) = shell_name {
+            fixed_any = true;
+            match completions::install_for_shell(sh, dry_run) {
+                Ok(path) if dry_run => {
+                    println!(
+                        "  {}[dry-run]{} would install {sh} Tab completions to {}",
+                        p.cyan,
+                        p.reset,
+                        path.display()
+                    );
+                }
+                Ok(path) => {
+                    println!(
+                        "  {}[ok]{}    installed {sh} Tab completions ({})",
+                        p.green,
+                        p.reset,
+                        path.display()
+                    );
+                }
+                Err(msg) => {
+                    println!(
+                        "  {}[err]{}   could not install {sh} completions: {msg}",
+                        p.red, p.reset
+                    );
+                    failed_any = true;
+                }
+            }
+        }
+
+        if !fixed_any {
+            println!(
+                "  {}[ok]{}    nothing to fix — everything looks good",
+                p.green, p.reset
+            );
+        }
+        return if failed_any { 1 } else { 0 };
+    }
+
+    if has_fixable {
+        println!(
+            "\nTip: run {}tkr doctor --fix{} to repair these automatically (add --dry-run to preview).",
+            p.bold, p.reset
+        );
     }
 
     0
