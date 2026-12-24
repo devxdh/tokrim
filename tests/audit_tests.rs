@@ -27,6 +27,7 @@ fn default_opts(dir: PathBuf) -> AuditOptions {
         share: false,
         json: false,
         no_color: true,
+        out_path: None,
         rate: RateSpec::default(),
         timeout_secs: Some(5),
         file: None,
@@ -103,7 +104,7 @@ fn renders_human_share_and_json_reports() {
     assert!(human.contains("Sample: git log -n 40"));
     assert!(human.contains("cargo check"));
     assert!(human.contains("cargo test"));
-    assert!(human.contains("Also installed & supported"));
+    assert!(human.contains("Also detected in this repo"));
     assert!(human.contains("docker"));
     assert!(human.contains("tkr audit --checks --with-tests"));
     assert!(human.contains("tkr init --hook"));
@@ -139,6 +140,51 @@ fn skips_checks_and_tests_by_default_on_non_git_dir() {
     assert!(report.skipped.iter().any(|s| s.label == "cargo test"));
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn detects_repo_signals_without_leaking_unrelated_tools() {
+    let dir = make_temp_dir("signals");
+    fs::create_dir_all(dir.join(".git")).unwrap();
+    fs::write(
+        dir.join(".git").join("config"),
+        "[remote \"origin\"]\n\turl = https://github.com/acme/demo.git\n",
+    )
+    .unwrap();
+    fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+    fs::write(dir.join("Dockerfile"), "FROM rust:1.80\n").unwrap();
+    fs::write(
+        dir.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\n[tool.ruff]\nline-length = 100\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("package.json"),
+        r#"{"scripts":{"test":"vitest"},"devDependencies":{"vitest":"^1.0","eslint":"^9.0"}}"#,
+    )
+    .unwrap();
+
+    let sig = tokrim::audit::RepoSignals::detect(&dir);
+    assert!(sig.git && sig.is_github && !sig.is_gitlab);
+    assert!(sig.rust && sig.docker && !sig.k8s && !sig.terraform);
+    assert!(sig.python && sig.python_ruff && !sig.python_mypy);
+    assert!(sig.js_ts && sig.has_npm_test && sig.vitest && sig.eslint && !sig.jest);
+
+    // Ensure a plain Cargo repo never reports docker/kubectl/glab as skipped.
+    let rust_only = make_temp_dir("rust-only");
+    fs::write(rust_only.join("Cargo.toml"), "[package]\nname = \"solo\"\n").unwrap();
+    let report = run_audit_in_dir(&default_opts(rust_only.clone()));
+    assert!(!report.skipped.iter().any(|s| s.label.starts_with("docker")));
+    assert!(
+        !report
+            .skipped
+            .iter()
+            .any(|s| s.label.starts_with("kubectl"))
+    );
+    assert!(!report.skipped.iter().any(|s| s.label.starts_with("gh ")));
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&rust_only);
 }
 
 #[test]

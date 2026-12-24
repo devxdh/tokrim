@@ -44,6 +44,7 @@ pub struct AuditOptions {
     pub share: bool,
     pub json: bool,
     pub no_color: bool,
+    pub out_path: Option<PathBuf>,
     pub rate: RateSpec,
     pub timeout_secs: Option<u64>,
     pub file: Option<PathBuf>,
@@ -134,15 +135,26 @@ pub fn run_audit(args: &[String]) -> i32 {
     let report = run_audit_with_options(&opts);
     let show_sample = opts.sample || opts.file.is_some() || opts.custom_cmd.is_some();
 
-    if opts.json {
-        println!("{}", render_json(&report, show_sample));
+    let output = if opts.json {
+        format!("{}\n", render_json(&report, show_sample))
     } else if opts.share {
-        print!("{}", render_share_markdown(&report));
+        render_share_markdown(&report)
     } else {
-        let use_color = !opts.no_color
+        let use_color = opts.out_path.is_none()
+            && !opts.no_color
             && io::stdout().is_terminal()
             && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
-        print!("{}", render_human(&report, show_sample, use_color));
+        render_human(&report, show_sample, use_color)
+    };
+
+    if let Some(ref path) = opts.out_path {
+        if let Err(e) = std::fs::write(path, &output) {
+            eprintln!("tkr audit: failed to write {}: {e}", path.display());
+            return 1;
+        }
+        println!("Saved audit report to {}", path.display());
+    } else {
+        print!("{output}");
     }
 
     0
@@ -151,11 +163,11 @@ pub fn run_audit(args: &[String]) -> i32 {
 fn print_help() {
     println!(
         "Usage:\n  \
-           tkr audit [path] [--checks] [--with-tests] [--online] [--sample] [--share] [--rate <$/1M|preset>] [--timeout <secs>] [--json] [--no-color]\n  \
-           tkr audit --file <path> [--rate <$/1M|preset>] [--share] [--json] [--no-color]\n  \
+           tkr audit [path] [--checks] [--with-tests] [--online] [--sample] [--share] [--out <path>] [--rate <$/1M|preset>] [--timeout <secs>] [--json] [--no-color]\n  \
+           tkr audit --file <path> [--rate <$/1M|preset>] [--share] [--out <path>] [--json] [--no-color]\n  \
            tkr audit -- <command> [args...]\n\n\
          Runs fast read-only commands on a local repo and shows how much output tkr cuts.\n\
-         Default mode does not write .raw files, create caches, or change stats.tsv.\n\n\
+         Default mode does not write files, create caches, or change stats.tsv.\n\n\
          Options:\n  \
            --checks          Also run static linters/typecheckers (cargo check, ruff, mypy, go vet, tsc, eslint, oxlint, biome)\n  \
            --with-tests      Also run detected test suites (runs repo code; may write caches like target/)\n  \
@@ -163,6 +175,7 @@ fn print_help() {
            --file <path>     Measure compaction on a saved log, JSON, or HTML file\n  \
            --sample          Show a short before/after snippet of the biggest saver\n  \
            --share           Print a copy-pasteable Markdown summary table\n  \
+           --out <path>      Save the report to a file (works with --share, --json, or plain text)\n  \
            --rate <val>      Uncached $/1M input tokens or preset (helium, sonnet, opus, etc.)\n  \
            --timeout <secs>  Override per-command timeout in seconds\n  \
            --json            Print machine-readable JSON output\n  \
@@ -191,6 +204,7 @@ fn parse_args(args: &[String]) -> Result<AuditOptions, String> {
     let mut share = false;
     let mut json = false;
     let mut no_color = false;
+    let mut out_path = None;
     let mut timeout_secs = None;
     let mut rate = RateSpec::default();
     let mut file = None;
@@ -215,6 +229,13 @@ fn parse_args(args: &[String]) -> Result<AuditOptions, String> {
             "--share" => share = true,
             "--json" => json = true,
             "--no-color" => no_color = true,
+            "--out" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or_else(|| "missing value for --out".to_string())?;
+                out_path = Some(PathBuf::from(val));
+                i += 1;
+            }
             "--file" => {
                 let val = args
                     .get(i + 1)
@@ -235,6 +256,9 @@ fn parse_args(args: &[String]) -> Result<AuditOptions, String> {
                     .ok_or_else(|| "missing value for --timeout".to_string())?;
                 timeout_secs = Some(parse_timeout(val)?);
                 i += 1;
+            }
+            _ if arg.starts_with("--out=") => {
+                out_path = Some(PathBuf::from(&arg["--out=".len()..]));
             }
             _ if arg.starts_with("--file=") => {
                 file = Some(PathBuf::from(&arg["--file=".len()..]));
@@ -268,6 +292,7 @@ fn parse_args(args: &[String]) -> Result<AuditOptions, String> {
         share,
         json,
         no_color,
+        out_path,
         rate,
         timeout_secs,
         file,
@@ -275,74 +300,216 @@ fn parse_args(args: &[String]) -> Result<AuditOptions, String> {
     })
 }
 
+/// Signals discovered from project files without running any repo code.
+#[derive(Debug, Default, Clone)]
+pub struct RepoSignals {
+    pub git: bool,
+    pub is_github: bool,
+    pub is_gitlab: bool,
+    pub gh_actions: bool,
+    pub rust: bool,
+    pub python: bool,
+    pub python_ruff: bool,
+    pub python_mypy: bool,
+    pub python_pytest: bool,
+    pub js_ts: bool,
+    pub typescript: bool,
+    pub bun: bool,
+    pub has_npm_test: bool,
+    pub eslint: bool,
+    pub oxlint: bool,
+    pub biome: bool,
+    pub prettier: bool,
+    pub vitest: bool,
+    pub jest: bool,
+    pub go: bool,
+    pub golangci_lint: bool,
+    pub docker: bool,
+    pub k8s: bool,
+    pub terraform: bool,
+    pub cpp: bool,
+    pub make: bool,
+    pub jvm: bool,
+}
+
+impl RepoSignals {
+    /// Inspects standard project files and directories in `dir`.
+    pub fn detect(dir: &Path) -> Self {
+        let mut s = Self {
+            git: dir.join(".git").exists(),
+            ..Default::default()
+        };
+        if s.git
+            && let Ok(cfg) = std::fs::read_to_string(dir.join(".git").join("config"))
+        {
+            let lower = cfg.to_ascii_lowercase();
+            s.is_github = lower.contains("github.com");
+            s.is_gitlab = lower.contains("gitlab.com");
+        }
+        s.gh_actions = dir.join(".github").join("workflows").is_dir();
+        s.rust = dir.join("Cargo.toml").exists();
+
+        let pyproject_text = std::fs::read_to_string(dir.join("pyproject.toml")).ok();
+        s.python = pyproject_text.is_some()
+            || dir.join("pytest.ini").exists()
+            || dir.join("setup.py").exists()
+            || dir.join("requirements.txt").exists();
+        if s.python {
+            let py_lower = pyproject_text
+                .as_deref()
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            s.python_ruff = py_lower.contains("[tool.ruff]")
+                || dir.join("ruff.toml").exists()
+                || dir.join(".ruff.toml").exists();
+            s.python_mypy = py_lower.contains("[tool.mypy]")
+                || dir.join("mypy.ini").exists()
+                || dir.join(".mypy.ini").exists();
+            s.python_pytest = py_lower.contains("[tool.pytest")
+                || dir.join("pytest.ini").exists()
+                || dir.join("conftest.py").exists()
+                || dir.join("tests").is_dir();
+        }
+
+        s.typescript = dir.join("tsconfig.json").exists();
+        s.bun = dir.join("bun.lock").exists() || dir.join("bun.lockb").exists();
+        if let Ok(pkg_text) = std::fs::read_to_string(dir.join("package.json")) {
+            s.js_ts = true;
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&pkg_text) {
+                if let Some(test_cmd) = val
+                    .get("scripts")
+                    .and_then(|sc| sc.get("test"))
+                    .and_then(|v| v.as_str())
+                {
+                    s.has_npm_test =
+                        !test_cmd.trim().is_empty() && !test_cmd.contains("no test specified");
+                }
+                let has_dep = |name: &str| {
+                    val.get("dependencies").and_then(|d| d.get(name)).is_some()
+                        || val
+                            .get("devDependencies")
+                            .and_then(|d| d.get(name))
+                            .is_some()
+                };
+                s.eslint = has_dep("eslint");
+                s.oxlint = has_dep("oxlint");
+                s.biome = has_dep("@biomejs/biome");
+                s.prettier = has_dep("prettier");
+                s.vitest = has_dep("vitest");
+                s.jest = has_dep("jest");
+            }
+        }
+        s.eslint = s.eslint
+            || dir.join("eslint.config.js").exists()
+            || dir.join("eslint.config.mjs").exists()
+            || dir.join("eslint.config.ts").exists()
+            || dir.join(".eslintrc.json").exists()
+            || dir.join(".eslintrc.js").exists();
+        s.oxlint = s.oxlint || dir.join(".oxlintrc.json").exists();
+        s.biome = s.biome || dir.join("biome.json").exists() || dir.join("biome.jsonc").exists();
+        s.prettier = s.prettier
+            || dir.join(".prettierrc").exists()
+            || dir.join(".prettierrc.json").exists()
+            || dir.join("prettier.config.js").exists();
+        s.vitest = s.vitest
+            || dir.join("vitest.config.ts").exists()
+            || dir.join("vitest.config.js").exists();
+        s.jest =
+            s.jest || dir.join("jest.config.js").exists() || dir.join("jest.config.ts").exists();
+
+        s.go = dir.join("go.mod").exists();
+        s.golangci_lint = dir.join(".golangci.yml").exists() || dir.join(".golangci.yaml").exists();
+
+        s.docker = dir.join("Dockerfile").exists()
+            || dir.join("Containerfile").exists()
+            || dir.join("docker-compose.yml").exists()
+            || dir.join("docker-compose.yaml").exists()
+            || dir.join("compose.yml").exists()
+            || dir.join("compose.yaml").exists();
+
+        s.k8s = dir.join("Chart.yaml").exists()
+            || dir.join("kustomization.yaml").exists()
+            || dir.join("kustomization.yml").exists()
+            || dir.join("k8s").is_dir()
+            || dir.join("kubernetes").is_dir()
+            || dir.join("helm").is_dir()
+            || dir.join("charts").is_dir();
+
+        s.terraform = dir.join(".terraform").is_dir()
+            || std::fs::read_dir(dir).ok().is_some_and(|entries| {
+                entries.flatten().any(|e| {
+                    e.path()
+                        .extension()
+                        .is_some_and(|ext| ext == "tf" || ext == "tofu")
+                })
+            });
+
+        s.cpp = dir.join("CMakeLists.txt").exists();
+        s.make = dir.join("Makefile").exists() || dir.join("GNUmakefile").exists();
+        s.jvm = dir.join("pom.xml").exists()
+            || dir.join("build.gradle").exists()
+            || dir.join("build.gradle.kts").exists();
+        s
+    }
+
+    /// Returns short project-kind labels for the header and JSON output.
+    pub fn kind_labels(&self) -> Vec<String> {
+        let mut kinds = Vec::new();
+        if self.git {
+            kinds.push("git".to_string());
+        }
+        if self.rust {
+            kinds.push("rust".to_string());
+        }
+        if self.python {
+            kinds.push("python".to_string());
+        }
+        if self.js_ts {
+            kinds.push("js/ts".to_string());
+        }
+        if self.typescript {
+            kinds.push("typescript".to_string());
+        }
+        if self.go {
+            kinds.push("go".to_string());
+        }
+        if self.docker {
+            kinds.push("docker".to_string());
+        }
+        if self.k8s {
+            kinds.push("k8s".to_string());
+        }
+        if self.terraform {
+            kinds.push("terraform".to_string());
+        }
+        if self.cpp {
+            kinds.push("c/c++".to_string());
+        }
+        if self.jvm {
+            kinds.push("jvm".to_string());
+        }
+        kinds
+    }
+}
+
 /// Detects project types present in `dir`.
 pub fn detect_project_kinds(dir: &Path) -> Vec<String> {
-    let mut kinds = Vec::new();
-    if dir.join(".git").exists() {
-        kinds.push("git".to_string());
-    }
-    if dir.join("Cargo.toml").exists() {
-        kinds.push("rust".to_string());
-    }
-    if dir.join("pyproject.toml").exists()
-        || dir.join("pytest.ini").exists()
-        || dir.join("setup.py").exists()
-        || dir.join("requirements.txt").exists()
-    {
-        kinds.push("python".to_string());
-    }
-    if dir.join("package.json").exists() {
-        kinds.push("js/ts".to_string());
-    }
-    if dir.join("tsconfig.json").exists() {
-        kinds.push("typescript".to_string());
-    }
-    if dir.join("go.mod").exists() {
-        kinds.push("go".to_string());
-    }
-    if dir.join("CMakeLists.txt").exists() {
-        kinds.push("c/c++".to_string());
-    }
-    if dir.join("pom.xml").exists()
-        || dir.join("build.gradle").exists()
-        || dir.join("build.gradle.kts").exists()
-    {
-        kinds.push("jvm".to_string());
-    }
-    kinds
+    RepoSignals::detect(dir).kind_labels()
 }
 
 fn s(items: &[&str]) -> Vec<String> {
     items.iter().map(|v| (*v).to_string()).collect()
 }
 
-fn has_real_npm_test_script(dir: &Path) -> bool {
-    let pkg = dir.join("package.json");
-    let Ok(text) = std::fs::read_to_string(pkg) else {
-        return false;
-    };
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return false;
-    };
-    let Some(test_cmd) = val
-        .get("scripts")
-        .and_then(|s| s.get("test"))
-        .and_then(|v| v.as_str())
-    else {
-        return false;
-    };
-    !test_cmd.trim().is_empty() && !test_cmd.contains("no test specified")
-}
-
 fn build_plan(
     dir: &Path,
-    kinds: &[String],
+    sig: &RepoSignals,
     opts: &AuditOptions,
 ) -> (Vec<PlannedCmd>, Vec<SkippedEntry>) {
     let mut cmds = Vec::new();
     let mut skipped = Vec::new();
 
-    if kinds.iter().any(|k| k == "git") {
+    if sig.git {
         cmds.push(PlannedCmd {
             label: "git status".to_string(),
             tool: TargetTool::Git,
@@ -429,7 +596,7 @@ fn build_plan(
 
     // Static checks / linters (--checks)
     let mut check_candidates = Vec::new();
-    if kinds.iter().any(|k| k == "rust") {
+    if sig.rust {
         let check_args = if dir.join("Cargo.lock").exists() {
             s(&["check", "--locked"])
         } else {
@@ -445,8 +612,8 @@ fn build_plan(
             may_write_cache: true,
         });
     }
-    if kinds.iter().any(|k| k == "python") {
-        if runner::find_upstream_binary("ruff").is_some() {
+    if sig.python {
+        if sig.python_ruff && runner::find_upstream_binary("ruff").is_some() {
             check_candidates.push(PlannedCmd {
                 label: "ruff check --no-cache .".to_string(),
                 tool: TargetTool::Ruff,
@@ -457,7 +624,7 @@ fn build_plan(
                 may_write_cache: false,
             });
         }
-        if runner::find_upstream_binary("mypy").is_some() {
+        if sig.python_mypy && runner::find_upstream_binary("mypy").is_some() {
             check_candidates.push(PlannedCmd {
                 label: "mypy --no-incremental .".to_string(),
                 tool: TargetTool::Mypy,
@@ -469,7 +636,7 @@ fn build_plan(
             });
         }
     }
-    if kinds.iter().any(|k| k == "go") {
+    if sig.go {
         check_candidates.push(PlannedCmd {
             label: "go vet ./...".to_string(),
             tool: TargetTool::Go,
@@ -480,7 +647,7 @@ fn build_plan(
             may_write_cache: false,
         });
     }
-    if kinds.iter().any(|k| k == "typescript") && runner::find_upstream_binary("tsc").is_some() {
+    if sig.typescript && runner::find_upstream_binary("tsc").is_some() {
         check_candidates.push(PlannedCmd {
             label: "tsc --noEmit".to_string(),
             tool: TargetTool::Tsc,
@@ -491,8 +658,8 @@ fn build_plan(
             may_write_cache: false,
         });
     }
-    if kinds.iter().any(|k| k == "js/ts") {
-        if runner::find_upstream_binary("oxlint").is_some() {
+    if sig.js_ts {
+        if sig.oxlint && runner::find_upstream_binary("oxlint").is_some() {
             check_candidates.push(PlannedCmd {
                 label: "oxlint .".to_string(),
                 tool: TargetTool::Oxlint,
@@ -503,7 +670,7 @@ fn build_plan(
                 may_write_cache: false,
             });
         }
-        if runner::find_upstream_binary("eslint").is_some() {
+        if sig.eslint && runner::find_upstream_binary("eslint").is_some() {
             check_candidates.push(PlannedCmd {
                 label: "eslint .".to_string(),
                 tool: TargetTool::Eslint,
@@ -514,7 +681,7 @@ fn build_plan(
                 may_write_cache: false,
             });
         }
-        if runner::find_upstream_binary("biome").is_some() {
+        if sig.biome && runner::find_upstream_binary("biome").is_some() {
             check_candidates.push(PlannedCmd {
                 label: "biome check .".to_string(),
                 tool: TargetTool::Biome,
@@ -540,7 +707,7 @@ fn build_plan(
 
     // Test suites (--with-tests)
     let mut test_candidates = Vec::new();
-    if kinds.iter().any(|k| k == "rust") {
+    if sig.rust {
         let test_args = if dir.join("Cargo.lock").exists() {
             s(&["test", "--locked"])
         } else {
@@ -556,7 +723,7 @@ fn build_plan(
             may_write_cache: true,
         });
     }
-    if kinds.iter().any(|k| k == "python") {
+    if sig.python && sig.python_pytest {
         test_candidates.push(PlannedCmd {
             label: "pytest".to_string(),
             tool: TargetTool::Pytest,
@@ -567,7 +734,7 @@ fn build_plan(
             may_write_cache: false,
         });
     }
-    if kinds.iter().any(|k| k == "go") {
+    if sig.go {
         test_candidates.push(PlannedCmd {
             label: "go test ./...".to_string(),
             tool: TargetTool::Go,
@@ -578,7 +745,7 @@ fn build_plan(
             may_write_cache: false,
         });
     }
-    if kinds.iter().any(|k| k == "js/ts") && has_real_npm_test_script(dir) {
+    if sig.js_ts && sig.has_npm_test {
         test_candidates.push(PlannedCmd {
             label: "npm test".to_string(),
             tool: TargetTool::Npm,
@@ -601,9 +768,9 @@ fn build_plan(
         }
     }
 
-    // Online / daemon read-only tools (--online)
+    // Online / daemon read-only tools (--online) — only when the repo actually uses them
     let mut online_candidates = Vec::new();
-    if kinds.iter().any(|k| k == "git") && runner::find_upstream_binary("gh").is_some() {
+    if (sig.is_github || sig.gh_actions) && runner::find_upstream_binary("gh").is_some() {
         online_candidates.push(PlannedCmd {
             label: "gh pr list".to_string(),
             tool: TargetTool::Gh,
@@ -623,7 +790,7 @@ fn build_plan(
             may_write_cache: false,
         });
     }
-    if runner::find_upstream_binary("docker").is_some() {
+    if sig.docker && runner::find_upstream_binary("docker").is_some() {
         online_candidates.push(PlannedCmd {
             label: "docker ps".to_string(),
             tool: TargetTool::Docker,
@@ -643,7 +810,7 @@ fn build_plan(
             may_write_cache: false,
         });
     }
-    if runner::find_upstream_binary("kubectl").is_some() {
+    if sig.k8s && runner::find_upstream_binary("kubectl").is_some() {
         online_candidates.push(PlannedCmd {
             label: "kubectl get pods".to_string(),
             tool: TargetTool::Kubectl,
@@ -669,33 +836,48 @@ fn build_plan(
     (cmds, skipped)
 }
 
-fn find_also_available(ran_or_skipped: &BTreeSet<String>) -> Vec<String> {
-    let candidates = [
-        "glab",
-        "terraform",
-        "tofu",
-        "aws",
-        "gcloud",
-        "az",
-        "golangci-lint",
-        "vitest",
-        "jest",
-        "bun",
-        "prettier",
-        "oxfmt",
-        "mvn",
-        "gradle",
-        "ctest",
-        "ninja",
-        "curl",
-        "wget",
-    ];
-    candidates
-        .iter()
+fn find_also_available(sig: &RepoSignals, ran_or_skipped: &BTreeSet<String>) -> Vec<String> {
+    let mut relevant: Vec<&str> = Vec::new();
+    if sig.is_gitlab {
+        relevant.push("glab");
+    }
+    if sig.terraform {
+        relevant.push("terraform");
+        relevant.push("tofu");
+    }
+    if sig.golangci_lint {
+        relevant.push("golangci-lint");
+    }
+    if sig.vitest {
+        relevant.push("vitest");
+    }
+    if sig.jest {
+        relevant.push("jest");
+    }
+    if sig.bun {
+        relevant.push("bun");
+    }
+    if sig.prettier {
+        relevant.push("prettier");
+    }
+    if sig.jvm {
+        relevant.push("mvn");
+        relevant.push("gradle");
+    }
+    if sig.cpp {
+        relevant.push("ctest");
+        relevant.push("ninja");
+    }
+    if sig.make {
+        relevant.push("make");
+    }
+
+    relevant
+        .into_iter()
         .filter(|name| {
-            !ran_or_skipped.contains(**name) && runner::find_upstream_binary(name).is_some()
+            !ran_or_skipped.contains(*name) && runner::find_upstream_binary(name).is_some()
         })
-        .map(|name| (*name).to_string())
+        .map(str::to_string)
         .collect()
 }
 
@@ -871,8 +1053,9 @@ fn run_custom_cmd_audit(custom: &[String], opts: &AuditOptions) -> AuditReport {
 /// Runs the directory audit in `opts.dir` and returns the collected report.
 pub fn run_audit_in_dir(opts: &AuditOptions) -> AuditReport {
     let start = Instant::now();
-    let detected = detect_project_kinds(&opts.dir);
-    let (cmds, mut skipped) = build_plan(&opts.dir, &detected, opts);
+    let sig = RepoSignals::detect(&opts.dir);
+    let detected = sig.kind_labels();
+    let (cmds, mut skipped) = build_plan(&opts.dir, &sig, opts);
     let mut entries = Vec::new();
     let mut seen_tools = BTreeSet::new();
     let mut may_write_cache_tools = Vec::new();
@@ -983,7 +1166,7 @@ pub fn run_audit_in_dir(opts: &AuditOptions) -> AuditReport {
         rate: opts.rate.clone(),
         entries,
         skipped,
-        also_available: find_also_available(&seen_tools),
+        also_available: find_also_available(&sig, &seen_tools),
     }
 }
 
@@ -1191,12 +1374,12 @@ pub fn render_human(report: &AuditReport, show_sample: bool, use_color: bool) ->
     ));
     if report.may_write_cache_tools.is_empty() {
         out.push_str(&format!(
-            "{dim}Scanned in {:.1}s. Nothing was saved to stats.tsv or .raw.{reset}\n\n",
+            "{dim}Checked in {:.1}s. No files were written and your stats history was not changed.{reset}\n\n",
             report.elapsed_ms as f64 / 1000.0
         ));
     } else {
         out.push_str(&format!(
-            "{dim}Scanned in {:.1}s. Nothing saved to stats.tsv or .raw. Note: {} may write local build/cache dirs.{reset}\n\n",
+            "{dim}Checked in {:.1}s. Stats history was not changed. Note: {} may write local build/cache folders.{reset}\n\n",
             report.elapsed_ms as f64 / 1000.0,
             report.may_write_cache_tools.join(", ")
         ));
@@ -1214,15 +1397,15 @@ pub fn render_human(report: &AuditReport, show_sample: bool, use_color: bool) ->
             .clamp(10, 32);
 
         out.push_str(&format!(
-            "  {dim}{:<label_w$}  {:>9}  {:>9}  {:>6}  {:>10}  {}{reset}\n",
-            "Command", "Raw", "tkr", "Saved", "Est. tok", "Kept / detail"
+            "  {dim}{:<label_w$}  {:>9}  {:>9}  {:>8}  {:>10}  {}{reset}\n",
+            "Command", "Original", "With tkr", "Smaller", "Tokens", "What changed"
         ));
         out.push_str(&format!(
             "  {dim}{}  {}  {}  {}  {}  {}{reset}\n",
             "─".repeat(label_w),
             "─────────",
             "─────────",
-            "──────",
+            "────────",
             "──────────",
             "────────────────────"
         ));
@@ -1245,7 +1428,7 @@ pub fn render_human(report: &AuditReport, show_sample: bool, use_color: bool) ->
                 dim
             };
             out.push_str(&format!(
-                "  {:<label_w$}  {:>9}  {:>9}  {pct_color}{:>5}%{reset}  {:>10}  {dim}{}{reset}\n",
+                "  {:<label_w$}  {:>9}  {:>9}  {pct_color}{:>7}%{reset}  {:>10}  {dim}{}{reset}\n",
                 entry.label,
                 stats::fmt_bytes(entry.raw_bytes as u64),
                 stats::fmt_bytes(entry.compacted_bytes as u64),
@@ -1265,11 +1448,11 @@ pub fn render_human(report: &AuditReport, show_sample: bool, use_color: bool) ->
             "─".repeat(label_w),
             "─────────",
             "─────────",
-            "──────",
+            "────────",
             "──────────"
         ));
         out.push_str(&format!(
-            "  {bold}{:<label_w$}  {:>9}  {:>9}  {green}{:>5}%{reset}{bold}  {:>10}{reset}\n\n",
+            "  {bold}{:<label_w$}  {:>9}  {:>9}  {green}{:>7}%{reset}{bold}  {:>10}{reset}\n\n",
             "Total",
             stats::fmt_bytes(total_raw),
             stats::fmt_bytes(total_tkr),
@@ -1278,15 +1461,15 @@ pub fn render_human(report: &AuditReport, show_sample: bool, use_color: bool) ->
         ));
 
         out.push_str(&format!(
-            "  Estimated savings: {bold}~{} tokens{reset} per pass ({dim}bytes / 4{reset})\n",
+            "  Less text to read: {bold}~{} fewer tokens{reset} each time ({dim}estimated as saved bytes / 4{reset})\n",
             stats::fmt_tokens(total_tok)
         ));
         out.push_str(&format!(
-            "  Rough cost saved:  {bold}~${usd_per_100:.3}{reset} per 100 passes ({dim}{}{reset})\n",
+            "  Rough cost saved:  {bold}~${usd_per_100:.2}{reset} per 100 runs ({dim}{}{reset})\n",
             stats::fmt_rate(&report.rate)
         ));
         out.push_str(
-            "  What stays intact: exit codes, errors, matches, and a local .raw backup whenever output is trimmed.\n",
+            "  Safety net:        errors, code matches, and exit codes stay intact. Full output is saved locally if trimmed.\n",
         );
 
         if show_sample
@@ -1324,7 +1507,7 @@ pub fn render_human(report: &AuditReport, show_sample: bool, use_color: bool) ->
 
     if !report.also_available.is_empty() {
         out.push_str(&format!(
-            "\n{bold}Also installed & supported{reset}\n  {dim}{}{reset}\n",
+            "\n{bold}Also detected in this repo{reset}\n  {dim}{}{reset}\n",
             report.also_available.join(", ")
         ));
     }
@@ -1354,7 +1537,7 @@ pub fn render_human(report: &AuditReport, show_sample: bool, use_color: bool) ->
     }
     if !show_sample && !report.entries.is_empty() {
         out.push_str(&format!(
-            "Tip: add {bold}--sample{reset} to inspect a before/after snippet, or {bold}--share{reset} for a Markdown table.\n"
+            "Tip: add {bold}--sample{reset} to see a before/after example, or {bold}--share --out audit.md{reset} to save a Markdown report.\n"
         ));
     }
     out.push_str(&format!(
@@ -1374,7 +1557,7 @@ pub fn render_share_markdown(report: &AuditReport) -> String {
         .unwrap_or_else(|| report.dir.display().to_string());
 
     let mut out = format!(
-        "### `tkr audit` — `{repo_name}` ({})\n\n| Command | Raw | `tkr` | Saved | Est. tokens |\n| :--- | ---: | ---: | ---: | ---: |\n",
+        "### `tkr audit` — `{repo_name}`\n\nHow much smaller common commands get with `tkr` ({}):\n\n| Command | Original | With `tkr` | Smaller by | Est. tokens saved |\n| :--- | ---: | ---: | ---: | ---: |\n",
         report.mode_label
     );
 
@@ -1406,7 +1589,7 @@ pub fn render_share_markdown(report: &AuditReport) -> String {
         stats::fmt_tokens(total_saved / 4),
     ));
     out.push_str(&format!(
-        "*Scanned in {:.1}s with `tkr {}`. Estimated tokens = saved bytes / 4.*\n",
+        "*Checked in {:.1}s with `tkr {}`. Tokens are estimated as saved bytes / 4.*\n",
         report.elapsed_ms as f64 / 1000.0,
         env!("CARGO_PKG_VERSION"),
     ));

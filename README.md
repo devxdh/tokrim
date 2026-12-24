@@ -179,7 +179,8 @@ tkr audit --checks         # add static linters/typecheckers (cargo check, ruff,
 tkr audit --with-tests     # add test suites (runs repo code; may write caches like target/)
 tkr audit --online         # add read-only remote/daemon tools (gh, docker, kubectl)
 tkr audit --sample         # also show a before/after snippet of the biggest saver
-tkr audit --share          # print a copy-pasteable Markdown summary table
+tkr audit --share                # print a Markdown table you can paste anywhere
+tkr audit --share --out audit.md # save the Markdown report to a file
 tkr audit --file build.log # score a saved log, JSON, or HTML file without running commands
 tkr audit -- cargo test    # test-drive any single command side-by-side
 ```
