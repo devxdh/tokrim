@@ -3,7 +3,7 @@
   "title": "Pytest (`pytest`) Benchmark Report",
   "report_path": "reports/pytest.md",
   "date": "2026-12-24",
-  "env": "Linux (x86_64), `tkr 1.19.0`, `rtk 1.4.0`",
+  "env": "Linux (x86_64), `tkr 1.24.0`, `rtk 1.4.0`",
   "notes": [
     "Runs against `/tmp/pytest-sample` when present (or any `pytest` suite on `PATH`).",
     "Passing runs collapse session banners, progress dots, verbose `PASSED`/`SKIPPED`/`XFAIL` lines, and warning spam into a single summary line.",

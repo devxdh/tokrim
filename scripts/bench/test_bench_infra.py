@@ -136,5 +136,27 @@ class StatsMathTests(unittest.TestCase):
         self.assertLess(p1, 0.01)
 
 
+class AgentEvalMergeTests(unittest.TestCase):
+    def test_merge_results_preserves_untouched_tools(self) -> None:
+        import agent_eval
+
+        tasks = [
+            {"id": "gh_pr", "title": "GH PR", "tool_group": "gh"},
+            {"id": "dedup", "title": "Dedup", "tool_group": "dedup"},
+            {"id": "k8s", "title": "K8s", "tool_group": "kubectl"},
+        ]
+        saved = {
+            "gh_pr": {"id": "gh_pr", "tool_group": "gh", "modes": {"tkr": {"total_tokens": 100}}},
+            "dedup": {"id": "dedup", "tool_group": "dedup", "modes": {"tkr": {"total_tokens": 999}}},
+        }
+        fresh = [
+            {"id": "dedup", "tool_group": "dedup", "modes": {"tkr": {"total_tokens": 200}}},
+        ]
+        merged, skipped = agent_eval.merge_results_for_report(fresh, saved, tasks)
+        self.assertEqual([m["id"] for m in merged], ["gh_pr", "dedup"])
+        self.assertEqual(merged[1]["modes"]["tkr"]["total_tokens"], 200)
+        self.assertEqual([s["id"] for s in skipped], ["k8s"])
+
+
 if __name__ == "__main__":
     unittest.main()

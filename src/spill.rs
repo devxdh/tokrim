@@ -98,6 +98,19 @@ pub fn maybe_spill(
     tool: &str,
     cfg: &SpillConfig,
 ) -> io::Result<SpillOutcome> {
+    maybe_spill_with_hint(raw, compacted, tool, cfg, false)
+}
+
+/// Like [`maybe_spill`], but when `clean_pass_hint` is `true` and zero error-like
+/// lines were omitted, emits a calm passing-lines pointer instead of a large `-N lines`
+/// banner so agents don't speculatively read the full `.raw` file on green test runs.
+pub fn maybe_spill_with_hint(
+    raw: &[u8],
+    compacted: &[u8],
+    tool: &str,
+    cfg: &SpillConfig,
+    clean_pass_hint: bool,
+) -> io::Result<SpillOutcome> {
     let saved = raw.len().saturating_sub(compacted.len());
     let tier1 = raw.len() >= cfg.min_raw_bytes && saved >= cfg.min_saved_bytes;
     let tier2 = compacted.len() > cfg.max_output_bytes;
@@ -160,19 +173,42 @@ pub fn maybe_spill(
     let saved_final = raw.len().saturating_sub(out.len());
     let pct = (saved_final * 100).checked_div(raw.len()).unwrap_or(0);
     // Only attach line/error drop metadata on text pipelines; JSON compaction is structural.
-    let drop_summary = if cfg.pointer_on_stdout {
-        format_drop_summary(raw, &out)
+    let pointer = if cfg.pointer_on_stdout && clean_pass_hint {
+        let (raw_lines, raw_errs) = count_lines_and_errors(raw);
+        let (out_lines, out_errs) = count_lines_and_errors(&out);
+        let dropped = raw_lines.saturating_sub(out_lines);
+        let unshown_errs = raw_errs.saturating_sub(out_errs);
+        if dropped > 0 && unshown_errs == 0 {
+            format!(
+                "[tkr: {dropped} passing lines hidden | raw: {}]",
+                path.display()
+            )
+        } else {
+            let drop_summary = format_drop_summary(raw, &out);
+            format!(
+                "[tkr: compacted {} -> {} ({}% saved{}) | raw: {}]",
+                fmt_bytes(raw.len()),
+                fmt_bytes(out.len()),
+                pct,
+                drop_summary,
+                path.display()
+            )
+        }
     } else {
-        String::new()
+        let drop_summary = if cfg.pointer_on_stdout {
+            format_drop_summary(raw, &out)
+        } else {
+            String::new()
+        };
+        format!(
+            "[tkr: compacted {} -> {} ({}% saved{}) | raw: {}]",
+            fmt_bytes(raw.len()),
+            fmt_bytes(out.len()),
+            pct,
+            drop_summary,
+            path.display()
+        )
     };
-    let pointer = format!(
-        "[tkr: compacted {} -> {} ({}% saved{}) | raw: {}]",
-        fmt_bytes(raw.len()),
-        fmt_bytes(out.len()),
-        pct,
-        drop_summary,
-        path.display()
-    );
     if cfg.pointer_on_stdout {
         if !out.ends_with(b"\n") {
             out.push(b'\n');

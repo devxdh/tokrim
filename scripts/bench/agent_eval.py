@@ -1135,6 +1135,42 @@ def run_task_in_mode(
     }
 
 
+def load_saved_results(results_dir: Path) -> dict[str, dict[str, Any]]:
+    """Loads per-tool saved eval JSON chunks keyed by task id."""
+    saved: dict[str, dict[str, Any]] = {}
+    if not results_dir.is_dir():
+        return saved
+    for tool_file in sorted(results_dir.glob("*.json")):
+        try:
+            prev = json.loads(tool_file.read_text(encoding="utf-8"))
+            for item in prev.get("results", []):
+                if isinstance(item, dict) and "id" in item:
+                    saved[item["id"]] = item
+        except Exception:
+            continue
+    return saved
+
+
+def merge_results_for_report(
+    fresh_results: list[dict[str, Any]],
+    saved_by_id: dict[str, dict[str, Any]],
+    tasks: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Merges freshly run tasks with saved per-tool JSON chunks in canonical task order."""
+    merged_by_id: dict[str, dict[str, Any]] = dict(saved_by_id)
+    for item in fresh_results:
+        merged_by_id[item["id"]] = item
+    merged: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    for task in tasks:
+        tid = task["id"]
+        if tid in merged_by_id:
+            merged.append(merged_by_id[tid])
+        else:
+            skipped.append({"id": tid, "title": task["title"], "reason": "not run"})
+    return merged, skipped
+
+
 def render_report(
     results: list[dict[str, Any]],
     skipped: list[dict[str, str]],
@@ -1555,7 +1591,15 @@ def main() -> int:
                 _log_mode(m, chosen)
 
     save_progress()
-    report_md = render_report(results, skipped, f"{args.provider}:{model}", tkr_ver, rtk_ver)
+    report_results = results
+    report_skipped = skipped
+    if only_ids or only_tools:
+        # Preserve untouched per-tool chunks when re-running a subset with --tool / --only.
+        saved_by_id = load_saved_results(args.results_dir)
+        report_results, report_skipped = merge_results_for_report(results, saved_by_id, TASKS)
+    report_md = render_report(
+        report_results, report_skipped, f"{args.provider}:{model}", tkr_ver, rtk_ver
+    )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(report_md, encoding="utf-8")
     if _ACTIVE_KEY_POOL is not None:

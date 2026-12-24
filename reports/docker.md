@@ -1,7 +1,7 @@
 # Docker CLI (`docker`) Benchmark Report
 
 **Updated:** 2026-12-24  
-**Environment:** Linux (x86_64), `tkr 1.19.0`, `rtk 1.4.0`  
+**Environment:** Linux (x86_64), `tkr 1.24.0`, `rtk 1.4.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -13,7 +13,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 | Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
 | `docker-info` | `docker info` | 1,553 B (~389 tok) | 1,553 B (0%) | 1,063 B (**31%**) |
-| `docker-json` | `docker info --format json` | 10,423 B (~2,606 tok) | 10,423 B (0%) | 2,594 B (**75%**) |
+| `docker-json` | `docker info --format json` | 10,423 B (~2,606 tok) | 10,423 B (0%) | 2,595 B (**75%**) |
 | `docker-ps` | `docker ps -a` | 71 B (~18 tok) | 20 B (71%) | 13 B (**81%**) |
 | `docker-img` | `docker images` | 680 B (~170 tok) | 143 B (78%) | 166 B (**75%**) |
 | `docker-net` | `docker network ls` | 205 B (~52 tok) | 205 B (0%) | 181 B (**11%**) |
@@ -24,21 +24,9 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 ## Totals
 
-- **All 7 targets**: Raw 14,872 B (~3,718 tok) → `tkr` 4,323 B (~1,081 tok) (**70.9%**) | `rtk` 14,284 B (~3,571 tok) (4.0%)
+- **All 7 targets**: Raw 14,872 B (~3,718 tok) → `tkr` 4,324 B (~1,081 tok) (**70.9%**) | `rtk` 14,284 B (~3,571 tok) (4.0%)
 
----
 
-## Full AI Agent Run (Gemini API)
-
-### Docker Daemon & Container Runtime Inspection (6 commands) (`docker_runtime_ops`)
-
-| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 6,207 (baseline) | 2 | 0 | 0 | 0 | 0.0% | 1/2 |
-| `rtk` | 6,122 (**1.4%**) | 2 | 0 | 0 | 0 | 4.5% | 1/2 |
-| `tkr` | 3,747 (**39.6%**) | 2 | 0 | 0 | 0 | 62.6% | 1/2 |
-
-Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 

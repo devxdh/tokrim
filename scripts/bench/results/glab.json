@@ -3,7 +3,7 @@
   "title": "GitLab CLI (`glab`) Benchmark Report",
   "report_path": "reports/glab.md",
   "date": "2026-12-24",
-  "env": "Linux (x86_64), `tkr 1.19.0`, `rtk 1.4.0`",
+  "env": "Linux (x86_64), `tkr 1.24.0`, `rtk 1.4.0`",
   "notes": [
     "Runs against public `gitlab-org/cli` (no auth required for public read/API calls).",
     "`glab mr/issue/release list` deduplicates repeated `Name == Tag` / `!id` prefixes and trims `about ` age prefixes.",
@@ -23,7 +23,7 @@
       "category": "glab-issue",
       "name": "glab_issue_list",
       "cmd_display": "glab issue list -R gitlab-org/cli --per-page 10",
-      "raw_bytes": 2486,
+      "raw_bytes": 2487,
       "rtk_bytes": 0,
       "rtk_exit": 1,
       "tkr_bytes": 2451
@@ -68,10 +68,10 @@
       "category": "glab-api",
       "name": "glab_api_pipelines",
       "cmd_display": "glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=10'",
-      "raw_bytes": 3336,
-      "rtk_bytes": 3336,
+      "raw_bytes": 3388,
+      "rtk_bytes": 3388,
       "rtk_exit": 0,
-      "tkr_bytes": 3216
+      "tkr_bytes": 3268
     }
   ]
 }

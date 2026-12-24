@@ -78,3 +78,38 @@ fn stats_card_renders_recall_percentage_when_recalls_exist() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn clean_pass_spill_pointer_uses_calm_passing_lines_hint() {
+    use tokrim::spill::{SpillConfig, maybe_spill_with_hint};
+
+    let dir = std::env::temp_dir().join(format!("tokrim-wiring-spill-{:016x}", fastrand::u64(..)));
+    fs::create_dir_all(&dir).unwrap();
+    let cfg = SpillConfig {
+        dir: dir.clone(),
+        min_raw_bytes: 100,
+        min_saved_bytes: 50,
+        max_output_bytes: 20_480,
+        ttl_secs: 3600,
+        pointer_on_stdout: true,
+        cap_utf8_on_overflow: true,
+    };
+    let raw = "test a ... ok\n".repeat(120);
+    let compacted = b"ok: 120 passed, 0 failed\n";
+    let outcome = maybe_spill_with_hint(raw.as_bytes(), compacted, "cargo", &cfg, true).unwrap();
+    let ptr = outcome.pointer.unwrap();
+    assert!(ptr.contains("passing lines hidden | raw:"), "got: {ptr}");
+    assert!(!ptr.contains("compacted "), "got: {ptr}");
+
+    // Any omitted error-like line must still fall back to the standard pointer.
+    let raw_with_err = format!("{raw}error[E0001]: hidden\n");
+    let outcome_err =
+        maybe_spill_with_hint(raw_with_err.as_bytes(), compacted, "cargo", &cfg, true).unwrap();
+    let ptr_err = outcome_err.pointer.unwrap();
+    assert!(
+        ptr_err.contains("err-like in raw not shown"),
+        "got: {ptr_err}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
