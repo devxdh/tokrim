@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.26.0](https://github.com/devxdh/tokrim/compare/v1.25.0...v1.26.0) (2026-12-24)
+
+
+### Features
+
+* add gemini cli, copilot cli, openclaw, and cline hooks ([#145](https://github.com/devxdh/tokrim/issues/145)) ([6eda6fc](https://github.com/devxdh/tokrim/commit/6eda6fcd49c300f1ffb584a107e7f47b89fba83a))
+
 ## [1.25.0](https://github.com/devxdh/tokrim/compare/v1.24.0...v1.25.0) (2026-12-24)
 
 
