@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.25.0](https://github.com/devxdh/tokrim/compare/v1.24.0...v1.25.0) (2026-12-24)
+
+
+### Features
+
+* complete phase 2-5 wiring and calm passing test spill pointers ([#143](https://github.com/devxdh/tokrim/issues/143)) ([b87751e](https://github.com/devxdh/tokrim/commit/b87751e94088a7951db8bc81752fa9b50963bca9))
+
 ## [1.24.0](https://github.com/devxdh/tokrim/compare/v1.23.0...v1.24.0) (2026-12-24)
 
 
