@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.0](https://github.com/devxdh/tokrim/compare/v1.20.0...v1.21.0) (2026-12-24)
+
+
+### Features
+
+* add --fix flag to tkr doctor to ensure automatic fixing of broken or stale setup ([#133](https://github.com/devxdh/tokrim/issues/133)) ([61be8e1](https://github.com/devxdh/tokrim/commit/61be8e114b32448c3a41fbac0dd13d0ea3ac5636))
+
 ## [1.20.0](https://github.com/devxdh/tokrim/compare/v1.19.0...v1.20.0) (2026-12-24)
 
 
