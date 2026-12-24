@@ -1060,14 +1060,14 @@ pub fn parse_rate(raw: &str) -> Result<RateSpec, String> {
     ))
 }
 
-fn fmt_rate(rate: &RateSpec) -> String {
+pub(crate) fn fmt_rate(rate: &RateSpec) -> String {
     match rate.label {
         Some(name) => format!("${:.2}/1M uncached input, {name}", rate.per_m_tokens),
         None => format!("${:.2}/1M uncached input", rate.per_m_tokens),
     }
 }
 
-fn parse_flag_value(args: &[String], flag: &str) -> Option<String> {
+pub(crate) fn parse_flag_value(args: &[String], flag: &str) -> Option<String> {
     let prefix = format!("{flag}=");
     let mut i = 0;
     while i < args.len() {
@@ -1101,7 +1101,7 @@ fn fmt_count(n: u64) -> String {
     out
 }
 
-fn fmt_bytes(bytes: u64) -> String {
+pub(crate) fn fmt_bytes(bytes: u64) -> String {
     if bytes >= 1024 * 1024 {
         format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
     } else if bytes >= 1024 {
@@ -1111,7 +1111,7 @@ fn fmt_bytes(bytes: u64) -> String {
     }
 }
 
-fn fmt_tokens(tokens: u64) -> String {
+pub(crate) fn fmt_tokens(tokens: u64) -> String {
     if tokens >= 1_000_000 {
         format!("{:.1}M", tokens as f64 / 1_000_000.0)
     } else if tokens >= 1_000 {

@@ -63,6 +63,57 @@ pub struct PipelineOutput {
     pub stderr_pointer: Option<String>,
 }
 
+/// Runs the selected transformer on `raw` without writing a `.raw` file.
+///
+/// Used by `tkr audit` to measure real compaction without leaving backup files
+/// or updating `stats.tsv`. Returns the raw bytes unchanged if the transformer
+/// would make the output larger.
+pub fn transform_only(
+    pipeline: crate::router::Pipeline,
+    tool: &str,
+    args: &[String],
+    raw: &[u8],
+) -> (Vec<u8>, Option<String>) {
+    use crate::router::Pipeline;
+    if pipeline == Pipeline::Passthrough {
+        return (raw.to_vec(), None);
+    }
+
+    let ctx = TransformContext { tool, args };
+    let mut json_note: Option<String> = None;
+    let transformed = match pipeline {
+        Pipeline::Markdown => markdown::MarkdownTransformer.transform(raw, &ctx),
+        Pipeline::Logs => logs::LogsTransformer.transform(raw, &ctx),
+        Pipeline::Describe => describe::DescribeTransformer.transform(raw, &ctx),
+        Pipeline::Diff => diff::DiffTransformer.transform(raw, &ctx),
+        Pipeline::Git => git::GitTransformer.transform(raw, &ctx),
+        Pipeline::Pytest => pytest::PytestTransformer.transform(raw, &ctx),
+        Pipeline::PyTool => pytool::PyToolTransformer.transform(raw, &ctx),
+        Pipeline::Cargo => cargo::CargoTransformer.transform(raw, &ctx),
+        Pipeline::Go => go::GoTransformer.transform(raw, &ctx),
+        Pipeline::Infra => infra::InfraTransformer.transform(raw, &ctx),
+        Pipeline::Build => build::BuildTransformer.transform(raw, &ctx),
+        Pipeline::JsTest => jstest::JsTestTransformer.transform(raw, &ctx),
+        Pipeline::JsDiag => jsdiag::JsDiagTransformer.transform(raw, &ctx),
+        Pipeline::JsPkg => jspkg::JsPkgTransformer.transform(raw, &ctx),
+        Pipeline::List => list::ListTransformer.transform(raw, &ctx),
+        Pipeline::Search => search::SearchTransformer.transform(raw, &ctx),
+        Pipeline::Fs => fs::FsTransformer.transform(raw, &ctx),
+        Pipeline::Json(profile) => {
+            let (res, note) = json::JsonTransformer { profile }.transform_with_report(raw, &ctx);
+            json_note = note;
+            res
+        }
+        Pipeline::Html => html::HtmlTransformer.transform(raw, &ctx),
+        Pipeline::Passthrough => unreachable!(),
+    };
+
+    if transformed.output.len() >= raw.len() {
+        return (raw.to_vec(), json_note);
+    }
+    (transformed.output, json_note)
+}
+
 /// Runs the selected transformer on `raw` and applies [`crate::spill::maybe_spill`].
 ///
 /// For `Pipeline::Json(_)`, `cfg.pointer_on_stdout` and `cfg.cap_utf8_on_overflow` are

@@ -169,6 +169,25 @@ tsc: 40 error(s) [TS2345 x40]
 
 ---
 
+## Try it on your own repo first
+
+Not sure if `tkr` will help your codebase? Run `tkr audit` inside any project before changing your agent setup:
+
+```bash
+tkr audit                  # fast read-only check (git, ls, find, rg)
+tkr audit --checks         # add static linters/typecheckers (cargo check, ruff, mypy, go vet, tsc, eslint, oxlint, biome)
+tkr audit --with-tests     # add test suites (runs repo code; may write caches like target/)
+tkr audit --online         # add read-only remote/daemon tools (gh, docker, kubectl)
+tkr audit --sample         # also show a before/after snippet of the biggest saver
+tkr audit --share          # print a copy-pasteable Markdown summary table
+tkr audit --file build.log # score a saved log, JSON, or HTML file without running commands
+tkr audit -- cargo test    # test-drive any single command side-by-side
+```
+
+It prints raw bytes vs `tkr` bytes, estimated tokens (`bytes / 4`), rough cost savings per 100 passes (use `--rate sonnet`, etc.), a short note on what stayed intact, and any tools it skipped or detected. Default mode does not write `.raw` files, create caches, or touch your `tkr stats` history.
+
+---
+
 ## See your own savings
 
 Run `tkr stats` anytime to see real numbers from your own machine:

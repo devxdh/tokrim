@@ -11,6 +11,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, exit};
 
+use tokrim::audit;
 use tokrim::completions;
 use tokrim::dedup;
 use tokrim::hook;
@@ -42,6 +43,7 @@ fn main() {
             }
             "init" => exit(init::run_init(&argv[2..])),
             "mcp" => exit(mcp::run_mcp(&argv[2..])),
+            "audit" => exit(audit::run_audit(&argv[2..])),
             "doctor" => {
                 let doctor_args = &argv[2..];
                 let code = init::run_doctor_with_args(doctor_args);
@@ -478,6 +480,7 @@ fn print_help() {
            recall       Search or slice spilled .raw recovery files\n  \
            init         Add tkr rules & hooks for AI coding agents\n  \
            mcp          Run stdio MCP server or `tkr mcp init` for hook-less clients\n  \
+           audit        Test tkr on your local repo with safe read-only commands\n  \
            doctor       Verify upstream binaries, rtk coexistence, and agent configs\n  \
            update       Update tkr via Homebrew, Cargo, or the official installer\n  \
            stats        Show cumulative bytes and tokens saved\n  \
