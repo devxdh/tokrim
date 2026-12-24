@@ -15,40 +15,47 @@ Gemini, Claude Code, Codex, Cursor, OpenCode, etc.).
 
 ---
 
+## Two Benchmark Modes (Keep Them Separate)
+
+- **Mode A — API Token Eval (`make eval`):** Runs `scripts/bench/agent_eval.py` against real LLM APIs and records exact provider `usageMetadata` tokens (including `cached_tokens`), turns, retries, and `Output Cut`.
+- **Mode B — Interactive Host 3-Pass Benchmark (this guide):** Runs `raw` vs `rtk` vs `tkr` directly inside Antigravity / Claude Code / Codex / Cursor / OpenCode. Measures exact `stdout + stderr` byte cuts, estimated tokens (`bytes / 4`), fact recall, and how each model reads/recovers from compacted output. Never present `bytes / 4` estimates as provider API billing tokens.
+
+---
+
 ## Rules (Non-Negotiable)
 
 1. **Test identical commands in 3 passes:** `raw` → `rtk` → `tkr`.
-2. **Invoke both binaries explicitly:** Even if `rtk` or `tkr` is disabled in
+2. **Prevent hook interference on `raw` / `rtk`:** If `tkr`'s auto-rewrite hook is active, prefix `raw` commands with `TOKRIM_BYPASS=1` (or invoke the bare binary directly) so the hook never silently wraps the `raw` pass.
+3. **Invoke both binaries explicitly:** Even if `rtk` or `tkr` is disabled in
    your agent's hooks, call the exact binary paths (`$(command -v rtk)`,
    `$(command -v tkr)`) and record both `--version` outputs.
-3. **Measure `stdout + stderr` combined:** Compilers and test runners (`cargo`,
+4. **Measure `stdout + stderr` combined:** Compilers and test runners (`cargo`,
    `go`, `bun test`, `ninja`, `ctest`, `ruff`) write to `stderr`. Measuring
    `stdout` alone skews dual-stream comparisons.
-4. **Reset stateful steps before each pass:** For example, run
+5. **Reset stateful steps before each pass:** For example, run
    `ninja -C build -t clean` before every `ninja -C build` invocation so all
    three modes compile the exact same files with the exact same warnings.
-5. **Check accuracy, not just byte size:** Define case-insensitive
+6. **Check accuracy, not just byte size:** Define case-insensitive
    `expected_facts` for every command (error names, line/file references, test
-   counts, captured `print()`/`console.log` text, URLs). Report dropped facts
-   honestly.
-6. **Zero fake mocks:** Run against real repositories (`tokrim` itself, local
+   counts such as `0 failed`, captured `print()`/`console.log` text, URLs). Report
+   dropped facts honestly.
+7. **Zero fake mocks:** Run against real repositories (`tokrim` itself, local
    Docker daemon, public `gh`/`curl`/`wget` endpoints) or real fixture projects
    (see `scripts/bench/lab/`). Skip cloud CLIs (`aws`, `gcloud`, `az`) when no
    credentials exist and list them under **Excluded Tools**.
-7. **Always report honest losses:** If `rtk` is smaller on a command while
+8. **Always report honest losses:** If `rtk` is smaller on a command while
    keeping the same facts, list it under **Where `rtk` Is Smaller**.
 
 ---
 
 ## Where to Save Output
 
-Save both files under `reports/agents/`:
+Save both files under `reports/agents/` using **`<HOST>_<MODEL>`** naming so hosted model runs are never confused with native CLIs (e.g. `AGY_CLAUDE_SONNET_TEST.md`, `AGY_GEMINI_HELIUM_TEST.md`, `CLAUDE_CODE_TEST.md`, `CODEX_CLI_TEST.md`):
 
-- **Report:** `reports/agents/<AGENT_MODEL>_TEST.md`
-  (e.g. `GEMINI_HELIUM_TEST.md`, `CLAUDE_SONNET_TEST.md`, `CODEX_TEST.md`)
-- **Chronological Log:** `reports/agents/<AGENT_MODEL>_LOG.md`
+- **Report:** `reports/agents/<HOST>_<MODEL>_TEST.md`
+- **Chronological Log:** `reports/agents/<HOST>_<MODEL>_LOG.md`
   (human-readable record of setup, every command executed, exit code, bytes,
-  est. tokens, latency, missing facts, and output previews)
+  est. tokens, latency, missing facts, recovery calls, and output previews)
 
 ---
 
@@ -57,7 +64,10 @@ Save both files under `reports/agents/`:
 Include as many of these as are installed locally:
 
 - **Git:** `status`, `log -n 20`, `diff HEAD~3..HEAD`, `show HEAD`, `branch -a`
+- **Search & Filesystem (`fs`):** `rg -n`, `grep -rn`, `find`, `ls -la`, `tree -L 2`
 - **Rust (`cargo`):** `test --locked`, `clippy --all-targets --locked -- -D warnings`, `fmt --all -- --check`
+- **Session Dedup (`dedup`):** run `cargo test --locked` twice with a unique `TOKRIM_SESSION_ID` set to verify repeat-run collapsing
+- **`.raw` Recovery (`recall`):** inspect a spilled `.raw` file with `grep`/`read` (not re-running the command) to verify hidden middle lines are recovered accurately
 - **Go (`go`):** `test -v` (pass & fail), `test ./...`, `vet`, `build` (with error)
 - **Python:** `pytest -v` (pass & fail with captured `print()`), `ruff check`, `ruff format --check`, `mypy`, `pip list`
 - **JS/TS:** `node --test` (pass & fail), `bun test` (pass & fail), `npx tsc --noEmit`, `npx eslint`, `npx @biomejs/biome check`, `npx prettier --check`, `npm test`, `npx vite build`

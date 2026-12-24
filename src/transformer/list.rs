@@ -149,7 +149,8 @@ fn compact_table(text: &str) -> String {
                 }
             })
             .collect();
-        out.push_str(&kept.join(" | "));
+        // Keep tab delimiter so rows never grow wider than upstream gh output.
+        out.push_str(&kept.join("\t"));
         out.push('\n');
     }
     out

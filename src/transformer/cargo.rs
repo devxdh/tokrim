@@ -353,7 +353,8 @@ fn is_progress_noise(trimmed: &str) -> bool {
 }
 
 fn is_passing_test_line(trimmed: &str) -> bool {
-    trimmed.starts_with("test ")
+    // Some tests print partial text without a trailing newline right before `test <name> ... ok`.
+    (trimmed.starts_with("test ") || trimmed.contains(" test "))
         && (trimmed.ends_with(" ... ok")
             || trimmed.ends_with(" ... ignored")
             || trimmed.contains(" ... ignored, "))
