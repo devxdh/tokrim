@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.0](https://github.com/devxdh/tokrim/compare/v1.21.0...v1.22.0) (2026-12-24)
+
+
+### Features
+
+* **bench:** add multi-key pool, parallel eval, auto-synced reports, and fix update spinner ([#135](https://github.com/devxdh/tokrim/issues/135)) ([b52b8ad](https://github.com/devxdh/tokrim/commit/b52b8ad1b514bc2894aef70910ab67de61c175cc))
+
 ## [1.21.0](https://github.com/devxdh/tokrim/compare/v1.20.0...v1.21.0) (2026-12-24)
 
 
