@@ -40,6 +40,7 @@ if str(BENCH_DIR) not in sys.path:
     sys.path.insert(0, str(BENCH_DIR))
 
 import key_pool  # noqa: E402
+import stats_math  # noqa: E402
 
 DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
@@ -1134,6 +1135,42 @@ def run_task_in_mode(
     }
 
 
+def load_saved_results(results_dir: Path) -> dict[str, dict[str, Any]]:
+    """Loads per-tool saved eval JSON chunks keyed by task id."""
+    saved: dict[str, dict[str, Any]] = {}
+    if not results_dir.is_dir():
+        return saved
+    for tool_file in sorted(results_dir.glob("*.json")):
+        try:
+            prev = json.loads(tool_file.read_text(encoding="utf-8"))
+            for item in prev.get("results", []):
+                if isinstance(item, dict) and "id" in item:
+                    saved[item["id"]] = item
+        except Exception:
+            continue
+    return saved
+
+
+def merge_results_for_report(
+    fresh_results: list[dict[str, Any]],
+    saved_by_id: dict[str, dict[str, Any]],
+    tasks: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Merges freshly run tasks with saved per-tool JSON chunks in canonical task order."""
+    merged_by_id: dict[str, dict[str, Any]] = dict(saved_by_id)
+    for item in fresh_results:
+        merged_by_id[item["id"]] = item
+    merged: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    for task in tasks:
+        tid = task["id"]
+        if tid in merged_by_id:
+            merged.append(merged_by_id[tid])
+        else:
+            skipped.append({"id": tid, "title": task["title"], "reason": "not run"})
+    return merged, skipped
+
+
 def render_report(
     results: list[dict[str, Any]],
     skipped: list[dict[str, str]],
@@ -1222,6 +1259,32 @@ def render_report(
             f"{a['repeated']} | {a['failed']} | {a['spills']} | {rec} | "
             f"{a['iso_out_bytes']:,} B ({iso_cut}) | {acc} |"
         )
+
+    # When multi-run samples exist (RUNS >= 3), include mean ± SD, 95% CI, and paired t-test.
+    raw_samples = [float(t["modes"]["raw"]["total_tokens"]) for t in results if "raw" in t.get("modes", {})]
+    tkr_samples = [float(t["modes"]["tkr"]["total_tokens"]) for t in results if "tkr" in t.get("modes", {})]
+    rtk_samples = [float(t["modes"]["rtk"]["total_tokens"]) for t in results if "rtk" in t.get("modes", {})]
+    has_multirun = any(
+        t["modes"].get(m, {}).get("run_count", 1) >= 3
+        for t in results
+        for m in modes
+    )
+    if has_multirun and len(raw_samples) >= 3 and len(tkr_samples) == len(raw_samples):
+        lines.extend(["", "### Statistical Analysis (Mean ± SD, 95% CI, Paired t-test)", ""])
+        for m, samples in (("raw", raw_samples), ("rtk", rtk_samples), ("tkr", tkr_samples)):
+            if len(samples) != len(raw_samples):
+                continue
+            sm = stats_math.summarize(samples)
+            if m == "raw":
+                sig = "baseline"
+            else:
+                t_val, df, p_val = stats_math.paired_t_stat(raw_samples, samples)
+                star = "*" if p_val < 0.05 else ""
+                sig = f"t={t_val:.2f}, df={df}, p={p_val:.4f}{star}"
+            lines.append(
+                f"- **`{m}`:** mean {sm.mean:,.0f} ± {sm.sd:,.0f} tok · "
+                f"95% CI [{sm.ci_low:,.0f}, {sm.ci_high:,.0f}] · {sig}"
+            )
 
     lines.extend(["", "---", "", "## 2. What Happened in Each Mode", ""])
     for m in modes:
@@ -1528,7 +1591,15 @@ def main() -> int:
                 _log_mode(m, chosen)
 
     save_progress()
-    report_md = render_report(results, skipped, f"{args.provider}:{model}", tkr_ver, rtk_ver)
+    report_results = results
+    report_skipped = skipped
+    if only_ids or only_tools:
+        # Preserve untouched per-tool chunks when re-running a subset with --tool / --only.
+        saved_by_id = load_saved_results(args.results_dir)
+        report_results, report_skipped = merge_results_for_report(results, saved_by_id, TASKS)
+    report_md = render_report(
+        report_results, report_skipped, f"{args.provider}:{model}", tkr_ver, rtk_ver
+    )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(report_md, encoding="utf-8")
     if _ACTIVE_KEY_POOL is not None:

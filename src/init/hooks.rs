@@ -95,12 +95,16 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
                 .join("hooks.json");
             remove_file_if_present(&p, dry_run)
         }
-        AgentTarget::Claude => remove_hook_from_array(
-            &home.join(".claude").join("settings.json"),
-            &["hooks", "PreToolUse"],
-            "claude",
-            dry_run,
-        ),
+        AgentTarget::Claude => {
+            let path = home.join(".claude").join("settings.json");
+            let pre = remove_hook_from_array(&path, &["hooks", "PreToolUse"], "claude", dry_run)?;
+            let post = remove_hook_from_array(&path, &["hooks", "PostToolUse"], "post", dry_run)?;
+            if matches!(pre, InitOutcome::Removed(_) | InitOutcome::WouldModify(_)) {
+                Ok(pre)
+            } else {
+                Ok(post)
+            }
+        }
         AgentTarget::Cursor => remove_hook_from_array(
             &home.join(".cursor").join("hooks.json"),
             &["hooks", "beforeShellExecution"],
@@ -308,7 +312,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         json!({})
     };
 
-    let already = root
+    let has_pre = root
         .get("hooks")
         .and_then(|h| h.get("PreToolUse"))
         .and_then(Value::as_array)
@@ -316,8 +320,16 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             arr.iter()
                 .any(|entry| has_hook_command(&entry.to_string(), "claude"))
         });
+    let has_post = root
+        .get("hooks")
+        .and_then(|h| h.get("PostToolUse"))
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter()
+                .any(|entry| has_hook_command(&entry.to_string(), "post"))
+        });
 
-    if already {
+    if has_pre && has_post {
         return Ok(InitOutcome::AlreadyPresent(settings_path));
     }
     if dry_run {
@@ -335,20 +347,42 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "hooks must be an object"))?;
-    let pre_arr = hooks_obj
-        .entry("PreToolUse")
-        .or_insert_with(|| json!([]))
-        .as_array_mut()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "PreToolUse must be an array"))?;
 
-    let hook_cmd = resolve_tkr_hook_command("claude");
-    pre_arr.push(json!({
-        "matcher": "Bash",
-        "hooks": [{
-            "type": "command",
-            "command": hook_cmd
-        }]
-    }));
+    if !has_pre {
+        let pre_arr = hooks_obj
+            .entry("PreToolUse")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "PreToolUse must be an array")
+            })?;
+        let hook_cmd = resolve_tkr_hook_command("claude");
+        pre_arr.push(json!({
+            "matcher": "Bash",
+            "hooks": [{
+                "type": "command",
+                "command": hook_cmd
+            }]
+        }));
+    }
+
+    if !has_post {
+        let post_arr = hooks_obj
+            .entry("PostToolUse")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "PostToolUse must be an array")
+            })?;
+        let post_cmd = resolve_tkr_hook_command("post");
+        post_arr.push(json!({
+            "matcher": "mcp__.*|WebFetch",
+            "hooks": [{
+                "type": "command",
+                "command": post_cmd
+            }]
+        }));
+    }
 
     let existed = settings_path.exists();
     fs::create_dir_all(&claude_dir)?;

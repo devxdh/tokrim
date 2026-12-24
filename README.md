@@ -39,11 +39,11 @@ We tested `tkr` head-to-head against both bare commands (`raw`) and `rtk` on rea
 <!-- BEGIN:TKR_README_AGENT_EVAL -->
 | 10 real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 174,189 (baseline) | 0.0% | 13 | 1 | 23/25 |
-| `rtk` | 290,561 (66.8% worse) | 16.2% | 11 | 3 | 22/25 |
-| **`tkr`** | **110,989 (36.3% saved)** | **87.8%** | **0** | **1** | **23/25** |
+| `raw` (no tool) | 177,885 (baseline) | 0.0% | 13 | 1 | 23/25 |
+| `rtk` | 307,229 (72.7% worse) | 13.3% | 11 | 3 | 22/25 |
+| **`tkr`** | **111,592 (37.3% saved)** | **87.3%** | **0** | **1** | **22/25** |
 
-- **61.8% fewer total API tokens than `rtk`** on the same 10 tasks, with **87.8% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
+- **63.7% fewer total API tokens than `rtk`** on the same 10 tasks, with **87.3% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
 <!-- END:TKR_README_AGENT_EVAL -->
 - **Latest head-to-head (`rtk 1.4.0` vs `tkr 1.7.0`, 36 identical commands):** `tkr` cut **77.9%** vs `rtk` **36.2%** (**65.3% smaller output**) and kept **52/55 facts** vs `rtk` **49/55**. [Read the report](./reports/agents/GEMINI_HELIUM_TEST.md) or [inspect the raw log](./reports/agents/GEMINI_HELIUM_LOG.md).
 - **Full command-output report:** [Open `REPORT.md`](./REPORT.md) or [jump to the full table](#full-benchmark-and-switching-from-rtk).
@@ -225,26 +225,26 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 
 <!-- BEGIN:TKR_README_BENCH_TABLE -->
 <details>
-<summary>Full 83-command benchmark table (91.1% combined cut vs 6.8% <code>rtk</code>)</summary>
+<summary>Full 83-command benchmark table (90.6% combined cut vs 4.5% <code>rtk</code>)</summary>
 
 | Tool | Commands | Raw Size | `rtk` Cut | **`tkr` Cut** | Report |
 | :--- | ---: | ---: | ---: | ---: | :--- |
 | **`gh`** | 10 | 285 KB | 3.3% | **84.0%** | [reports/gh.md](./reports/gh.md) |
 | **`curl_wget`** | 7 | 2,151 KB | 0.0% | **95.1%** | [reports/curl_wget.md](./reports/curl_wget.md) |
 | **`kubectl`** | 8 | 175 KB | 0.7% | **79.7%** | [reports/kubectl.md](./reports/kubectl.md) |
-| **`glab`** | 7 | 54 KB | 6.2% | **24.8%** | [reports/glab.md](./reports/glab.md) |
+| **`glab`** | 7 | 54 KB | 6.2% | **24.7%** | [reports/glab.md](./reports/glab.md) |
 | **`docker`** | 7 | 15 KB | 4.0% | **70.9%** | [reports/docker.md](./reports/docker.md) |
-| **`git`** | 6 | 373 KB | 40.2% | **90.4%** | [reports/git.md](./reports/git.md) |
+| **`git`** | 6 | 238 KB | 29.2% | **82.8%** | [reports/git.md](./reports/git.md) |
 | **`pytest`** | 4 | 1 KB | 53.7% | **93.2%** | [reports/pytest.md](./reports/pytest.md) |
-| **`cargo`** | 4 | 82 KB | 18.8% | **95.3%** | [reports/cargo.md](./reports/cargo.md) |
+| **`cargo`** | 4 | 84 KB | 20.0% | **95.1%** | [reports/cargo.md](./reports/cargo.md) |
 | **`jstest`** | 4 | 5 KB | 33.9% | **65.9%** | [reports/jstest.md](./reports/jstest.md) |
 | **`jsdiag`** | 4 | 34 KB | -0.2% | **92.6%** | [reports/jsdiag.md](./reports/jsdiag.md) |
 | **`jspkg`** | 5 | 3 KB | 1.2% | **51.9%** | [reports/jspkg.md](./reports/jspkg.md) |
 | **`go`** | 5 | 4 KB | 76.6% | **80.7%** | [reports/go.md](./reports/go.md) |
 | **`pytool`** | 5 | 8 KB | 50.0% | **69.0%** | [reports/pytool.md](./reports/pytool.md) |
 | **`cpp`** | 2 | 3 KB | 91.0% | **95.9%** | [reports/cpp.md](./reports/cpp.md) |
-| **`fs`** | 5 | 34 KB | 78.2% | **83.7%** | [reports/fs.md](./reports/fs.md) |
-| **Combined** | **83** | **3,226 KB** | **6.8%** | **91.1%** | [REPORT.md](./REPORT.md) |
+| **`fs`** | 5 | 34 KB | 78.3% | **83.5%** | [reports/fs.md](./reports/fs.md) |
+| **Combined** | **83** | **3,094 KB** | **4.5%** | **90.6%** | [REPORT.md](./REPORT.md) |
 
 Every report records the exact `tkr`/`rtk` version measured. You can reproduce these numbers with `make bench` or run your own agent comparison with `make eval` (see [`.agents/skills/bench-sync/SKILL.md`](./.agents/skills/bench-sync/SKILL.md) and [`reports/agents/`](./reports/agents/README.md)).
 

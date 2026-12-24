@@ -3,7 +3,7 @@
   "title": "HTTP (`curl` & `wget`) Benchmark Report",
   "report_path": "reports/curl_wget.md",
   "date": "2026-12-24",
-  "env": "Linux (x86_64), `tkr 1.19.0`, `rtk 1.4.0`",
+  "env": "Linux (x86_64), `tkr 1.24.0`, `rtk 1.4.0`",
   "notes": [
     "HTML pages isolate `<main>` / `<article>` when present, strip `<script>`/`<style>`/`<nav>`/`<footer>`/`<aside>`/`<svg>`, and convert headings, lists, links, tables, and `<pre><code class=\"language-...\">` blocks to Markdown.",
     "`crates.io` JSON (`~290 KB`) exceeds the `32 KB` default budget after pruning empty fields, so `tkr` structurally trims the `versions` array (`_tkr_truncated: true`), keeps `stdout` valid JSON, and writes the full raw JSON to a `.raw` file on disk."
@@ -16,7 +16,7 @@
       "raw_bytes": 26444,
       "rtk_bytes": 26445,
       "rtk_exit": 0,
-      "tkr_bytes": 8876
+      "tkr_bytes": 8873
     },
     {
       "category": "curl-doc",
@@ -25,16 +25,16 @@
       "raw_bytes": 62816,
       "rtk_bytes": 62816,
       "rtk_exit": 0,
-      "tkr_bytes": 20655
+      "tkr_bytes": 20652
     },
     {
       "category": "curl-web",
       "name": "curl_github_html",
       "cmd_display": "curl -sL https://github.com/asyncapi/generator",
       "raw_bytes": 380428,
-      "rtk_bytes": 380419,
+      "rtk_bytes": 380420,
       "rtk_exit": 0,
-      "tkr_bytes": 20656
+      "tkr_bytes": 20653
     },
     {
       "category": "curl-web",
@@ -43,7 +43,7 @@
       "raw_bytes": 1084063,
       "rtk_bytes": 1084064,
       "rtk_exit": 0,
-      "tkr_bytes": 11729
+      "tkr_bytes": 11726
     },
     {
       "category": "curl-api",
@@ -61,7 +61,7 @@
       "raw_bytes": 26444,
       "rtk_bytes": 26444,
       "rtk_exit": 0,
-      "tkr_bytes": 8876
+      "tkr_bytes": 8873
     },
     {
       "category": "wget-api",

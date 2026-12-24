@@ -181,7 +181,12 @@ pub fn apply_pipeline_with_pointer(
         };
     }
 
-    match spill::maybe_spill(&raw, &transformed.output, tool, &cfg) {
+    let clean_pass_hint = matches!(
+        pipeline,
+        Pipeline::Cargo | Pipeline::Go | Pipeline::Pytest | Pipeline::JsTest
+    ) && is_clean_pass_summary(&transformed.output);
+
+    match spill::maybe_spill_with_hint(&raw, &transformed.output, tool, &cfg, clean_pass_hint) {
         Ok(outcome) => {
             let spilled = outcome.pointer.is_some();
             let stderr_pointer = if !cfg.pointer_on_stdout {
@@ -220,6 +225,13 @@ pub fn apply_pipeline_with_pointer(
             }
         }
     }
+}
+
+/// Returns `true` when compacted test output starts with a clean passing summary.
+fn is_clean_pass_summary(out: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(out);
+    let first = text.lines().next().unwrap_or("").trim();
+    first.starts_with("ok: ") && first.contains("0 failed")
 }
 
 /// Collapses runs of multiple blank lines into at most one blank line and trims trailing spaces.
