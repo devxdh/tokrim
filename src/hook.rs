@@ -15,12 +15,12 @@ use crate::router::{self, TargetTool};
 mod lexer;
 pub mod permissions;
 
-/// Runs `tkr hook <antigravity|claude|cursor|codex>`, reading a `PreToolUse` /
-/// `beforeShellExecution` JSON payload from `stdin` and emitting a rewrite JSON
-/// decision on `stdout` when applicable.
+/// Runs `tkr hook <antigravity|claude|cursor|codex|gemini|copilot|cline>`, reading a
+/// `PreToolUse` / `BeforeTool` / `beforeShellExecution` JSON payload from `stdin` and
+/// emitting a rewrite JSON decision on `stdout` when applicable.
 pub fn run_hook(args: &[String]) -> i32 {
     let Some(target) = args.first().map(String::as_str) else {
-        eprintln!("Usage: tkr hook <antigravity|claude|cursor|codex>");
+        eprintln!("Usage: tkr hook <antigravity|claude|cursor|codex|gemini|copilot|cline>");
         return 2;
     };
 
@@ -31,8 +31,10 @@ pub fn run_hook(args: &[String]) -> i32 {
 
     let Ok(val) = serde_json::from_str::<Value>(&input) else {
         match target {
-            "antigravity" => println!("{{\"decision\":\"allow\"}}"),
+            "antigravity" | "gemini" => println!("{{\"decision\":\"allow\"}}"),
             "cursor" => println!("{{\"permission\":\"allow\"}}"),
+            "copilot" => println!("{{\"permissionDecision\":\"allow\"}}"),
+            "cline" => println!("{{\"cancel\":false}}"),
             _ => {}
         }
         return 0;
@@ -48,9 +50,12 @@ pub fn run_hook(args: &[String]) -> i32 {
         }
         "cursor" => handle_cursor(&val),
         "codex" => handle_codex(&val),
+        "gemini" => handle_gemini(&val),
+        "copilot" => handle_copilot(&val),
+        "cline" => handle_cline(&val),
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, claude, post, cursor, or codex)",
+                "tkr hook: unknown target '{}' (expected antigravity, claude, post, cursor, codex, gemini, copilot, or cline)",
                 other
             );
             return 2;
@@ -201,6 +206,87 @@ fn handle_codex(val: &Value) {
         return;
     }
     println!("{{}}");
+}
+
+/// Handles Gemini CLI `BeforeTool` JSON (`tool_input.command`).
+/// Strictly prints valid JSON on `stdout` (any plain text breaks Gemini CLI's parser).
+fn handle_gemini(val: &Value) {
+    let cmd = val
+        .get("tool_input")
+        .and_then(|ti| ti.get("command"))
+        .and_then(Value::as_str);
+
+    if let Some(original) = cmd
+        && let Some(rewritten) = rewrite_command(original)
+    {
+        let out = json!({
+            "decision": "allow",
+            "hookSpecificOutput": {
+                "tool_input": {
+                    "command": rewritten
+                }
+            }
+        });
+        println!("{}", out);
+        return;
+    }
+    println!("{{\"decision\":\"allow\"}}");
+}
+
+/// Handles GitHub Copilot CLI `preToolUse` JSON where `toolArgs` arrives as a JSON string
+/// (or object) containing `.command`, returning `permissionDecision` and `modifiedArgs`.
+fn handle_copilot(val: &Value) {
+    let parsed_args: Option<Value> = match val.get("toolArgs") {
+        Some(Value::String(s)) => serde_json::from_str(s).ok(),
+        Some(v @ Value::Object(_)) => Some(v.clone()),
+        _ => None,
+    };
+    let cmd = parsed_args
+        .as_ref()
+        .and_then(|obj| obj.get("command"))
+        .and_then(Value::as_str);
+
+    if let Some(original) = cmd
+        && let Some(rewritten) = rewrite_command(original)
+    {
+        let mut modified = parsed_args
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        modified.insert("command".to_string(), Value::String(rewritten));
+        let out = json!({
+            "permissionDecision": "allow",
+            "modifiedArgs": modified
+        });
+        println!("{}", out);
+        return;
+    }
+    println!("{{\"permissionDecision\":\"allow\"}}");
+}
+
+/// Handles Cline CLI `PreToolUse` JSON. Cline's hook schema only supports
+/// `cancel`/`errorMessage`/`contextModification` (no direct command overwrite),
+/// so we allow execution and gently suggest the `tkr`-prefixed command when eligible.
+fn handle_cline(val: &Value) {
+    let cmd = val
+        .get("preToolUse")
+        .and_then(|p| p.get("parameters"))
+        .and_then(|p| p.get("command"))
+        .or_else(|| val.get("tool_input").and_then(|ti| ti.get("command")))
+        .and_then(Value::as_str);
+
+    if let Some(original) = cmd
+        && let Some(rewritten) = rewrite_command(original)
+    {
+        let out = json!({
+            "cancel": false,
+            "contextModification": format!(
+                "Tip: prefer `{rewritten}` to reduce noisy command output while preserving errors and .raw recovery."
+            )
+        });
+        println!("{}", out);
+        return;
+    }
+    println!("{{\"cancel\":false}}");
 }
 
 /// Rewrites a bare (or `rtk`-prefixed) command—or individual segments of an unquoted

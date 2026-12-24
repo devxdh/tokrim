@@ -439,6 +439,28 @@ fn fmt_bytes(n: usize) -> String {
     }
 }
 
+/// Fast, zero-allocation token-weight estimate that weights dense punctuation, digits,
+/// and JSON/code syntax higher than plain ASCII prose (where `bytes / 4` undercounts).
+pub fn est_token_weight(bytes: &[u8]) -> usize {
+    if bytes.is_empty() {
+        return 0;
+    }
+    let mut weight = 0usize;
+    for &b in bytes {
+        weight += if b.is_ascii_alphabetic() || b == b' ' {
+            1
+        } else if b.is_ascii_digit() || b == b'\n' || b == b'\t' {
+            2
+        } else if b.is_ascii_punctuation() {
+            3
+        } else {
+            // Non-ASCII UTF-8 bytes typically tokenize denser than ASCII letters.
+            2
+        };
+    }
+    weight.div_ceil(4)
+}
+
 /// Deterministic 64-bit FNV-1a hash used for content-addressed `.raw` filenames.
 fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
