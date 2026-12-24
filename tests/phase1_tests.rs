@@ -1,0 +1,201 @@
+//! Phase 1 offline regression tests:
+//! - POSIX shell lexer & command-substitution safety
+//! - Claude Code permission-rule guard (Deny > Defer > Ask > Allow > Default)
+//! - Deterministic content-addressed `.raw` spill filenames
+//! - `base64-elide` across JSON, Markdown/HTML, logs, and UTF-8 boundaries
+
+use std::fs;
+use std::path::PathBuf;
+
+use tokrim::hook;
+use tokrim::hook::permissions::{PermissionVerdict, check_claude_permissions};
+use tokrim::router::JsonProfile;
+use tokrim::spill::{SpillConfig, maybe_spill};
+use tokrim::transformer::base64;
+use tokrim::transformer::json::JsonTransformer;
+use tokrim::transformer::logs::LogsTransformer;
+use tokrim::transformer::{TransformContext, Transformer};
+
+fn temp_dir(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "tokrim-phase1-{}-{:016x}",
+        label,
+        fastrand::u64(..)
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn hook_lexer_rejects_command_substitution_and_preserves_quoted_ops() {
+    // Quoted operators inside a single command are never split.
+    assert_eq!(
+        hook::rewrite_command(r#"rg -n "foo && bar" src/"#).as_deref(),
+        Some(r#"tkr rg -n "foo && bar" src/"#)
+    );
+    // Double-quoted command substitution and backticks must never be rewritten.
+    assert_eq!(hook::rewrite_command(r#"git log -n "$(echo 5)""#), None);
+    assert_eq!(hook::rewrite_command("git log -n `echo 5`"), None);
+    // Line continuations defer safely on rewrite path.
+    assert_eq!(hook::rewrite_command("git \\\nstatus"), None);
+    // Unquoted safe && chain still rewrites each eligible segment.
+    assert_eq!(
+        hook::rewrite_command("git status && cargo test --locked").as_deref(),
+        Some("tkr git status && tkr cargo test --locked")
+    );
+}
+
+#[test]
+fn claude_permission_guard_enforces_deny_defer_ask_and_allow() {
+    let home = temp_dir("perm-home");
+    let cwd = temp_dir("perm-cwd");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::write(
+        home.join(".claude").join("settings.json"),
+        r#"{
+  "permissions": {
+    "deny": ["Bash(curl *internal*)", "Bash(rm -rf:*)"],
+    "ask": ["Bash(gh api:*)"],
+    "allow": ["Bash(git status)", "Bash(cargo test:*)"]
+  }
+}"#,
+    )
+    .unwrap();
+
+    // Direct deny match
+    assert_eq!(
+        check_claude_permissions(
+            "curl -sL https://internal.corp/api",
+            Some(&home),
+            Some(&cwd)
+        ),
+        PermissionVerdict::Deny
+    );
+    // Deny inside a chain beats allow
+    assert_eq!(
+        check_claude_permissions("git status && rm -rf /tmp/foo", Some(&home), Some(&cwd)),
+        PermissionVerdict::Deny
+    );
+    // Deny hidden inside a `bash -c` wrapper defers safely
+    assert_eq!(
+        check_claude_permissions(
+            r#"bash -c "git status && rm -rf /tmp/foo""#,
+            Some(&home),
+            Some(&cwd)
+        ),
+        PermissionVerdict::Defer
+    );
+    // Deny hidden behind a backslash-newline continuation defers safely
+    assert_eq!(
+        check_claude_permissions("rm \\\n-rf /tmp/foo", Some(&home), Some(&cwd)),
+        PermissionVerdict::Defer
+    );
+    // Explicit ask rule preserves Ask verdict
+    assert_eq!(
+        check_claude_permissions("gh api repos/devxdh/tokrim", Some(&home), Some(&cwd)),
+        PermissionVerdict::Ask
+    );
+    // Explicit allow rule returns Allow
+    assert_eq!(
+        check_claude_permissions("cargo test --locked", Some(&home), Some(&cwd)),
+        PermissionVerdict::Allow
+    );
+    // Unmatched command returns Default
+    assert_eq!(
+        check_claude_permissions("git log -n 5", Some(&home), Some(&cwd)),
+        PermissionVerdict::Default
+    );
+
+    let _ = fs::remove_dir_all(&home);
+    let _ = fs::remove_dir_all(&cwd);
+}
+
+#[test]
+fn spill_filenames_are_content_addressed_and_deduplicated() {
+    let dir = temp_dir("cas-spill");
+    let cfg = SpillConfig {
+        dir: dir.clone(),
+        min_raw_bytes: 100,
+        min_saved_bytes: 50,
+        max_output_bytes: 20_480,
+        ttl_secs: 3600,
+        pointer_on_stdout: true,
+        cap_utf8_on_overflow: true,
+    };
+
+    let raw_a = "line\n".repeat(100);
+    let raw_b = "other\n".repeat(100);
+    let compacted = b"ok\n";
+
+    let first = maybe_spill(raw_a.as_bytes(), compacted, "cargo", &cfg).unwrap();
+    let second = maybe_spill(raw_a.as_bytes(), compacted, "cargo", &cfg).unwrap();
+    let third = maybe_spill(raw_b.as_bytes(), compacted, "cargo", &cfg).unwrap();
+
+    assert_eq!(first.spill_path, second.spill_path);
+    assert_eq!(first.pointer, second.pointer);
+    assert_ne!(first.spill_path, third.spill_path);
+
+    // Only 2 `.raw` files on disk (raw_a deduplicated).
+    let raw_count = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "raw"))
+        .count();
+    assert_eq!(raw_count, 2);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn base64_elide_compacts_json_logs_and_respects_code_fences_and_utf8() {
+    let b64_chunk = "AbCdEfGh01234567+/".repeat(100); // 1800 chars, mixed case + digits
+    let data_uri = format!("data:image/png;base64,{b64_chunk}");
+
+    // 1. JSON stays 100% valid JSON while eliding embedded base64 strings.
+    let json_in = serde_json::json!({
+        "name": "screenshot",
+        "img": data_uri,
+        "blob": b64_chunk,
+        "short_sha": "deadbeef0123456789abcdef",
+        "dashes": "a".repeat(2000)
+    })
+    .to_string();
+    let ctx = TransformContext {
+        tool: "curl",
+        args: &[],
+    };
+    let json_res = JsonTransformer {
+        profile: JsonProfile::Generic,
+    }
+    .transform(json_in.as_bytes(), &ctx);
+    let parsed: serde_json::Value = serde_json::from_slice(&json_res.output).unwrap();
+    assert!(
+        parsed["img"]
+            .as_str()
+            .unwrap()
+            .starts_with("[base64: image/png, ")
+    );
+    assert!(parsed["blob"].as_str().unwrap().starts_with("[base64: "));
+    assert_eq!(parsed["short_sha"], "deadbeef0123456789abcdef");
+    // Monotonous `aaa...` is NOT mistaken for real base64.
+    assert_eq!(parsed["dashes"].as_str().unwrap().len(), 2000);
+
+    // 2. Markdown elision preserves fenced code blocks verbatim.
+    let md = format!("Before {data_uri}\n```text\n{data_uri}\n```\nAfter {b64_chunk}\n");
+    let md_out = base64::elide_markdown_outside_code_fences(&md);
+    assert!(md_out.contains("Before [base64: image/png, "));
+    assert!(md_out.contains(&format!("```text\n{data_uri}\n```")));
+    assert!(md_out.contains("After [base64: "));
+
+    // 3. Multi-byte UTF-8 near the 96-byte data-URI scan boundary never panics.
+    let utf8_tricky = format!("data:text/{};base64,{}", "é".repeat(50), b64_chunk);
+    let _ = base64::elide(&utf8_tricky);
+
+    // 4. Logs elide giant base64 dumps on a log line.
+    let log_in = format!("INFO screenshot={data_uri}\nERROR failed to render\n");
+    let log_res = LogsTransformer.transform(log_in.as_bytes(), &ctx);
+    let log_out = String::from_utf8(log_res.output).unwrap();
+    assert!(log_out.contains("[base64: image/png, "));
+    assert!(log_out.contains("ERROR failed to render"));
+}

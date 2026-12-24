@@ -9,7 +9,11 @@ use std::io::{self, Read};
 
 use serde_json::{Value, json};
 
+use crate::init;
 use crate::router::{self, TargetTool};
+
+mod lexer;
+pub mod permissions;
 
 /// Runs `tkr hook <antigravity|claude|cursor|codex>`, reading a `PreToolUse` /
 /// `beforeShellExecution` JSON payload from `stdin` and emitting a rewrite JSON
@@ -109,29 +113,45 @@ fn handle_claude(val: &Value) {
         .and_then(|ti| ti.get("command"))
         .and_then(Value::as_str);
 
-    if let Some(original) = cmd
-        && let Some(mut rewritten) = rewrite_command(original)
-    {
-        // Bind Claude Code's session_id so repeat-run dedup isolates parallel sessions cleanly.
-        if let Some(sid) = val.get("session_id").and_then(Value::as_str)
-            && !sid.is_empty()
-            && sid.len() <= 64
-            && sid
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        {
-            rewritten = format!("TOKRIM_SESSION_ID={sid} {rewritten}");
+    if let Some(original) = cmd {
+        let home = init::home_dir();
+        let cwd = std::env::current_dir().ok();
+        let verdict =
+            permissions::check_claude_permissions(original, home.as_deref(), cwd.as_deref());
+        // Never rewrite commands denied or deferred by the user's permission rules.
+        if matches!(
+            verdict,
+            permissions::PermissionVerdict::Deny | permissions::PermissionVerdict::Defer
+        ) {
+            return;
         }
-        let out = json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "allow",
-                "updatedInput": {
-                    "command": rewritten
-                }
+
+        if let Some(mut rewritten) = rewrite_command(original) {
+            // Bind Claude Code's session_id so repeat-run dedup isolates parallel sessions cleanly.
+            if let Some(sid) = val.get("session_id").and_then(Value::as_str)
+                && !sid.is_empty()
+                && sid.len() <= 64
+                && sid
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                rewritten = format!("TOKRIM_SESSION_ID={sid} {rewritten}");
             }
-        });
-        println!("{}", out);
+            let decision = match verdict {
+                permissions::PermissionVerdict::Ask => "ask",
+                _ => "allow",
+            };
+            let out = json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": decision,
+                    "updatedInput": {
+                        "command": rewritten
+                    }
+                }
+            });
+            println!("{}", out);
+        }
     }
 }
 
@@ -187,7 +207,7 @@ pub fn rewrite_command(cmd: &str) -> Option<String> {
         return None;
     }
 
-    let segments = split_command_chains(trimmed)?;
+    let segments = lexer::split_rewrite_chains(trimmed)?;
     if segments.len() == 1 {
         return rewrite_single_command(segments[0].0);
     }
@@ -224,7 +244,7 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         return None;
     }
 
-    let tokens: Vec<String> = split_shell_words(trimmed)?;
+    let tokens: Vec<String> = lexer::tokenize_words(trimmed)?;
     // Skip leading `KEY=VAL` env assignments (never rewrite if `TOKRIM_BYPASS=1` is set).
     let mut env_end = 0usize;
     for tok in &tokens {
@@ -272,14 +292,14 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         for _ in env_tokens {
             let trimmed_rem = rem.trim_start();
             let ws_skipped = rem.len() - trimmed_rem.len();
-            let tok_len = first_shell_word_len(trimmed_rem)?;
+            let tok_len = lexer::first_shell_word_len(trimmed_rem)?;
             prefix_end += ws_skipped + tok_len;
             rem = &trimmed_rem[tok_len..];
         }
         let env_prefix = trimmed[..prefix_end].trim_end();
         let after_env = trimmed[prefix_end..].trim_start();
         let rest = if first_name.eq_ignore_ascii_case("rtk") {
-            let tok_len = first_shell_word_len(after_env)?;
+            let tok_len = lexer::first_shell_word_len(after_env)?;
             after_env[tok_len..].trim_start()
         } else {
             after_env
@@ -304,132 +324,4 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         trimmed
     };
     Some(format!("tkr {}", rest))
-}
-
-fn first_shell_word_len(s: &str) -> Option<usize> {
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
-    for (idx, ch) in s.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' if !in_single => escaped = true,
-            '\'' if !in_double => in_single = !in_single,
-            '"' if !in_single => in_double = !in_double,
-            c if c.is_whitespace() && !in_single && !in_double => return Some(idx),
-            _ => {}
-        }
-    }
-    if in_single || in_double {
-        None
-    } else {
-        Some(s.len())
-    }
-}
-
-/// Splits `cmd` on unquoted `&&` and `;` operators into `(segment, separator)` pairs.
-/// Returns `None` if any unsafe unquoted shell operator (`|`, `||`, `>`, `<`, single `&`,
-/// newline) or unclosed quote is present.
-fn split_command_chains(cmd: &str) -> Option<Vec<(&str, &str)>> {
-    let bytes = cmd.as_bytes();
-    let mut parts = Vec::new();
-    let mut seg_start = 0usize;
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
-    let mut iter = cmd.char_indices().peekable();
-
-    while let Some((idx, ch)) = iter.next() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' if !in_single => escaped = true,
-            '\'' if !in_double => in_single = !in_single,
-            '"' if !in_single => in_double = !in_double,
-            '|' | '>' | '<' | '\n' | '(' | ')' | '`' if !in_single && !in_double => return None,
-            ';' if !in_single && !in_double => {
-                parts.push((&cmd[seg_start..idx], ";"));
-                seg_start = idx + 1;
-            }
-            '&' if !in_single && !in_double => {
-                // Allow logical AND (`&&`); reject background execution (single `&`).
-                if bytes.get(idx + 1) == Some(&b'&') {
-                    parts.push((&cmd[seg_start..idx], "&&"));
-                    let _ = iter.next();
-                    seg_start = idx + 2;
-                } else {
-                    return None;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    if in_single || in_double {
-        return None;
-    }
-    parts.push((&cmd[seg_start..], ""));
-    Some(parts)
-}
-
-/// Splits a shell command into words while respecting single quotes, double quotes,
-/// and backslash escapes. Returns `None` on unclosed quotes.
-fn split_shell_words(cmd: &str) -> Option<Vec<String>> {
-    let mut words = Vec::new();
-    let mut current = String::new();
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
-    let mut has_token = false;
-
-    for ch in cmd.chars() {
-        if escaped {
-            // Inside double quotes, POSIX only escapes `$`, `` ` ``, `"`, `\`, and newline;
-            // preserve the backslash otherwise (e.g. Windows paths like `"C:\Users\dev"`).
-            if in_double && !matches!(ch, '$' | '`' | '"' | '\\' | '\n') {
-                current.push('\\');
-            }
-            current.push(ch);
-            escaped = false;
-            has_token = true;
-            continue;
-        }
-        match ch {
-            '\\' if !in_single => {
-                escaped = true;
-                has_token = true;
-            }
-            '\'' if !in_double => {
-                in_single = !in_single;
-                has_token = true;
-            }
-            '"' if !in_single => {
-                in_double = !in_double;
-                has_token = true;
-            }
-            c if c.is_whitespace() && !in_single && !in_double => {
-                if has_token {
-                    words.push(std::mem::take(&mut current));
-                    has_token = false;
-                }
-            }
-            _ => {
-                current.push(ch);
-                has_token = true;
-            }
-        }
-    }
-
-    if in_single || in_double {
-        return None;
-    }
-    if has_token {
-        words.push(current);
-    }
-    Some(words)
 }

@@ -36,6 +36,11 @@ impl Transformer for HtmlTransformer {
                 md = meta;
             }
         }
+        if let std::borrow::Cow::Owned(elided) =
+            super::base64::elide_markdown_outside_code_fences(&md)
+        {
+            md = elided;
+        }
 
         let mut out = String::with_capacity(md.len() + 64);
         if let Some(status) = status_prefix {

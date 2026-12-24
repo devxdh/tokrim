@@ -12,7 +12,7 @@ use std::io::{self, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 /// Settings controlling when `tkr` writes `.raw` files and caps oversized outputs.
 #[derive(Debug, Clone)]
@@ -113,11 +113,6 @@ pub fn maybe_spill(
     ensure_private_dir(&cfg.dir)?;
     let _ = maybe_prune_expired(&cfg.dir, cfg.ttl_secs);
 
-    let epoch = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-
     let safe_tool: String = tool
         .chars()
         .map(|c| {
@@ -128,29 +123,32 @@ pub fn maybe_spill(
             }
         })
         .collect();
-    let (path, mut file) = {
-        let mut attempt = 0;
-        loop {
-            let suffix = fastrand::u32(..);
-            let filename = format!("{}-{}-{:08x}.raw", safe_tool, epoch, suffix);
-            let candidate = cfg.dir.join(filename);
-            let mut opts = OpenOptions::new();
-            opts.write(true).create_new(true);
-            #[cfg(unix)]
-            opts.mode(0o600);
-            match opts.open(&candidate) {
-                Ok(f) => break (candidate, f),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < 3 => {
-                    attempt += 1;
-                }
-                Err(e) => return Err(e),
-            }
+    // Content-addressed filename: identical raw payloads share one `.raw` file and emit
+    // byte-identical recovery pointers (better disk dedup and LLM prompt-cache stability).
+    let hash = fnv1a_64(raw);
+    let path = cfg.dir.join(format!("{safe_tool}-{hash:016x}.raw"));
+    let reuse_existing = fs::symlink_metadata(&path)
+        .ok()
+        .is_some_and(|m| m.is_file() && m.len() == raw.len() as u64);
+    if !reuse_existing {
+        let tmp_path = cfg
+            .dir
+            .join(format!(".tmp-{safe_tool}-{:016x}.raw", fastrand::u64(..)));
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        opts.mode(0o600);
+        let mut file = opts.open(&tmp_path)?;
+        if let Err(e) = file.write_all(raw) {
+            drop(file);
+            let _ = fs::remove_file(&tmp_path);
+            return Err(e);
         }
-    };
-    if let Err(e) = file.write_all(raw) {
         drop(file);
-        let _ = fs::remove_file(&path);
-        return Err(e);
+        if let Err(e) = fs::rename(&tmp_path, &path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(e);
+        }
     }
 
     let mut out = if tier2 && cfg.cap_utf8_on_overflow {
@@ -403,4 +401,14 @@ fn fmt_bytes(n: usize) -> String {
     } else {
         format!("{}B", n)
     }
+}
+
+/// Deterministic 64-bit FNV-1a hash used for content-addressed `.raw` filenames.
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x00000100000001b3);
+    }
+    hash
 }
