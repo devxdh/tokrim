@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.0](https://github.com/devxdh/tokrim/compare/v1.26.0...v1.27.0) (2026-12-24)
+
+
+### Features
+
+* wire cargo warning signature dedup and windows code-page decoding ([#147](https://github.com/devxdh/tokrim/issues/147)) ([cca6927](https://github.com/devxdh/tokrim/commit/cca6927e713d3d119bab615e6911b3d5639f6056))
+
 ## [1.26.0](https://github.com/devxdh/tokrim/compare/v1.25.0...v1.26.0) (2026-12-24)
 
 
