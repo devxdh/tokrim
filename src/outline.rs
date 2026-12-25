@@ -81,15 +81,46 @@ pub fn run_outline(args: &[String]) -> i32 {
 
     let mut i = 0;
     while i < args.len() {
-        match args[i].as_str() {
+        let arg = args[i].as_str();
+        match arg {
             "--json" => as_json = true,
             "--max-symbols" => {
-                if let Some(v) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
-                    max_symbols = v.clamp(1, 1000);
-                    i += 1;
+                let Some(raw) = args.get(i + 1) else {
+                    eprintln!("tkr outline: missing value for --max-symbols");
+                    return 2;
+                };
+                match raw.parse::<usize>() {
+                    Ok(v) if v >= 1 => max_symbols = v.clamp(1, 1000),
+                    _ => {
+                        eprintln!(
+                            "tkr outline: invalid --max-symbols value '{raw}' (expected a positive integer)"
+                        );
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
+            _ if arg.starts_with("--max-symbols=") => {
+                let raw = &arg["--max-symbols=".len()..];
+                match raw.parse::<usize>() {
+                    Ok(v) if v >= 1 => max_symbols = v.clamp(1, 1000),
+                    _ => {
+                        eprintln!(
+                            "tkr outline: invalid --max-symbols value '{raw}' (expected a positive integer)"
+                        );
+                        return 2;
+                    }
                 }
             }
-            s if s.starts_with('-') => {}
+            s if s.starts_with('-') => {
+                let flags = ["--max-symbols", "--json", "--help"];
+                if let Some(sug) = crate::ui::did_you_mean(s, &flags) {
+                    eprintln!("tkr outline: unknown option '{s}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr outline: unknown option '{s}'");
+                }
+                return 2;
+            }
             p => paths.push(p.to_string()),
         }
         i += 1;
@@ -149,27 +180,63 @@ pub fn run_map(args: &[String]) -> i32 {
 
     let mut i = 0;
     while i < args.len() {
-        match args[i].as_str() {
+        let arg = args[i].as_str();
+        match arg {
             "--json" => as_json = true,
-            "--depth" => {
-                if let Some(v) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
-                    max_depth = v.clamp(1, 12);
-                    i += 1;
+            "--depth" | "--max-files" | "--max-bytes" => {
+                let Some(raw) = args.get(i + 1) else {
+                    eprintln!("tkr map: missing value for {arg}");
+                    return 2;
+                };
+                let Ok(v) = raw.parse::<usize>() else {
+                    eprintln!("tkr map: invalid {arg} value '{raw}' (expected a positive integer)");
+                    return 2;
+                };
+                if v == 0 {
+                    eprintln!("tkr map: invalid {arg} value '{raw}' (expected a positive integer)");
+                    return 2;
+                }
+                match arg {
+                    "--depth" => max_depth = v.clamp(1, 12),
+                    "--max-files" => max_files = v.clamp(1, 500),
+                    "--max-bytes" => max_bytes = v.clamp(512, 65_536),
+                    _ => unreachable!(),
+                }
+                i += 1;
+            }
+            _ if arg.starts_with("--depth=")
+                || arg.starts_with("--max-files=")
+                || arg.starts_with("--max-bytes=") =>
+            {
+                let (flag, raw) = arg.split_once('=').unwrap();
+                let Ok(v) = raw.parse::<usize>() else {
+                    eprintln!(
+                        "tkr map: invalid {flag} value '{raw}' (expected a positive integer)"
+                    );
+                    return 2;
+                };
+                if v == 0 {
+                    eprintln!(
+                        "tkr map: invalid {flag} value '{raw}' (expected a positive integer)"
+                    );
+                    return 2;
+                }
+                match flag {
+                    "--depth" => max_depth = v.clamp(1, 12),
+                    "--max-files" => max_files = v.clamp(1, 500),
+                    "--max-bytes" => max_bytes = v.clamp(512, 65_536),
+                    _ => unreachable!(),
                 }
             }
-            "--max-files" => {
-                if let Some(v) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
-                    max_files = v.clamp(1, 500);
-                    i += 1;
+            s if s.starts_with('-') => {
+                let flags = ["--depth", "--max-files", "--max-bytes", "--json", "--help"];
+                if let Some(sug) = crate::ui::did_you_mean(s, &flags) {
+                    eprintln!("tkr map: unknown option '{s}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr map: unknown option '{s}'");
                 }
+                return 2;
             }
-            "--max-bytes" => {
-                if let Some(v) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
-                    max_bytes = v.clamp(512, 65_536);
-                    i += 1;
-                }
-            }
-            s if s.starts_with('-') => {}
             dir => root = PathBuf::from(dir),
         }
         i += 1;

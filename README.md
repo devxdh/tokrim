@@ -34,18 +34,21 @@ Runs locally on your machine. No account, no proxy server, no extra AI calls, an
 
 ## Benchmarks
 
-We tested `tkr` against bare commands (`raw`) and telling the agent to filter output itself (`prompt_only`), using cache-aware Claude Sonnet 4 pricing (5× output weight) and no extra prompt instructions for `tkr`:
+Full results and methodology: [`REPORT.md`](./REPORT.md).
+
+We tested `tkr` against bare commands (`raw`) and telling the agent to filter output itself (`prompt_only`), with no extra prompt instructions for `tkr`:
 
 <!-- BEGIN:TKR_README_BENCH_SUMMARY -->
 | Mode (12 coding tasks, 3 runs each) | Total Tokens | Est. Cost | Median / Task | Turns | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | `raw` (no tool) | 318,373 | $0.3201 | $0.0148 | 62 | 28/33 |
-| `prompt_only` (tell agent to filter) | 195,504 (-38.6%) | $0.2319 (-27.6%) | $0.0100 | 62 | 33/33 |
-| **`tkr`** | **62,416 (-80.4%)** | **$0.1240 (-61.3%)** | **$0.0083** | **58** | **32/33** |
+| `prompt_only` (tell agent to filter) | 195,504 (38.6% saved) | $0.2319 (27.6% cheaper) | $0.0100 | 62 | 33/33 |
+| **`tkr`** | **62,416 (80.4% saved)** | **$0.1240 (61.3% cheaper)** | **$0.0083** | **58** | **32/33** |
 
-- **46.5% lower est. cost than `prompt_only`** (`p=0.0059`, [full task logs](./reports/prompt_vs_tkr.md)).
-- **Same-action check:** **20/20 (100%)** exact next-step match vs `raw` with **55.8%** fewer prompt tokens ([nap_eval.md](./reports/nap_eval.md)).
-- **Single-command cuts:** **90.9%** smaller output across 83 commands ([REPORT.md](./REPORT.md)) · **60.2%** fewer tokens than `rtk` ([comparison below](#full-benchmark-and-switching-from-rtk)).
+- **46.5% cheaper than `prompt_only`** (`p=0.0059`, cache-aware Sonnet 4 pricing, [task logs](./reports/prompt_vs_tkr.md)).
+- **Same-action check:** **20/20 (100%)** exact match vs `raw` with **55.8%** fewer prompt tokens ([details](./reports/nap_eval.md)).
+- **Single-command cuts:** **90.9%** smaller output across 83 commands · **60.2% fewer** tokens than `rtk` ([comparison below](#full-benchmark-and-switching-from-rtk)).
+- **Live agent harness runs:** Real sessions in Antigravity (Gemini Neon High, Claude Opus 5.5) ([reports/agents/](./reports/agents/README.md)).
 <!-- END:TKR_README_BENCH_SUMMARY -->
 
 ---
@@ -231,16 +234,16 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 *How to read these numbers:* Cutting command output by 90% does not cut your whole AI bill by 90%. In sessions spent mostly reading and editing files, `tkr` only trims the terminal, web, and MCP parts—and leaves small outputs untouched so it never gets in the way. Run `tkr discover --replay` to check what it would have saved on your own past sessions, offline and free.
 
 <!-- BEGIN:TKR_README_AGENT_EVAL -->
-| 14 real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |
+| Mode (14 coding tasks, Gemini API) | Total Tokens | Output Cut | Cut-offs | Repeated Calls | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 217,054 (baseline) | 0.0% | 13 | 1 | 31/35 |
-| `rtk` | 323,661 (49.1% worse) | 12.3% | 12 | 2 | 32/35 |
+| `raw` (no tool) | 217,054 | 0.0% | 13 | 1 | 31/35 |
+| `rtk` | 323,661 (49.1% more) | 12.3% | 12 | 2 | 32/35 |
 | **`tkr`** | **128,683 (40.7% saved)** | **87.2%** | **0** | **1** | **33/35** |
 
-- **60.2% fewer total API tokens than `rtk`** on the same 14 tasks, with **87.2% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
+- **60.2% fewer total tokens than `rtk`** on the same 14 tasks, with **87.2%** smaller output and 0 cut-off outputs ([run logs](./reports/agent_eval.md)).
 <!-- END:TKR_README_AGENT_EVAL -->
 
-- **Live Antigravity (`agy 1.6.4` · Gemini Neon High) 38-command + 4-session check (`rtk 1.4.0` vs `tkr 1.30.2`):** `tkr` cut **82.3%** vs `rtk` **53.8%**, kept **56/58** facts (100% of `raw`, `rtk` dropped 4), and grew 0 outputs (`rtk` grew 5). [Read the report](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md) or [raw log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md).
+- **Live Antigravity (`agy 1.6.4` · Gemini Neon High, 38 commands + 4 sessions):** `tkr 1.30.2` cut **82.3%** vs `rtk 1.4.0` **53.8%**, kept **56/58** facts (100% of `raw`, `rtk` dropped 4), and grew no outputs (`rtk` grew 5). [Report](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md) · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md).
 
 <!-- BEGIN:TKR_README_BENCH_TABLE -->
 <details>
@@ -257,7 +260,7 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 | **`pytest`** | 4 | 1 KB | 53.7% | **93.2%** | [reports/pytest.md](./reports/pytest.md) |
 | **`cargo`** | 4 | 90 KB | 19.9% | **95.2%** | [reports/cargo.md](./reports/cargo.md) |
 | **`jstest`** | 4 | 5 KB | 33.9% | **65.9%** | [reports/jstest.md](./reports/jstest.md) |
-| **`jsdiag`** | 4 | 34 KB | -0.2% | **92.6%** | [reports/jsdiag.md](./reports/jsdiag.md) |
+| **`jsdiag`** | 4 | 34 KB | 0.2% larger | **92.6%** | [reports/jsdiag.md](./reports/jsdiag.md) |
 | **`jspkg`** | 5 | 3 KB | 1.2% | **51.9%** | [reports/jspkg.md](./reports/jspkg.md) |
 | **`go`** | 5 | 4 KB | 76.6% | **80.7%** | [reports/go.md](./reports/go.md) |
 | **`pytool`** | 5 | 8 KB | 50.0% | **69.0%** | [reports/pytool.md](./reports/pytool.md) |

@@ -1,23 +1,24 @@
 # tokrim (`tkr`) Benchmark Report
 
-This page is updated automatically from the saved JSON results in [`scripts/bench/results/`](./scripts/bench/results) using [`scripts/bench/sync_reports.py`](./scripts/bench/sync_reports.py) (checked in CI with `make verify-reports`).
+This page is generated directly from the saved JSON results in [`scripts/bench/results/`](./scripts/bench/results) by [`scripts/bench/sync_reports.py`](./scripts/bench/sync_reports.py).
 
-**What each test measures:**
-- **Est. cost & total tokens:** Full multi-turn AI runs, including prompt caching, 5× output pricing, retries, and extra turns.
+- **Est. cost & tokens:** Full multi-turn AI runs, including prompt caching, 5× output pricing, retries, and extra turns.
 - **Same-action check:** Whether the model chooses the exact same next step after reading `tkr` output instead of raw output.
-- **Command output cuts:** How much text `tkr` removes from raw command output before the agent reads it. This is not the same as total bill savings.
+- **Single-command cuts:** How much raw terminal text `tkr` removes before the model reads it (not total API bill savings).
+- **Live harness runs:** Real sessions run inside developer CLIs (like Antigravity with Gemini Neon High) matching everyday workflows ([`reports/agents/`](./reports/agents/README.md)).
 
 ---
 
 ## Summary
 
 <!-- BEGIN:TKR_REPORT_OVERVIEW -->
-| Benchmark | Scope | Cost & Token Cut | Accuracy | Report |
+| Test | Scope | `tkr` Result | Accuracy | Details |
 | :--- | :--- | :--- | :--- | :--- |
-| **vs. prompting the agent** (`raw` / `prompt_only` / `tkr`) | 12 tasks (3 runs each) | **61.3%** lower est. cost vs `raw`, **46.5%** vs `prompt_only` (80.4% / 68.1% fewer tokens, `p=0.0059`) | **32/33** facts (28/33 `raw`) | [`prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |
-| **vs. `rtk` on coding tasks** (`raw` / `rtk` / `tkr`) | 14 tasks (Gemini API) | **40.7%** fewer tokens vs `raw`, **60.2%** fewer than `rtk` (87.2% output cut, 0 cut-offs) | **33/35** facts (32/35 `rtk`) | [`agent_eval.md`](./reports/agent_eval.md) |
-| **Same-action check** (`raw` vs `tkr`) | 20 outputs (`temp=0.0`) | **55.8%** fewer prompt tokens (48.6% smaller output) | **20/20 (100%)** exact match | [`nap_eval.md`](./reports/nap_eval.md) |
-| **Single-command output cuts** (`raw` / `rtk` / `tkr`) | 83 commands (15 tools) | **90.9%** smaller output (vs 4.8% `rtk`) | See per-tool reports | [`REPORT.md`](./REPORT.md#command-output-cuts) |
+| **Prompting vs. `tkr`** | 12 tasks (3 runs each) | **61.3% cheaper** vs `raw`, **46.5% cheaper** vs `prompt_only` | **32/33** (28/33 `raw`) | [`prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |
+| **`raw` vs. `rtk` vs. `tkr`** | 14 tasks (Gemini API) | **40.7% saved** vs `raw`, **60.2% less** than `rtk` | **33/35** (0 cut-offs) | [`agent_eval.md`](./reports/agent_eval.md) |
+| **Same-action check** | 20 outputs (`temp=0.0`) | **55.8%** fewer prompt tokens | **20/20 (100%)** | [`nap_eval.md`](./reports/nap_eval.md) |
+| **Single-command cuts** | 83 commands (15 tools) | **90.9%** smaller output (4.8% `rtk`) | Per-tool reports | [Below](#command-output-cuts) |
+| **Live harness runs** | Real CLI sessions (Antigravity + Gemini Neon High, Claude Opus 5.5) | **82.3%** output cut vs 53.8% `rtk` (latest `agy 1.6.4`) | **56/58** facts (no growth) | [`reports/agents/`](./reports/agents/README.md) |
 <!-- END:TKR_REPORT_OVERVIEW -->
 
 ---
@@ -27,13 +28,13 @@ This page is updated automatically from the saved JSON results in [`scripts/benc
 
 Compares bare commands (`raw`), telling the agent to filter output itself with `jq`/`grep`/`head` (`prompt_only`), and `tkr` with no extra prompt instructions. Updated `2026-12-25 13:43 UTC` on `gemini-3.1-flash-lite-preview`; cost uses cache-aware Claude Sonnet 4 pricing (5× output weight).
 
-`tkr` cut tokens by **80.4%** and est. cost by **61.3%** vs `raw`, and cut tokens by **68.1%** and est. cost by **46.5%** vs `prompt_only` (10 wins, 2 ties, 0 losses; Wilcoxon `n=10`, `p=0.0059`).
+`tkr` used **80.4% fewer tokens** and was **61.3% cheaper** than `raw`, and used **68.1% fewer tokens** and was **46.5% cheaper** than `prompt_only` (10 wins, 2 ties, 0 losses; Wilcoxon `n=10`, `p=0.0059`).
 
-| Mode | Total Tokens | Output Tokens (5×) | Est. Cost (USD) | Median Task Cost | Turns | Failed Commands | Facts Correct |
+| Mode | Total Tokens | Output Tokens (5×) | Est. Cost | Median / Task | Turns | Failed Commands | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 318,373 (baseline) | 3,080 | $0.3201 (baseline) | $0.0148 | 62 | 7 | 28/33 |
-| `prompt_only` | 195,504 (+38.6%) | 3,456 | $0.2319 (+27.6%) | $0.0100 | 62 | 4 | 33/33 |
-| **`tkr`** | 62,416 (+80.4%) | 2,953 | $0.1240 (+61.3%) | $0.0083 | 58 | 3 | 32/33 |
+| `raw` | 318,373 | 3,080 | $0.3201 | $0.0148 | 62 | 7 | 28/33 |
+| `prompt_only` | 195,504 (38.6% saved) | 3,456 | $0.2319 (27.6% cheaper) | $0.0100 | 62 | 4 | 33/33 |
+| **`tkr`** | **62,416 (80.4% saved)** | **2,953** | **$0.1240 (61.3% cheaper)** | **$0.0083** | **58** | **3** | **32/33** |
 
 [Per-task results and command logs (`reports/prompt_vs_tkr.md`)](./reports/prompt_vs_tkr.md)
 <!-- END:TKR_PROMPT_EVAL_SUMMARY -->
@@ -45,13 +46,13 @@ Compares bare commands (`raw`), telling the agent to filter output itself with `
 
 `tkr` used **40.7% fewer total API tokens than `raw`** (128,683 vs 217,054) and **60.2% fewer than `rtk`** (323,661), with **87.2%** smaller command output, 1 repeated call, and 0 cut-off outputs.
 
-| Mode | Total API Tokens (vs `raw`) | Output Cut | Turns | Commands | Repeated | Failed | Cut-off | Facts Correct |
+| Mode | Total Tokens | Output Cut | Turns | Commands | Repeated | Failed | Cut-offs | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 217,054 (baseline) | 0.0% (baseline) | 44 | 56 | 1 | 1 | 13 | 31/35 |
-| `rtk` | 323,661 (**-49.1%**) | **12.3%** (1,615,510 B) | 57 | 56 | 2 | 4 | 12 | 32/35 |
-| `tkr` | 128,683 (**40.7%**) | **87.2%** (235,439 B) | 43 | 54 | 1 | 1 | 0 | 33/35 |
+| `raw` | 217,054 | 0.0% | 44 | 56 | 1 | 1 | 13 | 31/35 |
+| `rtk` | 323,661 (49.1% more) | 12.3% (1,615,510 B) | 57 | 56 | 2 | 4 | 12 | 32/35 |
+| **`tkr`** | **128,683 (40.7% saved)** | **87.2% (235,439 B)** | **43** | **54** | **1** | **1** | **0** | **33/35** |
 
-[Full run logs (`reports/agent_eval.md`)](./reports/agent_eval.md) · [Per-tool reports below](#browse-by-tool) · [Back to `README.md`](./README.md)
+[Full run logs (`reports/agent_eval.md`)](./reports/agent_eval.md) · [Back to `README.md`](./README.md)
 <!-- END:TKR_AGENT_EVAL_TABLE -->
 
 ---
@@ -84,7 +85,7 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 | `pytest` | 4 | 1,288 B (~322 tok) | 596 B (53.7%) | 88 B (**93.2%**) | [`reports/pytest.md`](./reports/pytest.md) |
 | `cargo` | 4 | 92,322 B (~23,081 tok) | 73,994 B (19.9%) | 4,389 B (**95.2%**) | [`reports/cargo.md`](./reports/cargo.md) |
 | `jstest` | 4 | 5,071 B (~1,268 tok) | 3,352 B (33.9%) | 1,730 B (**65.9%**) | [`reports/jstest.md`](./reports/jstest.md) |
-| `jsdiag` | 4 | 34,396 B (~8,599 tok) | 34,472 B (-0.2%) | 2,547 B (**92.6%**) | [`reports/jsdiag.md`](./reports/jsdiag.md) |
+| `jsdiag` | 4 | 34,396 B (~8,599 tok) | 34,472 B (0.2% larger) | 2,547 B (**92.6%**) | [`reports/jsdiag.md`](./reports/jsdiag.md) |
 | `jspkg` | 5 | 2,727 B (~682 tok) | 2,693 B (1.2%) | 1,311 B (**51.9%**) | [`reports/jspkg.md`](./reports/jspkg.md) |
 | `go` | 5 | 4,402 B (~1,101 tok) | 1,032 B (76.6%) | 850 B (**80.7%**) | [`reports/go.md`](./reports/go.md) |
 | `pytool` | 5 | 8,088 B (~2,022 tok) | 4,047 B (50.0%) | 2,511 B (**69.0%**) | [`reports/pytool.md`](./reports/pytool.md) |
@@ -118,7 +119,8 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 - [Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`) Benchmark Report](./reports/fs.md) — 5 targets, **82.7%** saved
 <!-- END:TKR_TOOL_LINKS -->
 
-## Agent Head-to-Head Reports (`raw` vs `rtk` vs `tkr`)
+## Live Agent Harness Reports (`reports/agents/`)
 
-- [Gemini Helium (`rtk 1.4.0` vs `tkr 1.7.0`, 36 commands)](./reports/agents/GEMINI_HELIUM_TEST.md) — **77.9%** vs **36.2%**, **52/55** facts · [log](./reports/agents/GEMINI_HELIUM_LOG.md)
-- [All community & agent reports](./reports/agents/README.md) · run your own with [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md)
+- [Antigravity (`agy 1.6.4` · Gemini Neon High, `rtk 1.4.0` vs `tkr 1.30.2`, 38 commands + 4 live sessions)](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md) — **82.3%** vs **53.8%**, **56/58** facts · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md)
+- [Antigravity (Claude Opus 5.5, `rtk 1.4.0` vs `tkr 1.22.0`, 37 commands)](./reports/agents/AGY_CLAUDE_OPUS_TEST.md) — **87.8%** vs **58.5%** · [log](./reports/agents/AGY_CLAUDE_OPUS_LOG.md)
+- [All agent reports](./reports/agents/README.md) · run your own with [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md)

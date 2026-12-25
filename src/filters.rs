@@ -328,15 +328,19 @@ pub fn run_inline_tests(filters: &[CompiledFilter]) -> (usize, Vec<String>) {
 
 /// CLI entrypoint for `tkr filter <list|test>`.
 pub fn run_filter_cmd(args: &[String]) -> i32 {
+    if args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
+        println!(
+            "Usage: tkr filter <list|test>\n\n\
+             Inspect and test built-in, user, and trusted project TOML filters."
+        );
+        return 0;
+    }
+    if args.len() > 1 {
+        eprintln!("tkr filter: unexpected argument '{}'", args[1]);
+        return 2;
+    }
     let sub = args.first().map(String::as_str).unwrap_or("list");
     match sub {
-        "--help" | "-h" => {
-            println!(
-                "Usage: tkr filter <list|test>\n\n\
-                 Inspect and test built-in, user, and trusted project TOML filters."
-            );
-            0
-        }
         "list" => {
             let cwd = std::env::current_dir().ok();
             let filters = load_active_filters(cwd.as_deref());
@@ -364,7 +368,12 @@ pub fn run_filter_cmd(args: &[String]) -> i32 {
             }
         }
         other => {
-            eprintln!("tkr filter: unknown subcommand '{other}' (expected list or test)");
+            let subs = ["list", "test"];
+            if let Some(sug) = crate::ui::did_you_mean(other, &subs) {
+                eprintln!("tkr filter: unknown subcommand '{other}'. Did you mean '{sug}'?");
+            } else {
+                eprintln!("tkr filter: unknown subcommand '{other}' (expected list or test)");
+            }
             2
         }
     }
@@ -379,8 +388,42 @@ pub fn run_trust_cmd(args: &[String]) -> i32 {
         );
         return 0;
     }
+
+    let mut list_only = false;
+    let mut revoke = false;
+    let mut explicit_target: Option<PathBuf> = None;
+    for arg in args {
+        match arg.as_str() {
+            "--list" => list_only = true,
+            "--revoke" => revoke = true,
+            other if other.starts_with('-') => {
+                let flags = ["--revoke", "--list", "--help"];
+                if let Some(sug) = crate::ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr trust: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr trust: unknown option '{other}'");
+                }
+                return 2;
+            }
+            path if explicit_target.is_none() => explicit_target = Some(PathBuf::from(path)),
+            extra => {
+                eprintln!("tkr trust: unexpected argument '{extra}'");
+                return 2;
+            }
+        }
+    }
+
+    if list_only && revoke {
+        eprintln!("tkr trust: cannot combine --list and --revoke");
+        return 2;
+    }
+
     let trust_file = trusted_repos_path();
-    if args.iter().any(|a| a == "--list") {
+    if list_only {
+        if explicit_target.is_some() {
+            eprintln!("tkr trust: --list does not take a path argument");
+            return 2;
+        }
         let content = fs::read_to_string(&trust_file).unwrap_or_default();
         if content.trim().is_empty() {
             println!("No trusted repositories.");
@@ -389,11 +432,8 @@ pub fn run_trust_cmd(args: &[String]) -> i32 {
         }
         return 0;
     }
-    let revoke = args.iter().any(|a| a == "--revoke");
-    let target = args
-        .iter()
-        .find(|a| !a.starts_with('-'))
-        .map(PathBuf::from)
+
+    let target = explicit_target
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
 
     if revoke {

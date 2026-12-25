@@ -70,14 +70,20 @@ def est_tokens(byte_count: int) -> int:
 def pct_str(raw_b: int, new_b: int) -> str:
     if raw_b <= 0:
         return "0.0%"
-    return f"{(raw_b - new_b) * 100.0 / raw_b:.1f}%"
+    diff = (raw_b - new_b) * 100.0 / raw_b
+    if diff < 0:
+        return f"{abs(diff):.1f}% larger"
+    return f"{diff:.1f}%"
 
 
-def signed_pct_saved(base: float, val: float) -> str:
+def saved_label(base: float, val: float, better_word: str = "saved", worse_word: str = "more") -> str:
+    """Plain-English comparison against baseline without ambiguous +/- signs."""
     if base <= 0:
         return "0.0%"
     diff = (base - val) * 100.0 / base
-    return f"{diff:+.1f}%"
+    if diff >= 0:
+        return f"{diff:.1f}% {better_word}"
+    return f"{abs(diff):.1f}% {worse_word}"
 
 
 def atomic_write(path: Path, content: str) -> None:
@@ -313,48 +319,40 @@ def render_report_overview(
     tools: list[dict[str, Any]],
 ) -> str:
     rows: list[str] = [
-        "| Benchmark | Scope | Cost & Token Cut | Accuracy | Report |",
+        "| Test | Scope | `tkr` Result | Accuracy | Details |",
         "| :--- | :--- | :--- | :--- | :--- |",
     ]
     if prompt_eval:
         ps = _prompt_eval_stats(prompt_eval)
         a = ps["agg"]
-        tok_vs_raw = pct_str(a["raw"]["tokens"], a["tkr"]["tokens"])
-        tok_vs_pr = pct_str(a["prompt_only"]["tokens"], a["tkr"]["tokens"])
-        usd_vs_raw = (
-            f"{(a['raw']['usd'] - a['tkr']['usd']) * 100.0 / a['raw']['usd']:.1f}%"
-            if a["raw"]["usd"] > 0
-            else "0.0%"
-        )
-        usd_vs_prompt = (
-            f"{(a['prompt_only']['usd'] - a['tkr']['usd']) * 100.0 / a['prompt_only']['usd']:.1f}%"
-            if a["prompt_only"]["usd"] > 0
-            else "0.0%"
-        )
+        usd_vs_raw = saved_label(a["raw"]["usd"], a["tkr"]["usd"], "cheaper", "more")
+        usd_vs_pr = saved_label(a["prompt_only"]["usd"], a["tkr"]["usd"], "cheaper", "more")
         rows.append(
-            f"| **vs. prompting the agent** (`raw` / `prompt_only` / `tkr`) "
+            f"| **Prompting vs. `tkr`** "
             f"| {ps['tasks_n']} tasks ({ps['runs_per_mode']} runs each) "
-            f"| **{usd_vs_raw}** lower est. cost vs `raw`, **{usd_vs_prompt}** vs `prompt_only` ({tok_vs_raw} / {tok_vs_pr} fewer tokens, `p={ps['wilcoxon_p']:.4f}`) "
-            f"| **{a['tkr']['facts_passed']}/{a['tkr']['facts_total']}** facts ({a['raw']['facts_passed']}/{a['raw']['facts_total']} `raw`) "
+            f"| **{usd_vs_raw}** vs `raw`, **{usd_vs_pr}** vs `prompt_only` "
+            f"| **{a['tkr']['facts_passed']}/{a['tkr']['facts_total']}** ({a['raw']['facts_passed']}/{a['raw']['facts_total']} `raw`) "
             f"| [`prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |"
         )
     if eval_tasks:
         ae = _agent_eval_stats(eval_tasks)
         a = ae["agg"]
+        vs_raw = saved_label(a["raw"]["tokens"], a["tkr"]["tokens"], "saved", "more")
+        vs_rtk = saved_label(a["rtk"]["tokens"], a["tkr"]["tokens"], "less", "more")
         rows.append(
-            f"| **vs. `rtk` on coding tasks** (`raw` / `rtk` / `tkr`) "
+            f"| **`raw` vs. `rtk` vs. `tkr`** "
             f"| {ae['tasks_n']} tasks (Gemini API) "
-            f"| **{pct_str(a['raw']['tokens'], a['tkr']['tokens'])}** fewer tokens vs `raw`, **{pct_str(a['rtk']['tokens'], a['tkr']['tokens'])}** fewer than `rtk` ({pct_str(a['tkr']['iso_raw'], a['tkr']['iso_out'])} output cut, {a['tkr']['spills']} cut-offs) "
-            f"| **{a['tkr']['facts_passed']}/{a['tkr']['facts_total']}** facts ({a['rtk']['facts_passed']}/{a['rtk']['facts_total']} `rtk`) "
+            f"| **{vs_raw}** vs `raw`, **{vs_rtk}** than `rtk` "
+            f"| **{a['tkr']['facts_passed']}/{a['tkr']['facts_total']}** ({a['tkr']['spills']} cut-offs) "
             f"| [`agent_eval.md`](./reports/agent_eval.md) |"
         )
     if nap_eval:
         ns = _nap_stats(nap_eval)
         rows.append(
-            f"| **Same-action check** (`raw` vs `tkr`) "
+            f"| **Same-action check** "
             f"| {ns['total']} outputs (`temp=0.0`) "
-            f"| **{pct_str(ns['raw_tokens'], ns['tkr_tokens'])}** fewer prompt tokens ({pct_str(ns['raw_bytes'], ns['tkr_bytes'])} smaller output) "
-            f"| **{ns['passed']}/{ns['total']} ({ns['pct']:.0f}%)** exact match "
+            f"| **{pct_str(ns['raw_tokens'], ns['tkr_tokens'])}** fewer prompt tokens "
+            f"| **{ns['passed']}/{ns['total']} ({ns['pct']:.0f}%)** "
             f"| [`nap_eval.md`](./reports/nap_eval.md) |"
         )
     if tools:
@@ -366,12 +364,19 @@ def render_report_overview(
             tot_rtk += rtk_b
             tot_tkr += tkr_b
         rows.append(
-            f"| **Single-command output cuts** (`raw` / `rtk` / `tkr`) "
+            f"| **Single-command cuts** "
             f"| {tot_n} commands ({len(tools)} tools) "
-            f"| **{pct_str(tot_raw, tot_tkr)}** smaller output (vs {pct_str(tot_raw, tot_rtk)} `rtk`) "
-            f"| See per-tool reports "
-            f"| [`REPORT.md`](./REPORT.md#command-output-cuts) |"
+            f"| **{pct_str(tot_raw, tot_tkr)}** smaller output ({pct_str(tot_raw, tot_rtk)} `rtk`) "
+            f"| Per-tool reports "
+            f"| [Below](#command-output-cuts) |"
         )
+    rows.append(
+        "| **Live harness runs** "
+        "| Real CLI sessions (Antigravity + Gemini Neon High, Claude Opus 5.5) "
+        "| **82.3%** output cut vs 53.8% `rtk` (latest `agy 1.6.4`) "
+        "| **56/58** facts (no growth) "
+        "| [`reports/agents/`](./reports/agents/README.md) |"
+    )
     return "\n".join(rows)
 
 
@@ -387,30 +392,42 @@ def render_prompt_eval_summary(prompt_eval: dict[str, Any] | None) -> str:
     tkr_tok = a["tkr"]["tokens"]
     tkr_usd = a["tkr"]["usd"]
 
-    usd_vs_raw = (raw_usd - tkr_usd) * 100.0 / raw_usd if raw_usd > 0 else 0.0
-    usd_vs_pr = (pr_usd - tkr_usd) * 100.0 / pr_usd if pr_usd > 0 else 0.0
     lines = [
         f"## Prompting the agent vs. `tkr` ({ps['tasks_n']} tasks, {ps['runs_per_mode']} runs each)",
         "",
         f"Compares bare commands (`raw`), telling the agent to filter output itself with `jq`/`grep`/`head` (`prompt_only`), and `tkr` with no extra prompt instructions. Updated `{ps['updated']}` on `{ps['model']}`; cost uses cache-aware Claude Sonnet 4 pricing (5× output weight).",
         "",
-        f"`tkr` cut tokens by **{pct_str(raw_tok, tkr_tok)}** and est. cost by **{usd_vs_raw:.1f}%** vs `raw`, "
-        f"and cut tokens by **{pct_str(pr_tok, tkr_tok)}** and est. cost by **{usd_vs_pr:.1f}%** vs `prompt_only` "
+        f"`tkr` used **{saved_label(raw_tok, tkr_tok, 'fewer', 'more')} tokens** and was **{saved_label(raw_usd, tkr_usd, 'cheaper', 'more')}** than `raw`, "
+        f"and used **{saved_label(pr_tok, tkr_tok, 'fewer', 'more')} tokens** and was **{saved_label(pr_usd, tkr_usd, 'cheaper', 'more')}** than `prompt_only` "
         f"({ps['wins']} wins, {ps['ties']} ties, {ps['losses']} losses; Wilcoxon `n={ps['wilcoxon_n']}`, `p={ps['wilcoxon_p']:.4f}`).",
         "",
-        "| Mode | Total Tokens | Output Tokens (5×) | Est. Cost (USD) | Median Task Cost | Turns | Failed Commands | Facts Correct |",
+        "| Mode | Total Tokens | Output Tokens (5×) | Est. Cost | Median / Task | Turns | Failed Commands | Accuracy |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for m in ("raw", "prompt_only", "tkr"):
         r = a[m]
-        tok_delta = "baseline" if m == "raw" else signed_pct_saved(raw_tok, r["tokens"])
-        usd_delta = "baseline" if m == "raw" else signed_pct_saved(raw_usd, r["usd"])
-        label = f"**`{m}`**" if m == "tkr" else f"`{m}`"
-        lines.append(
-            f"| {label} | {r['tokens']:,} ({tok_delta}) | {r['out_tokens']:,} "
-            f"| ${r['usd']:.4f} ({usd_delta}) | ${r['median_usd']:.4f} "
-            f"| {r['turns']} | {r['fails']} | {r['facts_passed']}/{r['facts_total']} |"
+        tok_cell = (
+            f"{r['tokens']:,}"
+            if m == "raw"
+            else f"{r['tokens']:,} ({saved_label(raw_tok, r['tokens'], 'saved', 'more')})"
         )
+        usd_cell = (
+            f"${r['usd']:.4f}"
+            if m == "raw"
+            else f"${r['usd']:.4f} ({saved_label(raw_usd, r['usd'], 'cheaper', 'more')})"
+        )
+        if m == "tkr":
+            lines.append(
+                f"| **`{m}`** | **{tok_cell}** | **{r['out_tokens']:,}** "
+                f"| **{usd_cell}** | **${r['median_usd']:.4f}** "
+                f"| **{r['turns']}** | **{r['fails']}** | **{r['facts_passed']}/{r['facts_total']}** |"
+            )
+        else:
+            lines.append(
+                f"| `{m}` | {tok_cell} | {r['out_tokens']:,} "
+                f"| {usd_cell} | ${r['median_usd']:.4f} "
+                f"| {r['turns']} | {r['fails']} | {r['facts_passed']}/{r['facts_total']} |"
+            )
     lines.append("")
     lines.append(
         "[Per-task results and command logs (`reports/prompt_vs_tkr.md`)](./reports/prompt_vs_tkr.md)"
@@ -508,30 +525,38 @@ def render_agent_eval_table(eval_tasks: list[dict[str, Any]]) -> str:
     lines = [
         f"## Multi-turn coding tasks: `raw` vs. `rtk` vs. `tkr` ({ae['tasks_n']} tasks)",
         "",
-        f"`tkr` used **{pct_str(raw_tok, tkr_tok)} fewer total API tokens than `raw`** ({tkr_tok:,} vs {raw_tok:,}) "
-        f"and **{pct_str(rtk_tok, tkr_tok)} fewer than `rtk`** ({rtk_tok:,}), "
+        f"`tkr` used **{saved_label(raw_tok, tkr_tok, 'fewer', 'more')} total API tokens than `raw`** ({tkr_tok:,} vs {raw_tok:,}) "
+        f"and **{saved_label(rtk_tok, tkr_tok, 'fewer', 'more')} than `rtk`** ({rtk_tok:,}), "
         f"with **{pct_str(agg['tkr']['iso_raw'], agg['tkr']['iso_out'])}** smaller command output, "
         f"{rep_n} repeated {rep_word}, and {agg['tkr']['spills']} cut-off outputs.",
         "",
-        "| Mode | Total API Tokens (vs `raw`) | Output Cut | Turns | Commands | Repeated | Failed | Cut-off | Facts Correct |",
+        "| Mode | Total Tokens | Output Cut | Turns | Commands | Repeated | Failed | Cut-offs | Accuracy |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for m in ("raw", "rtk", "tkr"):
         a = agg[m]
-        vs = "baseline" if m == "raw" else f"**{pct_str(raw_tok, a['tokens'])}**"
-        out_cut = (
-            "0.0% (baseline)"
+        tok_cell = (
+            f"{a['tokens']:,}"
             if m == "raw"
-            else f"**{pct_str(a['iso_raw'], a['iso_out'])}** ({a['iso_out']:,} B)"
+            else f"{a['tokens']:,} ({saved_label(raw_tok, a['tokens'], 'saved', 'more')})"
+        )
+        out_cut = (
+            "0.0%"
+            if m == "raw"
+            else f"{pct_str(a['iso_raw'], a['iso_out'])} ({a['iso_out']:,} B)"
         )
         acc = f"{a['facts_passed']}/{a['facts_total']}" if a["facts_total"] else "n/a"
-        lines.append(
-            f"| `{m}` | {a['tokens']:,} ({vs}) | {out_cut} | {a['turns']} | {a['cmds']} | {a['rep']} | {a['fail']} | {a['spills']} | {acc} |"
-        )
+        if m == "tkr":
+            lines.append(
+                f"| **`{m}`** | **{tok_cell}** | **{out_cut}** | **{a['turns']}** | **{a['cmds']}** | **{a['rep']}** | **{a['fail']}** | **{a['spills']}** | **{acc}** |"
+            )
+        else:
+            lines.append(
+                f"| `{m}` | {tok_cell} | {out_cut} | {a['turns']} | {a['cmds']} | {a['rep']} | {a['fail']} | {a['spills']} | {acc} |"
+            )
     lines.append("")
     lines.append(
-        "[Full run logs (`reports/agent_eval.md`)](./reports/agent_eval.md) · "
-        "[Per-tool reports below](#browse-by-tool) · [Back to `README.md`](./README.md)"
+        "[Full run logs (`reports/agent_eval.md`)](./reports/agent_eval.md) · [Back to `README.md`](./README.md)"
     )
     return "\n".join(lines)
 
@@ -551,26 +576,20 @@ def render_readme_hero_table(
     pr_usd = a["prompt_only"]["usd"]
     tkr_usd = a["tkr"]["usd"]
 
-    def delta_pct(base: float, val: float) -> str:
-        if base <= 0:
-            return "0.0%"
-        diff = (val - base) * 100.0 / base
-        return f"{diff:+.1f}%"
-
-    usd_vs_pr = (pr_usd - tkr_usd) * 100.0 / pr_usd if pr_usd > 0 else 0.0
+    usd_vs_pr = saved_label(pr_usd, tkr_usd, "cheaper", "more")
     lines = [
         f"| Mode ({ps['tasks_n']} coding tasks, {ps['runs_per_mode']} runs each) | Total Tokens | Est. Cost | Median / Task | Turns | Accuracy |",
         "| :--- | ---: | ---: | ---: | ---: | ---: |",
         f"| `raw` (no tool) | {raw_tok:,} | ${raw_usd:.4f} | ${a['raw']['median_usd']:.4f} | {a['raw']['turns']} | {a['raw']['facts_passed']}/{a['raw']['facts_total']} |",
-        f"| `prompt_only` (tell agent to filter) | {a['prompt_only']['tokens']:,} ({delta_pct(raw_tok, a['prompt_only']['tokens'])}) | ${pr_usd:.4f} ({delta_pct(raw_usd, pr_usd)}) | ${a['prompt_only']['median_usd']:.4f} | {a['prompt_only']['turns']} | {a['prompt_only']['facts_passed']}/{a['prompt_only']['facts_total']} |",
-        f"| **`tkr`** | **{a['tkr']['tokens']:,} ({delta_pct(raw_tok, a['tkr']['tokens'])})** | **${tkr_usd:.4f} ({delta_pct(raw_usd, tkr_usd)})** | **${a['tkr']['median_usd']:.4f}** | **{a['tkr']['turns']}** | **{a['tkr']['facts_passed']}/{a['tkr']['facts_total']}** |",
+        f"| `prompt_only` (tell agent to filter) | {a['prompt_only']['tokens']:,} ({saved_label(raw_tok, a['prompt_only']['tokens'], 'saved', 'more')}) | ${pr_usd:.4f} ({saved_label(raw_usd, pr_usd, 'cheaper', 'more')}) | ${a['prompt_only']['median_usd']:.4f} | {a['prompt_only']['turns']} | {a['prompt_only']['facts_passed']}/{a['prompt_only']['facts_total']} |",
+        f"| **`tkr`** | **{a['tkr']['tokens']:,} ({saved_label(raw_tok, a['tkr']['tokens'], 'saved', 'more')})** | **${tkr_usd:.4f} ({saved_label(raw_usd, tkr_usd, 'cheaper', 'more')})** | **${a['tkr']['median_usd']:.4f}** | **{a['tkr']['turns']}** | **{a['tkr']['facts_passed']}/{a['tkr']['facts_total']}** |",
         "",
-        f"- **{usd_vs_pr:.1f}% lower est. cost than `prompt_only`** (`p={ps['wilcoxon_p']:.4f}`, [full task logs](./reports/prompt_vs_tkr.md)).",
+        f"- **{usd_vs_pr} than `prompt_only`** (`p={ps['wilcoxon_p']:.4f}`, cache-aware Sonnet 4 pricing, [task logs](./reports/prompt_vs_tkr.md)).",
     ]
     if nap_eval:
         ns = _nap_stats(nap_eval)
         lines.append(
-            f"- **Same-action check:** **{ns['passed']}/{ns['total']} ({ns['pct']:.0f}%)** exact next-step match vs `raw` with **{pct_str(ns['raw_tokens'], ns['tkr_tokens'])}** fewer prompt tokens ([nap_eval.md](./reports/nap_eval.md))."
+            f"- **Same-action check:** **{ns['passed']}/{ns['total']} ({ns['pct']:.0f}%)** exact match vs `raw` with **{pct_str(ns['raw_tokens'], ns['tkr_tokens'])}** fewer prompt tokens ([details](./reports/nap_eval.md))."
         )
     if tools:
         tot_n = sum(_tool_totals(d)[0] for d in tools)
@@ -580,12 +599,15 @@ def render_readme_hero_table(
         if eval_tasks:
             ae = _agent_eval_stats(eval_tasks)["agg"]
             rtk_hint = (
-                f" · **{pct_str(ae['rtk']['tokens'], ae['tkr']['tokens'])}** fewer tokens than `rtk` "
+                f" · **{saved_label(ae['rtk']['tokens'], ae['tkr']['tokens'], 'fewer', 'more')}** tokens than `rtk` "
                 f"([comparison below](#full-benchmark-and-switching-from-rtk))"
             )
         lines.append(
-            f"- **Single-command cuts:** **{pct_str(tot_raw, tot_tkr)}** smaller output across {tot_n} commands ([REPORT.md](./REPORT.md)){rtk_hint}."
+            f"- **Single-command cuts:** **{pct_str(tot_raw, tot_tkr)}** smaller output across {tot_n} commands{rtk_hint}."
         )
+    lines.append(
+        "- **Live agent harness runs:** Real sessions in Antigravity (Gemini Neon High, Claude Opus 5.5) ([reports/agents/](./reports/agents/README.md))."
+    )
     return "\n".join(lines)
 
 
@@ -598,12 +620,6 @@ def render_readme_agent_eval(eval_tasks: list[dict[str, Any]]) -> str:
     rtk_tok = agg["rtk"]["tokens"]
     tkr_tok = agg["tkr"]["tokens"]
 
-    def vs_raw(val: int) -> str:
-        if raw_tok <= 0:
-            return "0.0%"
-        diff = (raw_tok - val) * 100.0 / raw_tok
-        return f"{diff:.1f}% saved" if diff >= 0 else f"{abs(diff):.1f}% worse"
-
     def out_cut(a: dict[str, int]) -> str:
         return pct_str(a["iso_raw"], a["iso_out"])
 
@@ -611,13 +627,13 @@ def render_readme_agent_eval(eval_tasks: list[dict[str, Any]]) -> str:
         return f"{a['facts_passed']}/{a['facts_total']}" if a["facts_total"] else "n/a"
 
     lines = [
-        f"| {ae['tasks_n']} real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |",
+        f"| Mode ({ae['tasks_n']} coding tasks, Gemini API) | Total Tokens | Output Cut | Cut-offs | Repeated Calls | Accuracy |",
         "| :--- | ---: | ---: | ---: | ---: | ---: |",
-        f"| `raw` (no tool) | {raw_tok:,} (baseline) | 0.0% | {agg['raw']['spills']} | {agg['raw']['rep']} | {acc_str(agg['raw'])} |",
-        f"| `rtk` | {rtk_tok:,} ({vs_raw(rtk_tok)}) | {out_cut(agg['rtk'])} | {agg['rtk']['spills']} | {agg['rtk']['rep']} | {acc_str(agg['rtk'])} |",
-        f"| **`tkr`** | **{tkr_tok:,} ({vs_raw(tkr_tok)})** | **{out_cut(agg['tkr'])}** | **{agg['tkr']['spills']}** | **{agg['tkr']['rep']}** | **{acc_str(agg['tkr'])}** |",
+        f"| `raw` (no tool) | {raw_tok:,} | 0.0% | {agg['raw']['spills']} | {agg['raw']['rep']} | {acc_str(agg['raw'])} |",
+        f"| `rtk` | {rtk_tok:,} ({saved_label(raw_tok, rtk_tok, 'saved', 'more')}) | {out_cut(agg['rtk'])} | {agg['rtk']['spills']} | {agg['rtk']['rep']} | {acc_str(agg['rtk'])} |",
+        f"| **`tkr`** | **{tkr_tok:,} ({saved_label(raw_tok, tkr_tok, 'saved', 'more')})** | **{out_cut(agg['tkr'])}** | **{agg['tkr']['spills']}** | **{agg['tkr']['rep']}** | **{acc_str(agg['tkr'])}** |",
         "",
-        f"- **{pct_str(rtk_tok, tkr_tok)} fewer total API tokens than `rtk`** on the same {ae['tasks_n']} tasks, with **{out_cut(agg['tkr'])} raw output cut** and {agg['tkr']['spills']} cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).",
+        f"- **{saved_label(rtk_tok, tkr_tok, 'fewer', 'more')} total tokens than `rtk`** on the same {ae['tasks_n']} tasks, with **{out_cut(agg['tkr'])}** smaller output and {agg['tkr']['spills']} cut-off outputs ([run logs](./reports/agent_eval.md)).",
     ]
     return "\n".join(lines)
 

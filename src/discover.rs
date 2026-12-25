@@ -79,18 +79,55 @@ pub fn run_discover(args: &[String]) -> i32 {
         return 0;
     }
 
-    let as_json = args.iter().any(|a| a == "--json");
-    let no_color = args.iter().any(|a| a == "--no-color");
-    let do_replay = args.iter().any(|a| a == "--replay");
+    let mut as_json = false;
+    let mut no_color = false;
+    let mut do_replay = false;
     let mut days: u64 = 7;
 
     let mut i = 0;
     while i < args.len() {
-        if args[i] == "--days"
-            && let Some(v) = args.get(i + 1).and_then(|s| s.parse::<u64>().ok())
-        {
-            days = v.max(1);
-            i += 1;
+        let arg = args[i].as_str();
+        match arg {
+            "--json" => as_json = true,
+            "--no-color" => no_color = true,
+            "--replay" => do_replay = true,
+            "--days" => {
+                let Some(raw) = args.get(i + 1) else {
+                    eprintln!("tkr discover: missing value for --days");
+                    return 2;
+                };
+                match raw.parse::<u64>() {
+                    Ok(v) if v >= 1 => days = v,
+                    _ => {
+                        eprintln!(
+                            "tkr discover: invalid --days value '{raw}' (expected a positive integer)"
+                        );
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
+            _ if arg.starts_with("--days=") => {
+                let raw = &arg["--days=".len()..];
+                match raw.parse::<u64>() {
+                    Ok(v) if v >= 1 => days = v,
+                    _ => {
+                        eprintln!(
+                            "tkr discover: invalid --days value '{raw}' (expected a positive integer)"
+                        );
+                        return 2;
+                    }
+                }
+            }
+            other => {
+                let flags = ["--days", "--replay", "--json", "--no-color", "--help"];
+                if let Some(sug) = ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr discover: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr discover: unknown option '{other}'");
+                }
+                return 2;
+            }
         }
         i += 1;
     }

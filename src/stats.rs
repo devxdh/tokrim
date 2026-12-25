@@ -360,16 +360,79 @@ pub fn run_stats(args: &[String]) -> i32 {
     }
 
     let path = default_stats_path();
-    let as_json = args.iter().any(|a| a == "--json");
-    let as_share = args.iter().any(|a| a == "--share" || a == "--markdown");
-    let as_card = args.iter().any(|a| a == "--card");
-    let as_svg = args.iter().any(|a| a == "--svg");
-    let as_png = args.iter().any(|a| a == "--png");
-    let out_path = parse_flag_value(args, "--out");
-    let no_color = args.iter().any(|a| a == "--no-color");
-    let tool_filter = parse_flag_value(args, "--tool");
+    let mut as_json = false;
+    let mut as_share = false;
+    let mut as_card = false;
+    let mut as_svg = false;
+    let mut as_png = false;
+    let mut no_color = false;
+    let mut do_reset = false;
+    let mut out_path: Option<String> = None;
+    let mut tool_filter: Option<String> = None;
+    let mut since_arg: Option<String> = None;
+    let mut rate_arg: Option<String> = None;
 
-    if args.iter().any(|a| a == "--reset") {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        match arg {
+            "--json" => as_json = true,
+            "--share" | "--markdown" => as_share = true,
+            "--card" => as_card = true,
+            "--svg" => as_svg = true,
+            "--png" => as_png = true,
+            "--no-color" => no_color = true,
+            "--reset" => do_reset = true,
+            "--out" | "--tool" | "--since" | "--rate" => {
+                let Some(val) = args.get(i + 1).filter(|v| !v.starts_with('-')) else {
+                    eprintln!("tkr stats: missing value for {arg}");
+                    return 2;
+                };
+                match arg {
+                    "--out" => out_path = Some(val.clone()),
+                    "--tool" => tool_filter = Some(val.clone()),
+                    "--since" => since_arg = Some(val.clone()),
+                    "--rate" => rate_arg = Some(val.clone()),
+                    _ => unreachable!(),
+                }
+                i += 1;
+            }
+            _ if arg.starts_with("--out=") => out_path = Some(arg["--out=".len()..].to_string()),
+            _ if arg.starts_with("--tool=") => {
+                tool_filter = Some(arg["--tool=".len()..].to_string())
+            }
+            _ if arg.starts_with("--since=") => {
+                since_arg = Some(arg["--since=".len()..].to_string())
+            }
+            _ if arg.starts_with("--rate=") => rate_arg = Some(arg["--rate=".len()..].to_string()),
+            other => {
+                let flags = [
+                    "--tool",
+                    "--since",
+                    "--rate",
+                    "--share",
+                    "--markdown",
+                    "--card",
+                    "--svg",
+                    "--png",
+                    "--out",
+                    "--json",
+                    "--no-color",
+                    "--reset",
+                    "--help",
+                ];
+                if let Some(sug) = crate::ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr stats: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr stats: unknown option '{other}'");
+                }
+                return 2;
+            }
+        }
+        i += 1;
+    }
+
+    if do_reset {
         if path.exists()
             && let Err(e) = fs::remove_file(&path)
         {
@@ -387,7 +450,6 @@ pub fn run_stats(args: &[String]) -> i32 {
         return 0;
     }
 
-    let since_arg = parse_flag_value(args, "--since");
     let (since_label, cutoff_epoch) = match since_arg.as_deref() {
         Some(raw) => match parse_since(raw) {
             Ok((label, secs)) => {
@@ -405,8 +467,8 @@ pub fn run_stats(args: &[String]) -> i32 {
         None => (None, None),
     };
 
-    let rate = match parse_flag_value(args, "--rate") {
-        Some(ref raw) => match parse_rate(raw) {
+    let rate = match rate_arg.as_deref() {
+        Some(raw) => match parse_rate(raw) {
             Ok(spec) => spec,
             Err(msg) => {
                 eprintln!("tkr stats: {msg}");
@@ -1139,21 +1201,6 @@ pub(crate) fn fmt_rate(rate: &RateSpec) -> String {
         Some(name) => format!("${:.2}/1M uncached input, {name}", rate.per_m_tokens),
         None => format!("${:.2}/1M uncached input", rate.per_m_tokens),
     }
-}
-
-pub(crate) fn parse_flag_value(args: &[String], flag: &str) -> Option<String> {
-    let prefix = format!("{flag}=");
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == flag && i + 1 < args.len() && !args[i + 1].starts_with('-') {
-            return Some(args[i + 1].clone());
-        }
-        if let Some(val) = args[i].strip_prefix(&prefix) {
-            return Some(val.to_string());
-        }
-        i += 1;
-    }
-    None
 }
 
 fn render_bar(pct: u64, width: usize) -> String {
