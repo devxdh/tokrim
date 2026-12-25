@@ -165,7 +165,7 @@ fn secret_redactor_masks_tokens_and_pem_keys_without_false_positives() {
     let sample = concat!(
         "ghp_1234567890abcdefghijklmnop\n",
         "sk-ant-api03-abcdefghijklmnopqrstuvwx\n",
-        "AKIAIOSFODNN7EXAMPLE\n",
+        "AKIA9Q7Z4W2R8M5N3P1K\n",
         "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.abc\n",
         "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAtest\n-----END RSA PRIVATE KEY-----\n",
         "UTF-8 café — normal sha 41a6265deadbeef0123456789abcdef\n"
@@ -180,8 +180,20 @@ fn secret_redactor_masks_tokens_and_pem_keys_without_false_positives() {
     );
     assert!(out.contains("[REDACTED:PRIVATE_KEY]"), "{out}");
     assert!(!out.contains("ghp_1234"));
+    assert!(!out.contains("AKIA9Q7Z4W2R8M5N3P1K"));
     assert!(!out.contains("MIIEowIBAAKCAQEA"));
     assert!(out.contains("café — normal sha 41a6265deadbeef0123456789abcdef"));
+
+    // Documented AWS examples and synthetic test fixtures stay intact so unit tests aren't mangled.
+    let fixtures = concat!(
+        "AKIAIOSFODNN7EXAMPLE\n",
+        "sk-proj-dummy-fixture-1234567890abcd\n",
+        "ghp_placeholder_token_1234567890abcdef\n",
+        "Authorization: Bearer your_api_key_for_unit_tests_1234\n",
+        "sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
+    );
+    let out_fixtures = redact_secrets_always(fixtures);
+    assert_eq!(out_fixtures, fixtures);
 
     // Clean text returns Cow::Borrowed (zero allocations).
     let clean = "fn main() { println!(\"hello world\"); }";
