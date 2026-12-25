@@ -272,10 +272,50 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
         };
         let mut uses: HashMap<String, (String, String)> = HashMap::new();
         let mut results: Vec<(String, String)> = Vec::new();
+        // Queue of pending Antigravity `PLANNER_RESPONSE.tool_calls` paired sequentially
+        // with subsequent `GENERIC` result steps.
+        let mut agy_pending: std::collections::VecDeque<(String, String)> =
+            std::collections::VecDeque::new();
+        let mut agy_seq: usize = 0;
+
         for line in content.lines() {
             let Ok(val) = serde_json::from_str::<Value>(line) else {
                 continue;
             };
+            if val.get("type").and_then(Value::as_str) == Some("PLANNER_RESPONSE")
+                && let Some(calls) = val.get("tool_calls").and_then(Value::as_array)
+            {
+                agy_pending.clear();
+                for call in calls {
+                    if let Some(name) = call.get("name").and_then(Value::as_str) {
+                        let cmd = call
+                            .get("args")
+                            .and_then(|a| {
+                                a.get("CommandLine")
+                                    .or_else(|| a.get("command"))
+                                    .and_then(Value::as_str)
+                            })
+                            .map(unquote_arg)
+                            .unwrap_or_default();
+                        agy_pending.push_back((name.to_string(), cmd));
+                    }
+                }
+                continue;
+            }
+            if val.get("type").and_then(Value::as_str) == Some("GENERIC")
+                && let Some((tool_name, cmd)) = agy_pending.pop_front()
+            {
+                if let Some(raw_content) = val.get("content").and_then(Value::as_str) {
+                    let body = extract_agy_output_body(&tool_name, raw_content);
+                    if !body.is_empty() {
+                        agy_seq += 1;
+                        let synth_id = format!("agy-{agy_seq}");
+                        uses.insert(synth_id.clone(), (tool_name, cmd));
+                        results.push((synth_id, body.to_string()));
+                    }
+                }
+                continue;
+            }
             collect_replay_pairs(&val, &mut uses, &mut results);
         }
         for (use_id, raw_out) in results {
@@ -320,6 +360,10 @@ fn simulate_offline_compaction(tool_name: &str, cmd: &str, raw_out: &str) -> usi
             | "NotebookEdit"
             | "Grep"
             | "Glob"
+            | "read_file"
+            | "edit_file"
+            | "write_file"
+            | "search_web"
     ) {
         return raw_len;
     }
@@ -401,6 +445,25 @@ fn simulate_offline_compaction(tool_name: &str, cmd: &str, raw_out: &str) -> usi
     raw_len
 }
 
+fn unquote_arg(s: &str) -> String {
+    let trimmed = s.trim();
+    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        serde_json::from_str::<String>(trimmed).unwrap_or_else(|_| trimmed.to_string())
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn extract_agy_output_body<'a>(tool_name: &str, content: &'a str) -> &'a str {
+    if matches!(tool_name, "run_command" | "Bash" | "shell") {
+        if let Some((_, tail)) = content.split_once("Command output:\n") {
+            return tail;
+        }
+        return "";
+    }
+    content
+}
+
 fn collect_replay_pairs(
     val: &Value,
     uses: &mut HashMap<String, (String, String)>,
@@ -472,16 +535,25 @@ fn extract_tool_activity(val: &Value, out: &mut Vec<String>, report: &mut Discov
                     && let Some(input) = map.get("input").or_else(|| map.get("args"))
                 {
                     if let Some(cmd) = input.get("command").and_then(Value::as_str) {
-                        out.push(cmd.to_string());
+                        out.push(unquote_arg(cmd));
                     }
                     if let Some(cmd) = input.get("CommandLine").and_then(Value::as_str) {
-                        out.push(cmd.to_string());
+                        out.push(unquote_arg(cmd));
                     }
                 } else if name == "WebFetch" || name.starts_with("mcp__") {
                     report.posthook_eligible += 1;
                 } else if matches!(
                     name,
-                    "Read" | "Edit" | "Write" | "MultiEdit" | "Grep" | "Glob"
+                    "Read"
+                        | "Edit"
+                        | "Write"
+                        | "MultiEdit"
+                        | "Grep"
+                        | "Glob"
+                        | "read_file"
+                        | "edit_file"
+                        | "write_file"
+                        | "search_web"
                 ) {
                     report.builtin_file_tools += 1;
                 }

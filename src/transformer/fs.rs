@@ -281,28 +281,97 @@ fn ls_has_long_flag(args: &[String]) -> bool {
     false
 }
 
-/// Compacts `ls -l` output by dropping link counts, owner/group, and timestamps.
-/// Non-long `ls` listings pass through untouched.
+/// Returns true when `ls` was invoked with `-R` / `--recursive` (including `-laR`).
+fn ls_has_recursive_flag(args: &[String]) -> bool {
+    for arg in args {
+        if arg == "--" {
+            break;
+        }
+        if arg == "--recursive" || arg == "-R" {
+            return true;
+        }
+        if arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('R') {
+            return true;
+        }
+    }
+    false
+}
+
+/// Compacts `ls -l` rows and prunes build/VCS noise sections (`target/`, `.git/`,
+/// `node_modules/`, etc.) from recursive `ls -R` listings unless explicitly requested.
 fn compact_ls(text: &str, args: &[String]) -> String {
-    if !ls_has_long_flag(args) {
+    let long = ls_has_long_flag(args);
+    let recursive = ls_has_recursive_flag(args);
+    if !long && !recursive {
         return text.to_string();
     }
 
-    let mut out = String::with_capacity(text.len());
+    let explicit_noise: Vec<&str> = NOISE_DIRS
+        .iter()
+        .copied()
+        .filter(|d| args.iter().any(|a| a.contains(d)))
+        .collect();
+
+    let mut out = String::with_capacity(text.len().min(32_768));
+    let mut skip_noise: Option<&'static str> = None;
+    let mut hidden_counts: HashMap<&'static str, usize> = HashMap::new();
+
     for raw_line in text.lines() {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if recursive && line.ends_with(':') && !line.starts_with(' ') && line.len() > 1 {
+            let dir = &line[..line.len() - 1];
+            let matched = dir
+                .trim_start_matches("./")
+                .split('/')
+                .find_map(|seg| NOISE_DIRS.iter().copied().find(|&n| n == seg))
+                .filter(|n| !explicit_noise.contains(n));
+            skip_noise = matched;
+            if let Some(noise_root) = matched {
+                *hidden_counts.entry(noise_root).or_insert(0) += 1;
+                continue;
+            }
+            if !out.is_empty() && !out.ends_with("\n\n") {
+                out.push('\n');
+            }
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+
+        if let Some(noise_root) = skip_noise {
+            if !line.is_empty() && !line.starts_with("total ") {
+                *hidden_counts.entry(noise_root).or_insert(0) += 1;
+            }
+            continue;
+        }
+
         if line.is_empty() || line.starts_with("total ") {
             continue;
         }
-        if let Some(compact) = compact_ls_long_line(line) {
-            if !compact.is_empty() {
-                out.push_str(&compact);
+        if long {
+            if let Some(compact) = compact_ls_long_line(line) {
+                if !compact.is_empty() {
+                    out.push_str(&compact);
+                    out.push('\n');
+                }
+            } else {
+                out.push_str(line);
                 out.push('\n');
             }
         } else {
             out.push_str(line);
             out.push('\n');
         }
+    }
+
+    if !hidden_counts.is_empty() {
+        let mut items: Vec<(&'static str, usize)> = hidden_counts.into_iter().collect();
+        items.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        let summary: Vec<String> = items
+            .into_iter()
+            .map(|(k, v)| format!("{k}({v})"))
+            .collect();
+        let _ = writeln!(out, "(hid {})", summary.join(", "));
     }
     out
 }

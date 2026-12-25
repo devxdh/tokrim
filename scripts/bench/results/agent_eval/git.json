@@ -2,7 +2,7 @@
   "tool_group": "git",
   "provider": "gemini",
   "model": "gemini-3.1-flash-lite-preview",
-  "tkr_version": "tkr 1.24.0",
+  "tkr_version": "tkr 1.27.0",
   "rtk_version": "rtk 1.4.0",
   "results": [
     {
@@ -10,166 +10,14 @@
       "title": "Git History, Diff & Working Tree Inspection (5 commands)",
       "tool_group": "git",
       "modes": {
-        "rtk": {
-          "mode": "rtk",
-          "turns": 2,
-          "elapsed_s": 5.32,
-          "prompt_tokens": 16322,
-          "candidate_tokens": 476,
-          "thought_tokens": 0,
-          "total_tokens": 16798,
-          "shell_call_count": 5,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 1,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 0,
-          "raw_spill_greps": 0,
-          "read_calls": 0,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 184133,
-          "iso_out_bytes": 51223,
-          "iso_cut_pct": 72.2,
-          "missing_facts": [],
-          "facts_passed": 2,
-          "facts_total": 2,
-          "shell_calls": [
-            {
-              "command": "git -C /home/dev/projects/tokrim status",
-              "executed": "rtk git -C /home/dev/projects/tokrim status",
-              "exit_code": 0,
-              "raw_bytes": 1329,
-              "out_bytes": 758,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "git -C /home/dev/projects/tokrim log -n 15",
-              "executed": "rtk git -C /home/dev/projects/tokrim log -n 15",
-              "exit_code": 0,
-              "raw_bytes": 3302,
-              "out_bytes": 1436,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "git -C /home/dev/projects/tokrim show 1ecda9e",
-              "executed": "rtk git -C /home/dev/projects/tokrim show 1ecda9e",
-              "exit_code": 0,
-              "raw_bytes": 94130,
-              "out_bytes": 31211,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
-              "executed": "rtk git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
-              "exit_code": 0,
-              "raw_bytes": 85227,
-              "out_bytes": 17779,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "git -C /home/dev/projects/tokrim branch -a",
-              "executed": "rtk git -C /home/dev/projects/tokrim branch -a",
-              "exit_code": 0,
-              "raw_bytes": 145,
-              "out_bytes": 39,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [],
-          "read_trace": [],
-          "final_answer_preview": "The Git repository at `/home/dev/projects/tokrim` is currently on the branch `feat/complete-phase2-5-wiring`.\n\n### Summary\n*   **Current Branch:** `feat/complete-phase2-5-wiring`\n*   **Latest Commit:** `f553432` - `feat: wire PostToolUse, TOML filter dispatch, recall%, and eval stats` (14 minutes ago).\n*   **Commit `1ecda9e`:** This commit (`feat: expand read-only subcommands, optimize pipelines, and add reproducible agent eval (v0.7.2)`) introduced significant changes, including:\n    *   Expanded the allowlist for `gh`, `glab`, and `kubectl` subcommands.\n    *   Added a new agent evaluation b"
-        },
-        "raw": {
-          "mode": "raw",
-          "turns": 2,
-          "elapsed_s": 7.36,
-          "prompt_tokens": 18023,
-          "candidate_tokens": 378,
-          "thought_tokens": 0,
-          "total_tokens": 18401,
-          "shell_call_count": 5,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 2,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 0,
-          "raw_spill_greps": 0,
-          "read_calls": 0,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 184188,
-          "iso_out_bytes": 184188,
-          "iso_cut_pct": 0.0,
-          "missing_facts": [],
-          "facts_passed": 2,
-          "facts_total": 2,
-          "shell_calls": [
-            {
-              "command": "git -C /home/dev/projects/tokrim status",
-              "executed": "git -C /home/dev/projects/tokrim status",
-              "exit_code": 0,
-              "raw_bytes": 1384,
-              "out_bytes": 1384,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "git -C /home/dev/projects/tokrim log -n 15",
-              "executed": "git -C /home/dev/projects/tokrim log -n 15",
-              "exit_code": 0,
-              "raw_bytes": 3302,
-              "out_bytes": 3302,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "git -C /home/dev/projects/tokrim show 1ecda9e",
-              "executed": "git -C /home/dev/projects/tokrim show 1ecda9e",
-              "exit_code": 0,
-              "raw_bytes": 94130,
-              "out_bytes": 94130,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
-              "executed": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
-              "exit_code": 0,
-              "raw_bytes": 85227,
-              "out_bytes": 85227,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "git -C /home/dev/projects/tokrim branch -a",
-              "executed": "git -C /home/dev/projects/tokrim branch -a",
-              "exit_code": 0,
-              "raw_bytes": 145,
-              "out_bytes": 145,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [],
-          "read_trace": [],
-          "final_answer_preview": "The Git repository at `/home/dev/projects/tokrim` is currently on the branch `feat/complete-phase2-5-wiring`.\n\n### Summary\n*   **Current Branch:** `feat/complete-phase2-5-wiring`\n*   **Latest Commit:** `f553432` (\"feat: wire PostToolUse, TOML filter dispatch, recall%, and eval stats\")\n*   **Commit `1ecda9e` Changes:** This commit (v0.7.2) expanded read-only subcommands for `gh`, `glab`, and `kubectl`, added rules for adding new tool support, established a `.raw`-first recovery contract for agents, and introduced an end-to-end agentic integration benchmark report.\n*   **Branches:**\n    *   `fea"
-        },
         "tkr": {
           "mode": "tkr",
           "turns": 2,
-          "elapsed_s": 95.43,
-          "prompt_tokens": 10236,
-          "candidate_tokens": 326,
+          "elapsed_s": 3.78,
+          "prompt_tokens": 9968,
+          "candidate_tokens": 408,
           "thought_tokens": 0,
-          "total_tokens": 10562,
+          "total_tokens": 10376,
           "shell_call_count": 5,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -181,21 +29,19 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 184133,
-          "iso_out_bytes": 24383,
-          "iso_cut_pct": 86.8,
-          "missing_facts": [
-            "tokrim"
-          ],
-          "facts_passed": 1,
+          "iso_raw_bytes": 174841,
+          "iso_out_bytes": 24739,
+          "iso_cut_pct": 85.9,
+          "missing_facts": [],
+          "facts_passed": 2,
           "facts_total": 2,
           "shell_calls": [
             {
               "command": "git -C /home/dev/projects/tokrim status",
               "executed": "tkr git -C /home/dev/projects/tokrim status",
               "exit_code": 0,
-              "raw_bytes": 1329,
-              "out_bytes": 785,
+              "raw_bytes": 1435,
+              "out_bytes": 858,
               "repeated": false,
               "is_recall": false
             },
@@ -203,8 +49,8 @@
               "command": "git -C /home/dev/projects/tokrim log -n 15",
               "executed": "tkr git -C /home/dev/projects/tokrim log -n 15",
               "exit_code": 0,
-              "raw_bytes": 3302,
-              "out_bytes": 1428,
+              "raw_bytes": 3338,
+              "out_bytes": 1479,
               "repeated": false,
               "is_recall": false
             },
@@ -221,8 +67,8 @@
               "command": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
               "executed": "tkr git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
               "exit_code": 0,
-              "raw_bytes": 85227,
-              "out_bytes": 10955,
+              "raw_bytes": 75787,
+              "out_bytes": 11184,
               "repeated": false,
               "is_recall": false
             },
@@ -230,15 +76,193 @@
               "command": "git -C /home/dev/projects/tokrim branch -a",
               "executed": "tkr git -C /home/dev/projects/tokrim branch -a",
               "exit_code": 0,
-              "raw_bytes": 145,
-              "out_bytes": 57,
+              "raw_bytes": 151,
+              "out_bytes": 60,
               "repeated": false,
               "is_recall": false
             }
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "The repository is currently on the `feat/complete-phase2-5-wiring` branch.\n\n### Summary\n*   **Current Branch:** `feat/complete-phase2-5-wiring`\n*   **Latest Commit:** `f553432` - \"feat: wire PostToolUse, TOML filter dispatch, recall%, and eval stats\"\n*   **Commit `1ecda9e` Changes:** This commit expanded the read-only allowlist for `gh`, `glab`, and `kubectl` subcommands, added rules for adding new tool support, and established the `.raw`-first recovery contract for agents.\n*   **Branches:**\n    *   `feat/complete-phase2-5-wiring` (current)\n    *   `main`"
+          "final_answer_preview": "The repository `/home/dev/projects/tokrim` is currently on the branch `feat/v2-honest-cost-and-posttool`.\n\n### Summary\n*   **Current Branch:** `feat/v2-honest-cost-and-posttool`\n*   **Latest Commit:** `799b165` - \"feat: add PostToolUse uncovered Bash compaction, discover --replay, minimum-ROI gates, and paired USD eval\"\n*   **Commit `1ecda9e` Changes:** This commit expanded read-only subcommands, optimized pipelines, and added reproducible agent evaluation (v0.7.2). It updated `AGENTS.md` to include new rules for adding tool support, established a `.raw`-first recovery contract, and added regr",
+          "run_count": 3,
+          "min_tokens": 10376,
+          "max_tokens": 10376,
+          "token_samples": [
+            10376,
+            10376,
+            10376
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 2,
+          "elapsed_s": 3.07,
+          "prompt_tokens": 16597,
+          "candidate_tokens": 420,
+          "thought_tokens": 0,
+          "total_tokens": 17017,
+          "shell_call_count": 5,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 2,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 174841,
+          "iso_out_bytes": 174841,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [
+            "tokrim"
+          ],
+          "facts_passed": 1,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "git -C /home/dev/projects/tokrim status",
+              "executed": "git -C /home/dev/projects/tokrim status",
+              "exit_code": 0,
+              "raw_bytes": 1435,
+              "out_bytes": 1435,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim log -n 15",
+              "executed": "git -C /home/dev/projects/tokrim log -n 15",
+              "exit_code": 0,
+              "raw_bytes": 3338,
+              "out_bytes": 3338,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim show 1ecda9e",
+              "executed": "git -C /home/dev/projects/tokrim show 1ecda9e",
+              "exit_code": 0,
+              "raw_bytes": 94130,
+              "out_bytes": 94130,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
+              "executed": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
+              "exit_code": 0,
+              "raw_bytes": 75787,
+              "out_bytes": 75787,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim branch -a",
+              "executed": "git -C /home/dev/projects/tokrim branch -a",
+              "exit_code": 0,
+              "raw_bytes": 151,
+              "out_bytes": 151,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The repository is currently on the branch `feat/v2-honest-cost-and-posttool`.\n\n### Summary\n*   **Current Branch:** `feat/v2-honest-cost-and-posttool`\n*   **Latest Commit:** `799b165` (\"feat: add PostToolUse uncovered Bash compaction, discover --replay, minimum-ROI gates, and paired USD eval\")\n*   **Commit `1ecda9e` Changes:** This commit updated the `AGENTS.md` documentation (adding rules for new tool support and `.raw`-first recovery), updated `Cargo.toml`/`Cargo.lock` to version `0.7.2`, and added a new report file `reports/agent_eval.md` detailing end-to-end agentic integration benchmarks.\n",
+          "run_count": 3,
+          "min_tokens": 16990,
+          "max_tokens": 17059,
+          "token_samples": [
+            16990,
+            17059,
+            17017
+          ]
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 2,
+          "elapsed_s": 93.55,
+          "prompt_tokens": 14283,
+          "candidate_tokens": 400,
+          "thought_tokens": 0,
+          "total_tokens": 14683,
+          "shell_call_count": 5,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 2,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 174841,
+          "iso_out_bytes": 62009,
+          "iso_cut_pct": 64.5,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "git -C /home/dev/projects/tokrim status",
+              "executed": "rtk git -C /home/dev/projects/tokrim status",
+              "exit_code": 0,
+              "raw_bytes": 1435,
+              "out_bytes": 834,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim log -n 15",
+              "executed": "rtk git -C /home/dev/projects/tokrim log -n 15",
+              "exit_code": 0,
+              "raw_bytes": 3338,
+              "out_bytes": 1501,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim show 1ecda9e",
+              "executed": "rtk git -C /home/dev/projects/tokrim show 1ecda9e",
+              "exit_code": 0,
+              "raw_bytes": 94130,
+              "out_bytes": 31211,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
+              "executed": "rtk git -C /home/dev/projects/tokrim diff HEAD~3..HEAD",
+              "exit_code": 0,
+              "raw_bytes": 75787,
+              "out_bytes": 28421,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git -C /home/dev/projects/tokrim branch -a",
+              "executed": "rtk git -C /home/dev/projects/tokrim branch -a",
+              "exit_code": 0,
+              "raw_bytes": 151,
+              "out_bytes": 42,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The Git repository at `/home/dev/projects/tokrim` is currently on the branch `feat/v2-honest-cost-and-posttool`.\n\n### Summary\n*   **Current Branch:** `feat/v2-honest-cost-and-posttool`\n*   **Latest Commit:** `799b165` - \"feat: add PostToolUse uncovered Bash compaction, discover --replay, minimum-ROI gates, and paired USD eval\"\n*   **Commit `1ecda9e` Changes:** This commit (from 7 days ago) expanded read-only subcommands, optimized pipelines, and added reproducible agent evaluation (v0.7.2). It updated `Cargo.toml`/`Cargo.lock` to version `0.7.2`, added `scripts/bench/agent_eval.py`, and update",
+          "run_count": 3,
+          "min_tokens": 14651,
+          "max_tokens": 14691,
+          "token_samples": [
+            14651,
+            14683,
+            14691
+          ]
         }
       }
     }

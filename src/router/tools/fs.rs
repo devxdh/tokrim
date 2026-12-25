@@ -152,7 +152,7 @@ pub(in crate::router) fn find_should_bypass(args: &[String]) -> bool {
 }
 
 /// Returns true when `ls` should bypass compaction (scripted `-1`, quoting, full-time,
-/// recursive, directory-only, help/version).
+/// directory-only, help/version).
 pub(in crate::router) fn ls_should_bypass(args: &[String]) -> bool {
     for arg in args {
         if arg == "--" {
@@ -171,7 +171,6 @@ pub(in crate::router) fn ls_should_bypass(args: &[String]) -> bool {
                 | "-d"
                 | "-i"
                 | "-Z"
-                | "-R"
         ) || arg.starts_with("--quoting-style")
             || arg.starts_with("--time-style")
             || arg.starts_with("--format")
@@ -180,7 +179,7 @@ pub(in crate::router) fn ls_should_bypass(args: &[String]) -> bool {
         }
         if arg.starts_with('-') && !arg.starts_with("--") && arg.len() > 1 {
             for ch in arg[1..].chars() {
-                if matches!(ch, '1' | 'b' | 'Q' | 'd' | 'i' | 'Z' | 'R') {
+                if matches!(ch, '1' | 'b' | 'Q' | 'd' | 'i' | 'Z') {
                     return true;
                 }
                 if ch == 'I' {

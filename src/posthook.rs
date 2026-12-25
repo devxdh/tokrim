@@ -33,15 +33,24 @@ const MIN_POST_BASH_BYTES: usize = 4096;
 const MIN_POST_BASH_SAVED_BYTES: usize = 1024;
 const MIN_POST_BASH_SAVED_PCT: usize = 30;
 
-/// Handles a `PostToolUse` JSON payload from `stdin` and returns the optional
-/// `hookSpecificOutput` JSON string to print to `stdout`.
+/// Handles a `PostToolUse` JSON payload from `stdin` without touching `stats.tsv`.
+/// Used by unit tests; CLI hook entrypoint calls [`handle_claude_post_with_stats`].
 pub fn handle_claude_post(val: &Value) -> Option<String> {
+    handle_claude_post_inner(val, false)
+}
+
+/// Same as [`handle_claude_post`], and records local savings to `stats.tsv`.
+pub fn handle_claude_post_with_stats(val: &Value) -> Option<String> {
+    handle_claude_post_inner(val, true)
+}
+
+fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     let tool_name = val.get("tool_name").and_then(Value::as_str)?;
     let raw_text = extract_response_text(val.get("tool_response")?)?;
     let is_bash = matches!(tool_name, "Bash" | "bash");
 
     if is_bash {
-        return handle_post_bash(val, &raw_text);
+        return handle_post_bash(val, &raw_text, record_stats);
     }
 
     let pipeline = select_post_pipeline(tool_name, val)?;
@@ -76,19 +85,21 @@ pub fn handle_claude_post(val: &Value) -> Option<String> {
         return None;
     }
 
-    let _ = stats::record_run_to_path(
-        &stats::default_stats_path(),
-        safe_tool,
-        raw_text.len(),
-        final_text.len(),
-        out.spilled,
-    );
+    if record_stats {
+        let _ = stats::record_run_to_path(
+            &stats::default_stats_path(),
+            safe_tool,
+            raw_text.len(),
+            final_text.len(),
+            out.spilled,
+        );
+    }
     Some(build_post_response(final_text))
 }
 
 /// Compacts large (`>= 4 KB`) outputs from uncovered Bash commands (`python3`, scripts,
 /// pipes, loops) that `PreToolUse` intentionally left untouched.
-fn handle_post_bash(val: &Value, raw_text: &str) -> Option<String> {
+fn handle_post_bash(val: &Value, raw_text: &str, record_stats: bool) -> Option<String> {
     if raw_text.len() < MIN_POST_BASH_BYTES {
         return None;
     }
@@ -129,13 +140,15 @@ fn handle_post_bash(val: &Value, raw_text: &str) -> Option<String> {
             DedupOutcome::Unchanged { message } | DedupOutcome::Delta { message }
                 if message.len() < raw_text.len() =>
             {
-                let _ = stats::record_run_to_path(
-                    &stats::default_stats_path(),
-                    "post_bash",
-                    raw_text.len(),
-                    message.len(),
-                    false,
-                );
+                if record_stats {
+                    let _ = stats::record_run_to_path(
+                        &stats::default_stats_path(),
+                        "post_bash",
+                        raw_text.len(),
+                        message.len(),
+                        false,
+                    );
+                }
                 return Some(build_post_response(message));
             }
             _ => {}
@@ -164,13 +177,15 @@ fn handle_post_bash(val: &Value, raw_text: &str) -> Option<String> {
         return None;
     }
 
-    let _ = stats::record_run_to_path(
-        &stats::default_stats_path(),
-        "post_bash",
-        raw_text.len(),
-        final_text.len(),
-        out.spilled,
-    );
+    if record_stats {
+        let _ = stats::record_run_to_path(
+            &stats::default_stats_path(),
+            "post_bash",
+            raw_text.len(),
+            final_text.len(),
+            out.spilled,
+        );
+    }
     Some(build_post_response(final_text))
 }
 

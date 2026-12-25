@@ -45,7 +45,7 @@ pub fn run_hook(args: &[String]) -> i32 {
         "antigravity" => handle_antigravity(&val),
         "claude" => handle_claude(&val),
         "post" | "claude-post" => {
-            if let Some(out) = crate::posthook::handle_claude_post(&val) {
+            if let Some(out) = crate::posthook::handle_claude_post_with_stats(&val) {
                 println!("{out}");
             }
         }

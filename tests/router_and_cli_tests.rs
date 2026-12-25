@@ -1432,10 +1432,10 @@ fn find_ls_and_tree_routing_and_bypass() {
         );
     }
 
-    // ls scripted / quoting / recursive bypasses.
+    // ls scripted / quoting bypasses (recursive `-R` / `-lR` is now compacted).
+    assert!(!should_bypass(TargetTool::Ls, &s(&["-lR"])));
     for bypass_args in [
         &["-1"][..],
-        &["-lR"],
         &["-d", "src"],
         &["--full-time"],
         &["--quoting-style=escape"],

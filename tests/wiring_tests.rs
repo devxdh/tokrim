@@ -113,3 +113,20 @@ fn clean_pass_spill_pointer_uses_calm_passing_lines_hint() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ls_recursive_prunes_noise_directories_and_keeps_source_files() {
+    use tokrim::transformer::{TransformContext, Transformer, fs::FsTransformer};
+
+    let raw = ".:\nCargo.toml\nsrc\ntarget\n\n./src:\nmain.rs\nlib.rs\n\n./target:\ndebug\n\n./target/debug:\nfoo.o\nbar.o\n";
+    let args = vec!["-R".to_string()];
+    let ctx = TransformContext {
+        tool: "ls",
+        args: &args,
+    };
+    let res = FsTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("main.rs"), "got:\n{out}");
+    assert!(!out.contains("foo.o"), "got:\n{out}");
+    assert!(out.contains("(hid target("), "got:\n{out}");
+}

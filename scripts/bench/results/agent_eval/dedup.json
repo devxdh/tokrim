@@ -2,7 +2,7 @@
   "tool_group": "dedup",
   "provider": "gemini",
   "model": "gemini-3.1-flash-lite-preview",
-  "tkr_version": "tkr 1.24.0",
+  "tkr_version": "tkr 1.27.0",
   "rtk_version": "rtk 1.4.0",
   "results": [
     {
@@ -10,61 +10,10 @@
       "title": "Repeat-Run Session Dedup Loop (`cargo test --locked` twice)",
       "tool_group": "dedup",
       "modes": {
-        "rtk": {
-          "mode": "rtk",
-          "turns": 3,
-          "elapsed_s": 7.51,
-          "prompt_tokens": 1836,
-          "candidate_tokens": 63,
-          "thought_tokens": 0,
-          "total_tokens": 1899,
-          "shell_call_count": 2,
-          "repeated_shell_calls": 1,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 0,
-          "raw_spill_greps": 0,
-          "read_calls": 0,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 30774,
-          "iso_out_bytes": 106,
-          "iso_cut_pct": 99.7,
-          "missing_facts": [
-            "0 failed"
-          ],
-          "facts_passed": 1,
-          "facts_total": 2,
-          "shell_calls": [
-            {
-              "command": "cargo test --locked",
-              "executed": "rtk cargo test --locked",
-              "exit_code": 0,
-              "raw_bytes": 15387,
-              "out_bytes": 53,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "cargo test --locked",
-              "executed": "rtk cargo test --locked",
-              "exit_code": 0,
-              "raw_bytes": 15387,
-              "out_bytes": 53,
-              "repeated": true,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [],
-          "read_trace": [],
-          "final_answer_preview": "The test suite is stable. Both runs produced identical results: 171 tests passed and 6 tests were ignored."
-        },
         "tkr": {
           "mode": "tkr",
           "turns": 3,
-          "elapsed_s": 10.38,
+          "elapsed_s": 10.81,
           "prompt_tokens": 2148,
           "candidate_tokens": 65,
           "thought_tokens": 0,
@@ -80,9 +29,9 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 30774,
+          "iso_raw_bytes": 32874,
           "iso_out_bytes": 294,
-          "iso_cut_pct": 99.0,
+          "iso_cut_pct": 99.1,
           "missing_facts": [],
           "facts_passed": 2,
           "facts_total": 2,
@@ -91,7 +40,7 @@
               "command": "cargo test --locked",
               "executed": "tkr cargo test --locked",
               "exit_code": 0,
-              "raw_bytes": 15387,
+              "raw_bytes": 16437,
               "out_bytes": 147,
               "repeated": false,
               "is_recall": false
@@ -100,7 +49,7 @@
               "command": "cargo test --locked",
               "executed": "tkr cargo test --locked",
               "exit_code": 0,
-              "raw_bytes": 15387,
+              "raw_bytes": 16437,
               "out_bytes": 147,
               "repeated": true,
               "is_recall": false
@@ -108,16 +57,24 @@
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "The test suite is stable. Both runs produced identical results: 171 passed, 0 failed, and 6 ignored."
+          "final_answer_preview": "The test suite is stable. Both runs produced identical results: 184 passed, 0 failed, and 6 ignored.",
+          "run_count": 3,
+          "min_tokens": 2211,
+          "max_tokens": 2220,
+          "token_samples": [
+            2220,
+            2213,
+            2211
+          ]
         },
         "raw": {
           "mode": "raw",
           "turns": 3,
-          "elapsed_s": 76.12,
-          "prompt_tokens": 17214,
-          "candidate_tokens": 127,
+          "elapsed_s": 5.74,
+          "prompt_tokens": 18264,
+          "candidate_tokens": 114,
           "thought_tokens": 0,
-          "total_tokens": 17341,
+          "total_tokens": 18378,
           "shell_call_count": 2,
           "repeated_shell_calls": 1,
           "failed_shell_calls": 0,
@@ -129,8 +86,8 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 30774,
-          "iso_out_bytes": 30774,
+          "iso_raw_bytes": 32874,
+          "iso_out_bytes": 32874,
           "iso_cut_pct": 0.0,
           "missing_facts": [],
           "facts_passed": 2,
@@ -140,8 +97,8 @@
               "command": "cargo test --locked",
               "executed": "cargo test --locked",
               "exit_code": 0,
-              "raw_bytes": 15387,
-              "out_bytes": 15387,
+              "raw_bytes": 16437,
+              "out_bytes": 16437,
               "repeated": false,
               "is_recall": false
             },
@@ -149,15 +106,82 @@
               "command": "cargo test --locked",
               "executed": "cargo test --locked",
               "exit_code": 0,
-              "raw_bytes": 15387,
-              "out_bytes": 15387,
+              "raw_bytes": 16437,
+              "out_bytes": 16437,
               "repeated": true,
               "is_recall": false
             }
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "The test suite is stable. Both sequential runs of `cargo test --locked` produced identical results, with all tests passing (excluding the expected ignored network-dependent tests).\n\n**Summary of Results:**\n*   **Run 1:** All tests passed (0 failed).\n*   **Run 2:** All tests passed (0 failed).\n*   **Stability:** The test suite is stable, with consistent results across both runs."
+          "final_answer_preview": "The test suite is stable. Both sequential runs of `cargo test --locked` produced identical results, with all tests passing.\n\n**Summary of Results:**\n*   **Run 1:** All tests passed (0 failed).\n*   **Run 2:** All tests passed (0 failed).\n*   **Consistency:** The second run matched the first run exactly.",
+          "run_count": 3,
+          "min_tokens": 18378,
+          "max_tokens": 18390,
+          "token_samples": [
+            18390,
+            18378,
+            18378
+          ]
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 3,
+          "elapsed_s": 8.81,
+          "prompt_tokens": 1836,
+          "candidate_tokens": 63,
+          "thought_tokens": 0,
+          "total_tokens": 1899,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 1,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 32874,
+          "iso_out_bytes": 106,
+          "iso_cut_pct": 99.7,
+          "missing_facts": [
+            "0 failed"
+          ],
+          "facts_passed": 1,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "cargo test --locked",
+              "executed": "rtk cargo test --locked",
+              "exit_code": 0,
+              "raw_bytes": 16437,
+              "out_bytes": 53,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo test --locked",
+              "executed": "rtk cargo test --locked",
+              "exit_code": 0,
+              "raw_bytes": 16437,
+              "out_bytes": 53,
+              "repeated": true,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The test suite is stable. Both runs produced identical results: 184 tests passed and 6 tests were ignored.",
+          "run_count": 3,
+          "min_tokens": 1899,
+          "max_tokens": 1905,
+          "token_samples": [
+            1899,
+            1905,
+            1899
+          ]
         }
       }
     }

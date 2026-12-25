@@ -1,7 +1,7 @@
 # Pytest (`pytest`) Benchmark Report
 
-**Updated:** 2026-12-24  
-**Environment:** Linux (x86_64), `tkr 1.24.0`, `rtk 1.4.0`  
+**Updated:** 2026-12-25  
+**Environment:** Linux (x86_64), `tkr 1.27.0`, `rtk 1.4.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.

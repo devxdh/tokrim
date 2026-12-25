@@ -2,7 +2,7 @@
   "tool_group": "glab",
   "provider": "gemini",
   "model": "gemini-3.1-flash-lite-preview",
-  "tkr_version": "tkr 1.24.0",
+  "tkr_version": "tkr 1.27.0",
   "rtk_version": "rtk 1.4.0",
   "results": [
     {
@@ -10,229 +10,14 @@
       "title": "GitLab CLI Public Project Inspection (6 commands)",
       "tool_group": "glab",
       "modes": {
-        "tkr": {
-          "mode": "tkr",
-          "turns": 2,
-          "elapsed_s": 17.61,
-          "prompt_tokens": 5985,
-          "candidate_tokens": 343,
-          "thought_tokens": 0,
-          "total_tokens": 6328,
-          "shell_call_count": 6,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 0,
-          "raw_spill_greps": 0,
-          "read_calls": 0,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 12164,
-          "iso_out_bytes": 11175,
-          "iso_cut_pct": 8.1,
-          "missing_facts": [],
-          "facts_passed": 3,
-          "facts_total": 3,
-          "shell_calls": [
-            {
-              "command": "glab mr view 4797 -R gitlab-org/cli",
-              "executed": "tkr glab mr view 4797 -R gitlab-org/cli",
-              "exit_code": 0,
-              "raw_bytes": 4489,
-              "out_bytes": 4477,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab mr list -R gitlab-org/cli --per-page 10",
-              "executed": "tkr glab mr list -R gitlab-org/cli --per-page 10",
-              "exit_code": 0,
-              "raw_bytes": 1359,
-              "out_bytes": 1337,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab issue list -R gitlab-org/cli --per-page 10",
-              "executed": "tkr glab issue list -R gitlab-org/cli --per-page 10",
-              "exit_code": 0,
-              "raw_bytes": 2487,
-              "out_bytes": 2451,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab release list -R gitlab-org/cli",
-              "executed": "tkr glab release list -R gitlab-org/cli",
-              "exit_code": 0,
-              "raw_bytes": 1156,
-              "out_bytes": 635,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab api projects/gitlab-org%2Fcli",
-              "executed": "tkr glab api projects/gitlab-org%2Fcli",
-              "exit_code": 0,
-              "raw_bytes": 970,
-              "out_bytes": 632,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=5'",
-              "executed": "tkr glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=5'",
-              "exit_code": 0,
-              "raw_bytes": 1703,
-              "out_bytes": 1643,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [],
-          "read_trace": [],
-          "final_answer_preview": "Here is the summary for `gitlab-org/cli`:\n\n*   **MR !4797 Summary:** \"feat(telemetry): record how glab was run\" \u2013 Adds an `execution_context` property to usage events to distinguish between interactive, non-interactive, and CI environments.\n*   **Latest MR IID:** 4838\n*   **Latest Issue IID:** 8900\n*   **Latest Release Tag:** v1.141.0\n*   **Default Branch:** `main`\n*   **Visibility:** `public`\n*   **Latest Pipeline:** ID `3242763522`, Status `success`"
-        },
-        "rtk": {
-          "mode": "rtk",
-          "turns": 7,
-          "elapsed_s": 30.79,
-          "prompt_tokens": 29298,
-          "candidate_tokens": 543,
-          "thought_tokens": 0,
-          "total_tokens": 29841,
-          "shell_call_count": 11,
-          "repeated_shell_calls": 2,
-          "failed_shell_calls": 4,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 0,
-          "raw_spill_greps": 0,
-          "read_calls": 0,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 16288,
-          "iso_out_bytes": 10426,
-          "iso_cut_pct": 36.0,
-          "missing_facts": [],
-          "facts_passed": 3,
-          "facts_total": 3,
-          "shell_calls": [
-            {
-              "command": "glab mr view 4797 -R gitlab-org/cli",
-              "executed": "rtk glab mr view 4797 -R gitlab-org/cli",
-              "exit_code": 0,
-              "raw_bytes": 4489,
-              "out_bytes": 4518,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab mr list -R gitlab-org/cli --per-page 10",
-              "executed": "rtk glab mr list -R gitlab-org/cli --per-page 10",
-              "exit_code": 0,
-              "raw_bytes": 1359,
-              "out_bytes": 922,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab issue list -R gitlab-org/cli --per-page 10",
-              "executed": "rtk glab issue list -R gitlab-org/cli --per-page 10",
-              "exit_code": 1,
-              "raw_bytes": 2487,
-              "out_bytes": 178,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab release list -R gitlab-org/cli",
-              "executed": "rtk glab release list -R gitlab-org/cli",
-              "exit_code": 0,
-              "raw_bytes": 1156,
-              "out_bytes": 629,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab api projects/gitlab-org%2Fcli",
-              "executed": "rtk glab api projects/gitlab-org%2Fcli",
-              "exit_code": 0,
-              "raw_bytes": 970,
-              "out_bytes": 970,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=5'",
-              "executed": "rtk glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=5'",
-              "exit_code": 0,
-              "raw_bytes": 1703,
-              "out_bytes": 1703,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab issue list -R gitlab-org/cli --per-page 10 --output-format ids",
-              "executed": "rtk glab issue list -R gitlab-org/cli --per-page 10 --output-format ids",
-              "exit_code": 1,
-              "raw_bytes": 50,
-              "out_bytes": 178,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab issue list -R gitlab-org/cli --per-page 10",
-              "executed": "rtk glab issue list -R gitlab-org/cli --per-page 10",
-              "exit_code": 1,
-              "raw_bytes": 2487,
-              "out_bytes": 178,
-              "repeated": true,
-              "is_recall": false
-            },
-            {
-              "command": "glab issue list -R gitlab-org/cli --per-page 10 -F ids",
-              "executed": "rtk glab issue list -R gitlab-org/cli --per-page 10 -F ids",
-              "exit_code": 0,
-              "raw_bytes": 50,
-              "out_bytes": 50,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab mr list -R gitlab-org/cli --per-page 10 -F ids",
-              "executed": "rtk glab mr list -R gitlab-org/cli --per-page 10 -F ids",
-              "exit_code": 1,
-              "raw_bytes": 178,
-              "out_bytes": 178,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "glab mr list -R gitlab-org/cli --per-page 10",
-              "executed": "rtk glab mr list -R gitlab-org/cli --per-page 10",
-              "exit_code": 0,
-              "raw_bytes": 1359,
-              "out_bytes": 922,
-              "repeated": true,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [],
-          "read_trace": [],
-          "final_answer_preview": "The inspection of `gitlab-org/cli` yielded the following summary:\n\n*   **MR !4797 Summary:** \"feat(telemetry): record how glab was run\" \u2013 Adds an `execution_context` property to usage events to distinguish between interactive, non-interactive, and CI environments.\n*   **Latest MR IID:** !4838\n*   **Latest Issue IID:** 8900\n*   **Latest Release Tag:** v1.141.0\n*   **Default Branch:** `main`\n*   **Visibility:** `public`\n*   **Latest Pipeline:**\n    *   **ID:** 3242763522\n    *   **Status:** `success`"
-        },
         "raw": {
           "mode": "raw",
           "turns": 2,
-          "elapsed_s": 166.7,
-          "prompt_tokens": 6328,
-          "candidate_tokens": 353,
+          "elapsed_s": 6.89,
+          "prompt_tokens": 6256,
+          "candidate_tokens": 325,
           "thought_tokens": 0,
-          "total_tokens": 6681,
+          "total_tokens": 6581,
           "shell_call_count": 6,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -244,8 +29,8 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 12164,
-          "iso_out_bytes": 12164,
+          "iso_raw_bytes": 12142,
+          "iso_out_bytes": 12142,
           "iso_cut_pct": 0.0,
           "missing_facts": [],
           "facts_passed": 3,
@@ -264,8 +49,8 @@
               "command": "glab mr list -R gitlab-org/cli --per-page 10",
               "executed": "glab mr list -R gitlab-org/cli --per-page 10",
               "exit_code": 0,
-              "raw_bytes": 1359,
-              "out_bytes": 1359,
+              "raw_bytes": 1459,
+              "out_bytes": 1459,
               "repeated": false,
               "is_recall": false
             },
@@ -273,8 +58,8 @@
               "command": "glab issue list -R gitlab-org/cli --per-page 10",
               "executed": "glab issue list -R gitlab-org/cli --per-page 10",
               "exit_code": 0,
-              "raw_bytes": 2487,
-              "out_bytes": 2487,
+              "raw_bytes": 2397,
+              "out_bytes": 2397,
               "repeated": false,
               "is_recall": false
             },
@@ -282,8 +67,8 @@
               "command": "glab release list -R gitlab-org/cli",
               "executed": "glab release list -R gitlab-org/cli",
               "exit_code": 0,
-              "raw_bytes": 1156,
-              "out_bytes": 1156,
+              "raw_bytes": 1157,
+              "out_bytes": 1157,
               "repeated": false,
               "is_recall": false
             },
@@ -300,15 +85,236 @@
               "command": "glab api projects/gitlab-org%2Fcli/pipelines?per_page=5",
               "executed": "glab api projects/gitlab-org%2Fcli/pipelines?per_page=5",
               "exit_code": 0,
-              "raw_bytes": 1703,
-              "out_bytes": 1703,
+              "raw_bytes": 1670,
+              "out_bytes": 1670,
               "repeated": false,
               "is_recall": false
             }
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "### Summary of `gitlab-org/cli`\n\n*   **MR !4797 Summary:** `feat(telemetry): record how glab was run`. Adds an `execution_context` property to usage events to distinguish between interactive terminal usage, scripts/agents, and CI environments.\n*   **Latest MR IID:** `!4838`\n*   **Latest Issue IID:** `#8900`\n*   **Latest Release Tag:** `v1.141.0`\n*   **Default Branch:** `main`\n*   **Visibility:** `public`\n*   **Latest Pipeline:**\n    *   **ID:** `3242763522`\n    *   **Status:** `success`"
+          "final_answer_preview": "Here is the summary for `gitlab-org/cli`:\n\n*   **MR !4797 Summary:** \"feat(telemetry): record how glab was run\" (State: open, Author: jay_mccure)\n*   **Latest MR IID:** !4852\n*   **Latest Issue IID:** #8901\n*   **Latest Release Tag:** v1.141.0\n*   **Default Branch:** `main`\n*   **Visibility:** `public`\n*   **Latest Pipeline:** ID `3245520917`, Status `success`",
+          "run_count": 3,
+          "min_tokens": 6581,
+          "max_tokens": 6599,
+          "token_samples": [
+            6581,
+            6599,
+            6581
+          ]
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 2,
+          "elapsed_s": 13.79,
+          "prompt_tokens": 6139,
+          "candidate_tokens": 355,
+          "thought_tokens": 0,
+          "total_tokens": 6494,
+          "shell_call_count": 6,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 12142,
+          "iso_out_bytes": 11608,
+          "iso_cut_pct": 4.4,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "glab mr view 4797 -R gitlab-org/cli",
+              "executed": "tkr glab mr view 4797 -R gitlab-org/cli",
+              "exit_code": 0,
+              "raw_bytes": 4489,
+              "out_bytes": 4477,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab mr list -R gitlab-org/cli --per-page 10",
+              "executed": "tkr glab mr list -R gitlab-org/cli --per-page 10",
+              "exit_code": 0,
+              "raw_bytes": 1459,
+              "out_bytes": 1459,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab issue list -R gitlab-org/cli --per-page 10",
+              "executed": "tkr glab issue list -R gitlab-org/cli --per-page 10",
+              "exit_code": 0,
+              "raw_bytes": 2397,
+              "out_bytes": 2397,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab release list -R gitlab-org/cli",
+              "executed": "tkr glab release list -R gitlab-org/cli",
+              "exit_code": 0,
+              "raw_bytes": 1157,
+              "out_bytes": 635,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab api projects/gitlab-org%2Fcli",
+              "executed": "tkr glab api projects/gitlab-org%2Fcli",
+              "exit_code": 0,
+              "raw_bytes": 970,
+              "out_bytes": 970,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=5'",
+              "executed": "tkr glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=5'",
+              "exit_code": 0,
+              "raw_bytes": 1670,
+              "out_bytes": 1670,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "### Summary: `gitlab-org/cli`\n\n*   **MR !4797 Summary:** `feat(telemetry): record how glab was run`. Adds an `execution_context` property to usage events to distinguish between interactive terminal usage, scripts/agents, and CI environments.\n*   **Latest MR IID:** 4852\n*   **Latest Issue IID:** 8901\n*   **Latest Release Tag:** `v1.141.0`\n*   **Default Branch:** `main`\n*   **Visibility:** `public`\n*   **Latest Pipeline:**\n    *   **ID:** 3245520917\n    *   **Status:** `success`",
+          "run_count": 3,
+          "min_tokens": 6494,
+          "max_tokens": 6495,
+          "token_samples": [
+            6494,
+            6495,
+            6494
+          ]
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 5,
+          "elapsed_s": 20.18,
+          "prompt_tokens": 19629,
+          "candidate_tokens": 471,
+          "thought_tokens": 0,
+          "total_tokens": 20100,
+          "shell_call_count": 9,
+          "repeated_shell_calls": 1,
+          "failed_shell_calls": 3,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 17114,
+          "iso_out_bytes": 11614,
+          "iso_cut_pct": 32.1,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "glab mr view 4797 -R gitlab-org/cli",
+              "executed": "rtk glab mr view 4797 -R gitlab-org/cli",
+              "exit_code": 0,
+              "raw_bytes": 4489,
+              "out_bytes": 4518,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab mr list -R gitlab-org/cli --per-page 10",
+              "executed": "rtk glab mr list -R gitlab-org/cli --per-page 10",
+              "exit_code": 0,
+              "raw_bytes": 1459,
+              "out_bytes": 895,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab issue list -R gitlab-org/cli --per-page 10",
+              "executed": "rtk glab issue list -R gitlab-org/cli --per-page 10",
+              "exit_code": 1,
+              "raw_bytes": 2397,
+              "out_bytes": 178,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab release list -R gitlab-org/cli",
+              "executed": "rtk glab release list -R gitlab-org/cli",
+              "exit_code": 0,
+              "raw_bytes": 1157,
+              "out_bytes": 630,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab api projects/gitlab-org%2Fcli",
+              "executed": "rtk glab api projects/gitlab-org%2Fcli",
+              "exit_code": 0,
+              "raw_bytes": 970,
+              "out_bytes": 970,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=5'",
+              "executed": "rtk glab api 'projects/gitlab-org%2Fcli/pipelines?per_page=5'",
+              "exit_code": 0,
+              "raw_bytes": 1670,
+              "out_bytes": 1670,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab issue list -R gitlab-org/cli --per-page 10 --output ids",
+              "executed": "rtk glab issue list -R gitlab-org/cli --per-page 10 --output ids",
+              "exit_code": 1,
+              "raw_bytes": 178,
+              "out_bytes": 178,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "glab issue list -R gitlab-org/cli --per-page 10",
+              "executed": "rtk glab issue list -R gitlab-org/cli --per-page 10",
+              "exit_code": 1,
+              "raw_bytes": 2397,
+              "out_bytes": 178,
+              "repeated": true,
+              "is_recall": false
+            },
+            {
+              "command": "glab issue list -R gitlab-org/cli --per-page 10 --output text",
+              "executed": "rtk glab issue list -R gitlab-org/cli --per-page 10 --output text",
+              "exit_code": 0,
+              "raw_bytes": 2397,
+              "out_bytes": 2397,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The inspection of `gitlab-org/cli` yielded the following information:\n\n*   **MR !4797 Summary:** \"feat(telemetry): record how glab was run\". This MR adds an `execution_context` property to telemetry events to distinguish between interactive terminal usage, scripts/agents, and CI environments.\n*   **Latest MR IID:** !4852\n*   **Latest Issue IID:** #8901\n*   **Latest Release Tag:** v1.141.0\n*   **Default Branch:** `main`\n*   **Visibility:** `public`\n*   **Latest Pipeline:**\n    *   **ID:** 3245520917\n    *   **Status:** `success`",
+          "run_count": 3,
+          "min_tokens": 20086,
+          "max_tokens": 20859,
+          "token_samples": [
+            20100,
+            20859,
+            20086
+          ]
         }
       }
     }

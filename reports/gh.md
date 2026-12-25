@@ -1,7 +1,7 @@
 # GitHub CLI (`gh`) Benchmark Report
 
-**Updated:** 2026-12-24  
-**Environment:** Linux (x86_64), `tkr 1.24.0`, `rtk 1.4.0`  
+**Updated:** 2026-12-25  
+**Environment:** Linux (x86_64), `tkr 1.27.0`, `rtk 1.4.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -18,7 +18,7 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 | `gh-api` | `gh api repos/asyncapi/generator/pulls/2356` | 25,098 B (~6,275 tok) | 25,098 B (0%) | 5,396 B (**78%**) |
 | `gh-api` | `gh api repos/BurntSushi/ripgrep` | 5,485 B (~1,372 tok) | 5,485 B (0%) | 1,307 B (**76%**) |
 | `gh-diff` | `gh pr diff 2356 -R asyncapi/generator` | 958 B (~240 tok) | 700 B (26%) | 958 B (**0%**) |
-| `gh-list` | `gh pr list -R asyncapi/generator --limit 10` | 1,338 B (~335 tok) | 845 B (36%) | 1,198 B (**10%**) |
+| `gh-list` | `gh pr list -R asyncapi/generator --limit 10` | 1,305 B (~327 tok) | 833 B (36%) | 1,205 B (**7%**) |
 | `gh-checks` | `gh pr checks 2356 -R asyncapi/generator` | 2,333 B (~584 tok) | 86 B (96%) | 29 B (**98%**) |
 | `gh-rel` | `gh release view 14.1.0 -R BurntSushi/ripgrep` | 2,976 B (~744 tok) | 2,976 B (0%) | 1,420 B (**52%**) |
 | `gh-ci` | `gh run view 48542850387 -R asyncapi/generator --log` | 233,466 B (~58,367 tok) | 233,466 B (0%) | 20,652 B (**91%**) |
@@ -27,10 +27,30 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 ## Totals
 
-- **All 10 targets**: Raw 292,060 B (~73,015 tok) → `tkr` 46,642 B (~11,661 tok) (**84.0%**) | `rtk` 282,514 B (~70,629 tok) (3.3%)
-- **Targets where both succeeded (9)**: Raw 285,452 B (~71,363 tok) → `tkr` 42,073 B (~10,519 tok) (**85.3%**) | `rtk` 282,514 B (~70,629 tok) (1.0%)
+- **All 10 targets**: Raw 292,027 B (~73,007 tok) → `tkr` 46,649 B (~11,663 tok) (**84.0%**) | `rtk` 282,502 B (~70,626 tok) (3.3%)
+- **Targets where both succeeded (9)**: Raw 285,419 B (~71,355 tok) → `tkr` 42,080 B (~10,520 tok) (**85.3%**) | `rtk` 282,502 B (~70,626 tok) (1.0%)
 
+---
 
+## Full AI Agent Run (Gemini API)
+
+### GitHub PR, Checks, Diff, List & Repo (6 commands) (`gh_pr_workflow`)
+
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 18,289 (baseline) | 2 | 0 | 0 | 2 | 0.0% | 2/2 |
+| `rtk` | 36,514 (**-99.7%**) | 7 | 0 | 0 | 1 | 45.8% | 2/2 |
+| `tkr` | 13,221 (**27.7%**) | 2 | 0 | 0 | 0 | 46.8% | 2/2 |
+
+### GitHub Issue, Workflow, CI Log, API & Release (7 commands) (`gh_ci_api_release`)
+
+| Mode | Total API Tokens (vs `raw`) | Turns | Repeated | Failed | Cut-off Outputs | Output Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 16,617 (baseline) | 2 | 0 | 0 | 1 | 0.0% | 2/3 |
+| `rtk` | 16,266 (**2.1%**) | 2 | 0 | 0 | 1 | 0.5% | 2/3 |
+| `tkr` | 14,920 (**10.2%**) | 2 | 0 | 0 | 0 | 87.7% | 2/3 |
+
+Full command-by-command log: [`reports/agent_eval.md`](./agent_eval.md).
 
 ---
 
