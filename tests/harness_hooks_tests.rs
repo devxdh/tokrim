@@ -191,3 +191,108 @@ fn token_weight_and_diag_signature_normalization() {
         "ok — café"
     );
 }
+
+#[test]
+fn claude_hook_keeps_the_other_tool_input_fields() {
+    let (code, stdout) = run_hook_bin(
+        "claude",
+        r#"{"session_id":"abc","tool_name":"Bash","tool_input":{"command":"cargo test","description":"Run tests","timeout":600000,"run_in_background":true}}"#,
+    );
+    assert_eq!(code, 0);
+    let val: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(
+        val["hookSpecificOutput"]["updatedInput"],
+        serde_json::json!({
+            "command": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=abc tkr cargo test",
+            "description": "Run tests",
+            "timeout": 600_000,
+            "run_in_background": true
+        })
+    );
+}
+
+#[test]
+fn claude_hook_marks_every_tkr_call_in_a_chain() {
+    let rewritten = |input: &str| {
+        let (code, stdout) = run_hook_bin("claude", input);
+        assert_eq!(code, 0);
+        let val: Value = serde_json::from_str(&stdout).unwrap();
+        val["hookSpecificOutput"]["updatedInput"]["command"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+
+    assert_eq!(
+        rewritten(
+            r#"{"session_id":"abc","tool_input":{"command":"cd src && git status; RUST_LOG=debug cargo test"}}"#
+        ),
+        "cd src && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=abc tkr git status; \
+         TOKRIM_HOOK=1 TOKRIM_SESSION_ID=abc RUST_LOG=debug tkr cargo test"
+    );
+    // Without a usable session ID, the calls are still marked.
+    assert_eq!(
+        rewritten(r#"{"session_id":"a b","tool_input":{"command":"git status"}}"#),
+        "TOKRIM_HOOK=1 tkr git status"
+    );
+}
+
+#[test]
+fn file_stdout_is_compacted_only_for_calls_from_the_hook() {
+    let dir = temp_home("file-stdout");
+    let init = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&dir)
+        .status()
+        .unwrap();
+    assert!(init.success());
+    fs::write(dir.join("untracked.txt"), "x").unwrap();
+
+    let git_status_to_file = |from_hook: bool| {
+        let out_path = dir.join("status.out");
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tkr"));
+        cmd.args(["git", "status"])
+            .current_dir(&dir)
+            .env("LC_ALL", "C")
+            .env("HOME", &dir)
+            .env("TOKRIM_SPILL_DIR", dir.join("spill"))
+            .env("TOKRIM_NO_UPDATE_CHECK", "1")
+            .env_remove("TOKRIM_BYPASS")
+            .env_remove("TOKRIM_HOOK")
+            .stdout(fs::File::create(&out_path).unwrap());
+        if from_hook {
+            cmd.env("TOKRIM_HOOK", "1");
+        }
+        assert!(cmd.status().unwrap().success());
+        fs::read_to_string(&out_path).unwrap()
+    };
+
+    // `tkr git status > file`: the saved data stays as git wrote it.
+    let redirected = git_status_to_file(false);
+    assert!(redirected.contains("(use \"git add"), "{redirected}");
+
+    // Claude Code captures Bash output in a file, which is not a user redirect.
+    let captured = git_status_to_file(true);
+    assert!(captured.contains("untracked.txt"), "{captured}");
+    assert!(!captured.contains("(use \"git add"), "{captured}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn hook_marker_does_not_reach_the_wrapped_command() {
+    // A script run by the wrapped command may call `tkr ... > file` itself.
+    let out = Command::new(env!("CARGO_BIN_EXE_tkr"))
+        .args([
+            "git",
+            "-c",
+            "alias.marker=!echo \"[$TOKRIM_HOOK]\"",
+            "marker",
+        ])
+        .env("TOKRIM_HOOK", "1")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[]");
+}

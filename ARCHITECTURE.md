@@ -37,7 +37,7 @@
 `tkr` passes the upstream command through untouched (inheriting `stdin`/`stdout`/`stderr`) when:
 
 - `TOKRIM_BYPASS=1` is set.
-- `stdout` is redirected to a regular file (`libc::fstat` `S_ISREG` on Unix), so `tkr curl ... > page.html` writes raw bytes.
+- `stdout` is redirected to a regular file (`libc::fstat` `S_ISREG` on Unix), so `tkr curl ... > page.html` writes raw bytes. Calls marked with `TOKRIM_HOOK=1` are the exception: the Claude Code hook sets it because Claude Code captures Bash output in a regular file, and the hook never rewrites commands with redirects.
 - Upstream output exceeds `MAX_CAPTURE_BYTES` (`32 MB`), at which point `runner::execute_and_capture` flushes the buffered prefix and streams the rest directly.
 - Non-UTF8 binary payloads are returned.
 - **Tool-specific bypasses**:

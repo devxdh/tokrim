@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::init;
 use crate::router::{self, TargetTool};
+use crate::runner::HOOK_ENV;
 
 mod lexer;
 pub mod permissions;
@@ -116,7 +117,7 @@ fn handle_antigravity(val: &Value) {
 }
 
 /// Handles Claude Code `PreToolUse` JSON (`tool_input.command`) and prints
-/// `hookSpecificOutput.updatedInput.command` when a rewrite applies.
+/// `hookSpecificOutput.updatedInput` when a rewrite applies.
 fn handle_claude(val: &Value) {
     let cmd = val
         .get("tool_input")
@@ -136,17 +137,23 @@ fn handle_claude(val: &Value) {
             return;
         }
 
-        if let Some(mut rewritten) = rewrite_command(original) {
-            // Bind Claude Code's session_id so repeat-run dedup isolates parallel sessions cleanly.
-            if let Some(sid) = val.get("session_id").and_then(Value::as_str)
-                && !sid.is_empty()
-                && sid.len() <= 64
-                && sid
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            {
-                rewritten = format!("TOKRIM_SESSION_ID={sid} {rewritten}");
-            }
+        // Claude Code captures output in a file, which `tkr` must not take for a user redirect.
+        let mut env_prefix = format!("{HOOK_ENV}=1 ");
+        // Bind Claude Code's session_id so repeat-run dedup isolates parallel sessions cleanly.
+        if let Some(sid) = val.get("session_id").and_then(Value::as_str)
+            && !sid.is_empty()
+            && sid.len() <= 64
+            && sid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            env_prefix.push_str(&format!("TOKRIM_SESSION_ID={sid} "));
+        }
+
+        if let Some(rewritten) = rewrite_command_with_env(original, &env_prefix) {
+            // `updatedInput` replaces the whole tool input, so keep `timeout`, `run_in_background`, etc.
+            let mut updated_input = val["tool_input"].clone();
+            updated_input["command"] = Value::String(rewritten);
             let decision = match verdict {
                 permissions::PermissionVerdict::Ask => "ask",
                 _ => "allow",
@@ -155,9 +162,7 @@ fn handle_claude(val: &Value) {
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": decision,
-                    "updatedInput": {
-                        "command": rewritten
-                    }
+                    "updatedInput": updated_input
                 }
             });
             println!("{}", out);
@@ -293,6 +298,12 @@ fn handle_cline(val: &Value) {
 /// `&&` / `;` command chain—to `tkr ...` only when safe and allowlisted.
 /// Leaves pipes (`|`, `||`), redirects (`>`, `<`), background `&`, newlines, and other tools untouched.
 pub fn rewrite_command(cmd: &str) -> Option<String> {
+    rewrite_command_with_env(cmd, "")
+}
+
+/// Same as [`rewrite_command`], with `env_prefix` (`"KEY=VAL "`) in front of each `tkr` call.
+/// Before the whole chain, the variables would only reach its first command.
+fn rewrite_command_with_env(cmd: &str, env_prefix: &str) -> Option<String> {
     let trimmed = cmd.trim();
     if trimmed.is_empty() {
         return None;
@@ -300,7 +311,7 @@ pub fn rewrite_command(cmd: &str) -> Option<String> {
 
     let segments = lexer::split_rewrite_chains(trimmed)?;
     if segments.len() == 1 {
-        return rewrite_single_command(segments[0].0);
+        return rewrite_single_command(segments[0].0).map(|r| format!("{env_prefix}{r}"));
     }
 
     let mut out = String::with_capacity(trimmed.len() + 16);
@@ -316,6 +327,7 @@ pub fn rewrite_command(cmd: &str) -> Option<String> {
         let trailing = &seg[seg.trim_end().len()..];
         out.push_str(leading);
         if let Some(rewritten) = rewrite_single_command(seg_trimmed) {
+            out.push_str(env_prefix);
             out.push_str(&rewritten);
             changed = true;
         } else {

@@ -62,6 +62,19 @@ pub struct DualExecutionOutput {
     pub stderr_streamed: bool,
 }
 
+/// Set to `1` by the Claude Code hook on every `tkr` call that it writes.
+pub const HOOK_ENV: &str = "TOKRIM_HOOK";
+
+/// Returns true if the user sent `stdout` to a file (`> out.txt`), whose data must stay unaltered.
+///
+/// Why: Claude Code captures Bash output in a regular file, so `stdout_is_regular_file` alone cannot
+/// tell that capture from a redirect. The hook never rewrites commands with redirects, so a file
+/// behind a call marked with [`HOOK_ENV`] is always the capture.
+pub fn stdout_is_user_redirect() -> bool {
+    let from_hook = std::env::var_os(HOOK_ENV).is_some_and(|v| v == "1");
+    !from_hook && stdout_is_regular_file()
+}
+
 /// Returns true if standard output is redirected to a regular file (`> out.txt`).
 /// When writing to a file, `tkr` bypasses compaction to avoid altering saved data.
 #[cfg(unix)]
@@ -164,6 +177,7 @@ pub fn is_executable(path: &std::path::Path) -> bool {
 pub fn execute_and_capture(binary_path: &PathBuf, args: &[String]) -> io::Result<ExecutionOutput> {
     let mut child = Command::new(binary_path)
         .args(args)
+        .env_remove(HOOK_ENV)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -365,6 +379,7 @@ pub fn execute_and_capture_both(
 ) -> io::Result<DualExecutionOutput> {
     let mut child = Command::new(binary_path)
         .args(args)
+        .env_remove(HOOK_ENV)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -404,6 +419,7 @@ pub fn execute_and_capture_both(
 pub fn execute_passthrough(binary_path: &PathBuf, args: &[String]) -> io::Result<ExitStatus> {
     Command::new(binary_path)
         .args(args)
+        .env_remove(HOOK_ENV)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())

@@ -141,7 +141,7 @@ fn run_filter_proxy(filter: &filters::CompiledFilter, cmd_name: &str, args: &[St
     };
 
     let bypass = std::env::var_os("TOKRIM_BYPASS").is_some_and(|v| v == "1")
-        || runner::stdout_is_regular_file()
+        || runner::stdout_is_user_redirect()
         || args
             .iter()
             .any(|a| matches!(a.as_str(), "--help" | "-h" | "--version" | "-V"));
@@ -286,7 +286,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         return 127;
     };
 
-    if runner::stdout_is_regular_file() || router::should_bypass(tool, args) {
+    if runner::stdout_is_user_redirect() || router::should_bypass(tool, args) {
         return match runner::execute_passthrough(&upstream, args) {
             Ok(status) => exit_code_from_status(status),
             Err(e) => {
