@@ -23,13 +23,20 @@ impl Transformer for DiffTransformer {
         let mut current_chunk = String::new();
         let mut current_file: Option<String> = None;
         let mut kept_non_noise_chunks = 0usize;
+        let mut file_stats: Vec<(String, usize, usize)> = Vec::new();
 
         for line in text.split_inclusive('\n') {
             if let Some(rest) = line.strip_prefix("diff --git ") {
                 if current_file.is_none() {
                     out.push_str(&compact_commit_preamble(&current_chunk));
-                } else if flush_chunk(&mut out, &current_chunk, current_file.as_deref()) {
-                    kept_non_noise_chunks += 1;
+                } else {
+                    if let Some(ref f) = current_file {
+                        let (adds, dels) = count_chunk_delta(&current_chunk);
+                        file_stats.push((f.clone(), adds, dels));
+                    }
+                    if flush_chunk(&mut out, &current_chunk, current_file.as_deref()) {
+                        kept_non_noise_chunks += 1;
+                    }
                 }
                 current_chunk.clear();
                 current_file = extract_diff_path(rest);
@@ -38,8 +45,14 @@ impl Transformer for DiffTransformer {
         }
         if current_file.is_none() {
             out.push_str(&compact_commit_preamble(&current_chunk));
-        } else if flush_chunk(&mut out, &current_chunk, current_file.as_deref()) {
-            kept_non_noise_chunks += 1;
+        } else {
+            if let Some(ref f) = current_file {
+                let (adds, dels) = count_chunk_delta(&current_chunk);
+                file_stats.push((f.clone(), adds, dels));
+            }
+            if flush_chunk(&mut out, &current_chunk, current_file.as_deref()) {
+                kept_non_noise_chunks += 1;
+            }
         }
 
         // Why: For tiny lockfile-only PRs (e.g. a 17-line Dependabot bump), omitting the
@@ -51,12 +64,45 @@ impl Transformer for DiffTransformer {
             };
         }
 
-        let compacted = out.len() != input.len() || out.as_bytes() != input;
+        // For large multi-file diffs (>16 KB, >=3 files), prepend a compact file index so
+        // even if Tier-2 caps the tail at 20 KB, the agent sees the complete blast radius.
+        let final_out = if out.len() > 16_384 && file_stats.len() >= 3 {
+            let mut idx_line = format!("[tkr: diff index ({} files): ", file_stats.len());
+            for (i, (path, adds, dels)) in file_stats.iter().take(20).enumerate() {
+                if i > 0 {
+                    idx_line.push_str(", ");
+                }
+                idx_line.push_str(&format!("{path} (+{adds}/-{dels})"));
+            }
+            if file_stats.len() > 20 {
+                idx_line.push_str(&format!(", +{} more", file_stats.len() - 20));
+            }
+            idx_line.push_str("]\n");
+            idx_line.push_str(&out);
+            idx_line
+        } else {
+            out
+        };
+
+        let compacted = final_out.len() != input.len() || final_out.as_bytes() != input;
         TransformResult {
-            output: out.into_bytes(),
+            output: final_out.into_bytes(),
             compacted,
         }
     }
+}
+
+fn count_chunk_delta(chunk: &str) -> (usize, usize) {
+    let mut adds = 0usize;
+    let mut dels = 0usize;
+    for line in chunk.lines() {
+        if line.starts_with('+') && !line.starts_with("+++ ") {
+            adds += 1;
+        } else if line.starts_with('-') && !line.starts_with("--- ") {
+            dels += 1;
+        }
+    }
+    (adds, dels)
 }
 
 /// Condenses the `git show` commit preamble (`commit <40-hex>\nAuthor: ...\nDate: ...`)
@@ -269,6 +315,7 @@ fn is_generated_noise_path(path: &str) -> bool {
         || path.ends_with(".g.dart")
         || path.ends_with(".freezed.dart")
         || path.ends_with(".generated.ts")
+        || path.ends_with(".generated.js")
         || path.ends_with(".generated.go")
         || path.ends_with(".designer.cs")
 }

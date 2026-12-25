@@ -93,12 +93,216 @@ impl Transformer for LogsTransformer {
             flush_line(&mut out, prev, repeat_count);
         }
 
+        // Second pass on normalized lines: fold vendor/stdlib stack frames and collapse
+        // consecutive Drain-lite template-matching non-error progress lines.
+        let out = fold_frames_and_templates(&out);
+
         let compacted = out.len() != input.len() || out.as_bytes() != input;
         TransformResult {
             output: out.into_bytes(),
             compacted,
         }
     }
+}
+
+/// Folds runs of `>= 3` consecutive vendor/stdlib stack frames and collapses runs of
+/// `>= 4` consecutive non-error lines matching the same numeric/UUID template skeleton.
+fn fold_frames_and_templates(input: &str) -> String {
+    let lines: Vec<&str> = input.lines().collect();
+    if lines.len() < 4 {
+        return input.to_string();
+    }
+
+    // Pass A: fold consecutive external/framework stack frames (>= 3 frames).
+    let mut after_frames: Vec<String> = Vec::with_capacity(lines.len());
+    let mut i = 0usize;
+    while i < lines.len() {
+        if is_vendor_stack_frame(lines[i]) {
+            let start = i;
+            while i < lines.len()
+                && (is_vendor_stack_frame(lines[i]) || is_python_frame_code_line(&lines, i))
+            {
+                i += 1;
+            }
+            let frame_lines = i - start;
+            if frame_lines >= 3 {
+                after_frames.push(format!(
+                    "  [... {frame_lines} internal/vendor frame lines folded]"
+                ));
+            } else {
+                for l in &lines[start..i] {
+                    after_frames.push((*l).to_string());
+                }
+            }
+            continue;
+        }
+        after_frames.push(lines[i].to_string());
+        i += 1;
+    }
+
+    // Pass B: Drain-lite consecutive template dedup (>= 4 similar non-error lines).
+    let mut out = String::with_capacity(input.len());
+    let mut idx = 0usize;
+    while idx < after_frames.len() {
+        let line = &after_frames[idx];
+        if !is_template_collapsible(line) {
+            out.push_str(line);
+            out.push('\n');
+            idx += 1;
+            continue;
+        }
+        let tmpl = log_template_skeleton(line);
+        let mut end = idx + 1;
+        while end < after_frames.len()
+            && is_template_collapsible(&after_frames[end])
+            && log_template_skeleton(&after_frames[end]) == tmpl
+        {
+            end += 1;
+        }
+        let run_len = end - idx;
+        if run_len >= 4 {
+            out.push_str(&after_frames[idx]);
+            out.push('\n');
+            out.push_str(&format!("  [... {} similar lines]\n", run_len - 2));
+            out.push_str(&after_frames[end - 1]);
+            out.push('\n');
+        } else {
+            for l in &after_frames[idx..end] {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+        idx = end;
+    }
+
+    if !input.ends_with('\n') && out.ends_with('\n') {
+        out.pop();
+    }
+    out
+}
+
+fn is_vendor_stack_frame(line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty() {
+        return false;
+    }
+    // JS/TS Node/bundler frames
+    if t.starts_with("at ")
+        && (t.contains("node_modules/")
+            || t.contains("node_modules\\")
+            || t.contains("node:internal/")
+            || t.contains("(internal/"))
+    {
+        return true;
+    }
+    // Python stdlib / site-packages frames
+    if t.starts_with("File \"")
+        && (t.contains("site-packages/")
+            || t.contains("site-packages\\")
+            || t.contains("/usr/lib/python")
+            || t.contains("File \"<frozen "))
+    {
+        return true;
+    }
+    // Rust stdlib / cargo registry backtrace frames
+    if (t.starts_with("at /rustc/")
+        || t.contains("/.cargo/registry/")
+        || t.contains("std::panicking::")
+        || t.contains("core::ops::function::")
+        || t.contains("test::__rust_begin_short_backtrace"))
+        && !t.contains("panicked at")
+    {
+        return true;
+    }
+    // Go stdlib / mod cache frames
+    t.contains("/usr/local/go/src/")
+        || t.contains("/go/pkg/mod/")
+        || t.starts_with("testing.tRunner(")
+}
+
+/// Keeps the indented source-code preview line immediately after a folded Python `File "..."` line
+/// grouped with its vendor frame.
+fn is_python_frame_code_line(lines: &[&str], idx: usize) -> bool {
+    idx > 0
+        && lines[idx].starts_with("    ")
+        && !lines[idx].trim_start().starts_with("File \"")
+        && lines[idx - 1].trim_start().starts_with("File \"")
+        && is_vendor_stack_frame(lines[idx - 1])
+}
+
+/// Returns true only for ordinary non-error log lines safe to collapse via template matching.
+fn is_template_collapsible(line: &str) -> bool {
+    let t = line.trim();
+    if t.len() < 12
+        || t.starts_with("===")
+        || t.starts_with("Run ")
+        || t.starts_with("  [...")
+        || t.starts_with("+++")
+        || t.starts_with("---")
+        || t.starts_with("@@")
+    {
+        return false;
+    }
+    // Require at least one digit so static prose or distinct text lines aren't grouped.
+    if !t.bytes().any(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let lower = t.to_ascii_lowercase();
+    ![
+        "error",
+        "warn",
+        "fail",
+        "panic",
+        "exception",
+        "traceback",
+        "fatal",
+        "assert",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
+}
+
+/// Masks digits, hex literals, and durations into `<#>` to detect Drain-lite log templates.
+fn log_template_skeleton(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'0' && matches!(bytes.get(i + 1), Some(b'x' | b'X')) {
+            i += 2;
+            while i < bytes.len() && bytes[i].is_ascii_hexdigit() {
+                i += 1;
+            }
+            out.push_str("<#>");
+            continue;
+        }
+        if bytes[i].is_ascii_digit() {
+            while i < bytes.len()
+                && (bytes[i].is_ascii_digit()
+                    || bytes[i] == b'.'
+                    || (bytes[i] == b'-' && bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)))
+            {
+                i += 1;
+            }
+            // Also fold trailing duration units (`ms`, `us`, `ns`, `s`).
+            if bytes[i..].starts_with(b"ms")
+                || bytes[i..].starts_with(b"us")
+                || bytes[i..].starts_with(b"ns")
+            {
+                i += 2;
+            } else if bytes.get(i) == Some(&b's')
+                && !bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic)
+            {
+                i += 1;
+            }
+            out.push_str("<#>");
+            continue;
+        }
+        let ch = line[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 /// Returns true when a tabbed line has non-empty job/step fields followed by an RFC3339 timestamp.
