@@ -62,10 +62,9 @@ You are an expert at keeping terminal outputs small and token-efficient using st
 - Avoid re-running commands whose results you already have.
 - Issue parallel tool calls when independent, and answer concisely with exact observed values once verified."""
 
-TKR_SYSTEM_PROMPT = """You are an AI software engineering agent working in a Linux workspace.
-Use `run_shell`, `grep_file`, and `read_file` to solve the user's request accurately.
-- Noisy outputs are compacted automatically. Trust `[tkr: unchanged ...]` notices, and if a detail is missing, use `grep_file` or `read_file` on the `raw: /path/to/file.raw` file before re-running.
-- Issue parallel tool calls when independent, and answer concisely with exact observed values once verified."""
+# Zero static prompt tax: `tkr` uses the EXACT same neutral system prompt as `raw`,
+# relying purely on native PreToolUse/PostToolUse hooks + the self-describing `.raw` pointer.
+TKR_SYSTEM_PROMPT = RAW_SYSTEM_PROMPT
 
 
 def _setup_unknown_json_fixture(workdir: Path) -> None:
@@ -126,6 +125,53 @@ sys.exit(1)
     (workdir / "run_noisy_job.py").write_text(script, encoding="utf-8")
 
 
+def _setup_tabular_cluster_script(workdir: Path) -> None:
+    """Generates a custom CLI script printing a 120-row multi-column ops table with 1 outlier."""
+    script = """print(f"{'SERVICE':<26} {'REGION':<12} {'REPLICAS':<10} {'STATUS':<18} {'P99_MS':<8} {'RESTARTS'}")
+for i in range(1, 121):
+    if i == 87:
+        print(f"{'edge-gateway-87':<26} {'eu-west-1':<12} {'0/3':<10} {'CrashLoopBackOff':<18} {'9420':<8} {'14'}")
+    else:
+        print(f"{f'worker-svc-{i:03d}':<26} {'us-east-1':<12} {'3/3':<10} {'Running':<18} {str(12 + i % 19):<8} {'0'}")
+"""
+    (workdir / "cluster_status.py").write_text(script, encoding="utf-8")
+
+
+def _setup_large_diff_repo(workdir: Path) -> None:
+    """Initializes a temp git repo with a 350-line Cargo.lock diff + 1 real source change."""
+    subprocess.run(["git", "init", "-q"], cwd=workdir, check=True)
+    subprocess.run(["git", "config", "user.email", "bench@example.com"], cwd=workdir, check=True)
+    subprocess.run(["git", "config", "user.name", "Bench"], cwd=workdir, check=True)
+    (workdir / "src").mkdir(exist_ok=True)
+    lock_v1 = "".join(f'[[package]]\nname = "dep_{i}"\nversion = "1.0.0"\n\n' for i in range(1, 120))
+    (workdir / "Cargo.lock").write_text(lock_v1, encoding="utf-8")
+    (workdir / "src" / "config.rs").write_text(
+        "pub const MAX_RETRIES: usize = 3;\npub const IDLE_TIMEOUT_MS: u64 = 1500;\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=workdir, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=workdir, check=True)
+
+    lock_v2 = "".join(f'[[package]]\nname = "dep_{i}"\nversion = "1.0.1"\n\n' for i in range(1, 120))
+    (workdir / "Cargo.lock").write_text(lock_v2, encoding="utf-8")
+    (workdir / "src" / "config.rs").write_text(
+        "pub const MAX_RETRIES: usize = 3;\npub const IDLE_TIMEOUT_MS: u64 = 9500;\n",
+        encoding="utf-8",
+    )
+
+
+def _setup_mixed_script_workspace(workdir: Path) -> None:
+    """Generates a ~6 KB mixed-output script (config + summary) to test Tier-B PostToolUse safety."""
+    lines = ["=== CONFIG SNAPSHOT ==="]
+    for i in range(1, 75):
+        lines.append(f"feature_flag_{i:02d} = enabled_tier_{i % 4} # rollout window week {i}")
+    lines.append("CRITICAL_RATE_LIMIT = 420_req_per_min")
+    lines.append("=== ROUTE TABLE ===")
+    for i in range(1, 60):
+        lines.append(f"GET /v1/resource/{i:02d}/metrics -> handler_v{i % 3}")
+    (workdir / "dump_env.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 TASKS: list[dict[str, Any]] = [
     {
         "id": "gh_pr_triage",
@@ -140,13 +186,13 @@ TASKS: list[dict[str, Any]] = [
     },
     {
         "id": "gh_ci_release_audit",
-        "title": "GitHub Issue, CI Run & Release Audit",
+        "title": "GitHub Issue, Repo License & Release Audit",
         "requires": ["gh"],
         "expected_facts": ["2351", "14.1.0", "MIT"],
         "prompt": (
             "Using `gh`, investigate: (1) issue #2351 in `asyncapi/generator` (title), "
-            "(2) CI run `48542850387` in `asyncapi/generator` (why it failed), and "
-            "(3) `BurntSushi/ripgrep` repository license SPDX ID and release `14.1.0` highlights. "
+            "(2) `tokio-rs/tokio` repository license SPDX ID and default branch, and "
+            "(3) `BurntSushi/ripgrep` release `14.1.0` highlights. "
             "Return a concise summary with exact values."
         ),
     },
@@ -220,6 +266,52 @@ TASKS: list[dict[str, Any]] = [
             "Run `python3 run_noisy_job.py` in the current directory. It fails amidst verbose logs. "
             "Report the exact user source file and line number where it raised, the missing key name, "
             "and the `RETRY_CODE` value."
+        ),
+    },
+    # --- Unseen Holdout Tasks (anti-overfitting generalization checks) ---
+    {
+        "id": "holdout_light_edit_check",
+        "title": "[Holdout] Light-Touch Repo Metadata Check (0%-Overhead Gate)",
+        "requires": ["git"],
+        "cwd": str(ROOT),
+        "expected_facts": ["tokrim", "tkr"],
+        "prompt": (
+            "Quickly check `Cargo.toml` and `git status` in this workspace. "
+            "Report the package name, binary name (`[[bin]]`), and current git branch."
+        ),
+    },
+    {
+        "id": "holdout_tabular_cluster_triage",
+        "title": "[Holdout] Custom 120-Row Tabular CLI Triage",
+        "requires": ["python3"],
+        "setup": _setup_tabular_cluster_script,
+        "expected_facts": ["edge-gateway-87", "CrashLoopBackOff", "14"],
+        "prompt": (
+            "Run `python3 cluster_status.py` in the current directory to check service health. "
+            "Identify the single unhealthy service and report its exact name, status, and restart count."
+        ),
+    },
+    {
+        "id": "holdout_large_diff_review",
+        "title": "[Holdout] Large Lockfile + Source Git Diff Review",
+        "requires": ["git"],
+        "setup": _setup_large_diff_repo,
+        "expected_facts": ["IDLE_TIMEOUT_MS", "9500"],
+        "prompt": (
+            "Inspect the uncommitted `git diff` in the current repository. "
+            "Ignore dependency lockfile churn and report which Rust constant changed in `src/config.rs` "
+            "and its new numeric value."
+        ),
+    },
+    {
+        "id": "holdout_mixed_script_safety",
+        "title": "[Holdout] Mixed-Output Compound Script (Tier-B Safety)",
+        "requires": ["python3"],
+        "setup": _setup_mixed_script_workspace,
+        "expected_facts": ["420_req_per_min", "feature_flag_74"],
+        "prompt": (
+            "Inspect `dump_env.txt` in the current directory and report the exact value of "
+            "`CRITICAL_RATE_LIMIT` and the rollout window week of `feature_flag_74`."
         ),
     },
 ]
