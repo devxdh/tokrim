@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.30.2](https://github.com/devxdh/tokrim/compare/v1.30.1...v1.30.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **claude:** preserve PostToolUse shapes, use exec-form hooks, and skip Monitor ([#168](https://github.com/devxdh/tokrim/issues/168)) ([3d85359](https://github.com/devxdh/tokrim/commit/3d85359e74ab93de4c51e67b24bf3248972c2979))
+
 ## [1.30.1](https://github.com/devxdh/tokrim/compare/v1.30.0...v1.30.1) (2026-12-25)
 
 
