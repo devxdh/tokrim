@@ -266,6 +266,10 @@ fn fuzz_100_plus_shell_commands_rewrite_and_bypass_safely() {
             let out_cmd = val["hookSpecificOutput"]["updatedInput"]["command"]
                 .as_str()
                 .expect("updatedInput.command");
+            assert!(
+                out_cmd.contains("tkr "),
+                "{harness} hook command missing tkr: {out_cmd}"
+            );
             #[cfg(unix)]
             {
                 let status = Command::new("/bin/sh")
@@ -284,24 +288,28 @@ fn fuzz_100_plus_shell_commands_rewrite_and_bypass_safely() {
 #[test]
 fn real_execution_exit_code_and_error_parity_matches_raw() {
     let bin = env!("CARGO_BIN_EXE_tkr");
-    let cases: &[(&[&str], bool, &str)] = &[
+    let mut cases: Vec<(&[&str], bool, &str)> = vec![
         // (args, expect_success, required_substring)
-        (&["git", "status"], true, "* "),
+        // Detached HEAD checkouts in CI print `HEAD detached at ...` rather than `* <branch>`.
+        (&["git", "status"], true, ""),
         (&["git", "log", "-n", "3"], true, ""),
         (
             &["git", "show", "--definitely-not-a-real-git-flag-xyz"],
             false,
             "unrecognized",
         ),
-        (&["ls", "-la", "Cargo.toml"], true, "Cargo.toml"),
-        (
+    ];
+    #[cfg(unix)]
+    {
+        cases.push((&["ls", "-la", "Cargo.toml"], true, "Cargo.toml"));
+        cases.push((
             &["find", "src", "-maxdepth", "1", "-name", "main.rs"],
             true,
             "main.rs",
-        ),
-    ];
+        ));
+    }
 
-    for &(args, expect_ok, must_contain) in cases {
+    for &(args, expect_ok, must_contain) in &cases {
         let raw = Command::new(args[0])
             .args(&args[1..])
             .output()
