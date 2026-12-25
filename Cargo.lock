@@ -228,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "tokrim"
-version = "1.27.2"
+version = "1.28.0"
 dependencies = [
  "codepage",
  "encoding_rs",
