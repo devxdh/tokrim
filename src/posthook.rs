@@ -279,6 +279,12 @@ fn handle_post_bash(
     if raw_text.len() < MIN_POST_BASH_BYTES {
         return did_redact.then(|| redacted.into_owned());
     }
+    // Respect explicit user filter pipes (`| grep`, `| jq`, `| head`) unless the
+    // output is still genuinely huge (>= 16 KB), so PostToolUse never strips a
+    // carefully filtered snippet and forces an extra turn.
+    if cmd.contains('|') && raw_text.len() < 16_384 {
+        return did_redact.then(|| redacted.into_owned());
+    }
     // Never double-compact commands already wrapped by `tkr` or containing a `tkr` pointer.
     if already_tkr_wrapped(cmd, raw_text) {
         return did_redact.then(|| redacted.into_owned());

@@ -186,7 +186,29 @@ class NapEvalTests(unittest.TestCase):
         self.assertFalse(nap_eval.actions_match(raw_act, ("read", "src/parser.rs")))
         bad = nap_eval.parse_action_json("not json")
         self.assertFalse(nap_eval.actions_match(bad, bad))
-        self.assertGreaterEqual(len(nap_eval.build_cases()), 8)
+        self.assertGreaterEqual(len(nap_eval.build_cases()), 20)
+
+
+class PromptBaselineEvalTests(unittest.TestCase):
+    def test_turn_billed_usd_and_markdown_render(self) -> None:
+        import prompt_baseline_eval as pe
+
+        # Turn 1: 10k prompt (cache write @ $3.75/M) + 500 out (@ $15/M) = 0.0375 + 0.0075 = 0.045
+        # Turn 2: 12k prompt (10k cache read @ $0.30/M + 2k cache write @ $3.75/M) + 500 out (@ $15/M)
+        #       = 0.003 + 0.0075 + 0.0075 = 0.018 -> total = 0.063
+        usd = pe.compute_turn_billed_usd(
+            [
+                {"prompt_tokens": 10_000, "candidate_tokens": 500, "thought_tokens": 0},
+                {"prompt_tokens": 12_000, "candidate_tokens": 500, "thought_tokens": 0},
+            ],
+            "claude-sonnet",
+        )
+        self.assertAlmostEqual(usd, 0.063, places=6)
+        self.assertGreaterEqual(len(pe.TASKS), 8)
+        # Ensure zero artificial pipe/redirect bans in any task prompt.
+        for t in pe.TASKS:
+            self.assertNotIn("no pipes", t["prompt"].lower())
+            self.assertNotIn("do not redirect", t["prompt"].lower())
 
 
 if __name__ == "__main__":

@@ -21,7 +21,7 @@ This page shows **two** numbers side by side so you can see both what `tkr` trim
 | `rtk` | 307,229 (**-72.7%**) | 42 | 52 | 3 | 5 | 11 | 22/25 |
 | `tkr` | 111,592 (**37.3%**) | 25 | 47 | 1 | 1 | 0 | 22/25 |
 
-See every command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md).
+See every command and reply in [`reports/agent_eval.md`](./reports/agent_eval.md), the unconstrained `raw` vs `prompt_only` vs `tkr` evaluation (`k=3`, zero pipe/redirect bans) in [`reports/prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md), and the 20/20 CoACT Next-Action Preservation gate in [`reports/nap_eval.md`](./reports/nap_eval.md).
 
 ---
 

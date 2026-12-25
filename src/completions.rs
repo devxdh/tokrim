@@ -11,6 +11,10 @@ use crate::router::PRIMARY_BINARIES;
 
 const BUILTINS: &[&str] = &[
     "audit",
+    "discover",
+    "outline",
+    "map",
+    "trust",
     "pipe",
     "recall",
     "init",
@@ -24,6 +28,10 @@ const BUILTINS: &[&str] = &[
 ];
 
 const AUDIT_FLAGS: &str = "--checks --with-tests --online --sample --share --out --file --rate --timeout --json --no-color --help";
+const DISCOVER_FLAGS: &str = "--replay --since --limit --json --help";
+const OUTLINE_FLAGS: &str = "--max-lines --help";
+const MAP_FLAGS: &str = "--max-bytes --help";
+const TRUST_FLAGS: &str = "--revoke --list --help";
 const INIT_FLAGS: &str = "--all --agy --antigravity --claude --codex --opencode --cursor --windsurf --pi --project --hook --code-mode --remove --exclude-rtk --upgrade-existing --yes --dry-run --help";
 const STATS_FLAGS: &str = "--tool --since --rate --share --markdown --card --svg --png --out --json --no-color --reset --help";
 const DOCTOR_FLAGS: &str = "--fix --dry-run --json --quiet -q --help";
@@ -55,6 +63,10 @@ pub fn generate(shell: &str) -> Option<String> {
     else
         case "${{COMP_WORDS[1]}}" in
             audit)       COMPREPLY=( $(compgen -W "{AUDIT_FLAGS}" -- "${{cur}}") ) ;;
+            discover)    COMPREPLY=( $(compgen -W "{DISCOVER_FLAGS}" -- "${{cur}}") ) ;;
+            outline)     COMPREPLY=( $(compgen -W "{OUTLINE_FLAGS}" -- "${{cur}}") ) ;;
+            map)         COMPREPLY=( $(compgen -W "{MAP_FLAGS}" -- "${{cur}}") ) ;;
+            trust)       COMPREPLY=( $(compgen -W "{TRUST_FLAGS}" -- "${{cur}}") ) ;;
             pipe)        COMPREPLY=( $(compgen -W "{PIPE_FLAGS}" -- "${{cur}}") ) ;;
             init)        COMPREPLY=( $(compgen -W "{INIT_FLAGS}" -- "${{cur}}") ) ;;
             stats)       COMPREPLY=( $(compgen -W "{STATS_FLAGS}" -- "${{cur}}") ) ;;
@@ -77,6 +89,10 @@ complete -F _tkr_completions tkr
             }
             lines.push_str(
                 "    'audit:Test tkr on your local repo'\n\
+                 'discover:Scan and replay agent transcripts for missed savings'\n\
+                 'outline:Extract structural symbol signatures from a source file'\n\
+                 'map:Print a compact repo symbol map'\n\
+                 'trust:Trust or revoke repo-local .tokrim/filters.toml'\n\
                  'pipe:Auto-compact stdin from scripts'\n\
                  'recall:Search or slice spilled .raw recovery files'\n\
                  'init:Configure AI agent rules and hooks'\n\
@@ -112,6 +128,10 @@ complete -F _tkr_completions tkr
                 "complete -c tkr -f\ncomplete -c tkr -n '__fish_use_subcommand' -a '{words}'\n"
             );
             out.push_str(&fish_flags("audit", AUDIT_FLAGS));
+            out.push_str(&fish_flags("discover", DISCOVER_FLAGS));
+            out.push_str(&fish_flags("outline", OUTLINE_FLAGS));
+            out.push_str(&fish_flags("map", MAP_FLAGS));
+            out.push_str(&fish_flags("trust", TRUST_FLAGS));
             out.push_str(&fish_flags("pipe", PIPE_FLAGS));
             out.push_str(&fish_flags("init", INIT_FLAGS));
             out.push_str(&fish_flags("stats", STATS_FLAGS));
