@@ -47,8 +47,16 @@ pub struct ReplaySummary {
     pub delivered_raw_chars: usize,
     /// Delivered chars after `tkr` compaction (also capped at 24 KB per result).
     pub delivered_after_chars: usize,
+    /// Resend-weighted delivered chars (each result weighted by remaining tool steps in its session).
+    pub weighted_raw_chars: u128,
+    /// Resend-weighted delivered chars after `tkr` compaction.
+    pub weighted_after_chars: u128,
     /// Number of >24 KB outputs `tkr` brought under 24 KB (preventing follow-up grep/read turns).
     pub truncations_prevented: usize,
+    /// Count of recorded tool results already truncated by the host harness in the transcript.
+    pub harness_truncated_in_log: usize,
+    /// Count of large built-in file reads (>= 12 KB) where `tkr outline` could cut exploration tokens.
+    pub large_read_results: usize,
     /// Count of results where `tkr` output was larger than raw (target: 0).
     pub grew_count: usize,
 }
@@ -121,6 +129,12 @@ pub fn run_discover(args: &[String]) -> i32 {
             let pct = (saved * 100)
                 .checked_div(rp.delivered_raw_chars)
                 .unwrap_or(0);
+            let w_saved = rp
+                .weighted_raw_chars
+                .saturating_sub(rp.weighted_after_chars);
+            let w_pct = (w_saved * 100)
+                .checked_div(rp.weighted_raw_chars)
+                .unwrap_or(0);
             payload["replay"] = json!({
                 "replayed_results": rp.replayed_results,
                 "touched_results": rp.touched_results,
@@ -128,7 +142,12 @@ pub fn run_discover(args: &[String]) -> i32 {
                 "delivered_raw_chars": rp.delivered_raw_chars,
                 "delivered_after_chars": rp.delivered_after_chars,
                 "delivered_saved_pct": pct,
+                "weighted_raw_chars": rp.weighted_raw_chars,
+                "weighted_after_chars": rp.weighted_after_chars,
+                "weighted_saved_pct": w_pct,
                 "truncations_prevented": rp.truncations_prevented,
+                "harness_truncated_in_log": rp.harness_truncated_in_log,
+                "large_read_results": rp.large_read_results,
                 "grew_count": rp.grew_count,
             });
         }
@@ -185,21 +204,33 @@ pub fn run_discover(args: &[String]) -> i32 {
         let pct = (saved * 100)
             .checked_div(rp.delivered_raw_chars)
             .unwrap_or(0);
+        let w_saved = rp
+            .weighted_raw_chars
+            .saturating_sub(rp.weighted_after_chars);
+        let w_pct = (w_saved * 100)
+            .checked_div(rp.weighted_raw_chars)
+            .unwrap_or(0);
         println!(
             "\n{}Offline transcript replay (24 KB harness cap, $0 cost):{}",
             p.bold, p.reset
         );
         println!(
-            "  Replayed tool results:      {} ({} compacted by tkr)\n  Delivered chars (24KB cap): {} -> {} ({}{pct}% saved{})\n  >24KB truncations avoided:  {}{}{}\n  Outputs grown:              {}",
+            "  Replayed tool results:      {} ({} compacted by tkr)\n  Delivered chars (24KB cap): {} -> {} ({}{pct}% saved{})\n  Resend-weighted chars:      {} -> {} ({}{w_pct}% saved{})\n  >24KB truncations avoided:  {}{}{} (already truncated in logs: {})\n  Large Reads (>=12KB):       {} (try `tkr outline` before full reads)\n  Outputs grown:              {}",
             rp.replayed_results,
             rp.touched_results,
             rp.delivered_raw_chars,
             rp.delivered_after_chars,
             p.green,
             p.reset,
+            rp.weighted_raw_chars,
+            rp.weighted_after_chars,
+            p.green,
+            p.reset,
             p.cyan,
             rp.truncations_prevented,
             p.reset,
+            rp.harness_truncated_in_log,
+            rp.large_read_results,
             rp.grew_count
         );
     }
@@ -318,7 +349,8 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
             }
             collect_replay_pairs(&val, &mut uses, &mut results);
         }
-        for (use_id, raw_out) in results {
+        let total_in_session = results.len();
+        for (idx, (use_id, raw_out)) in results.into_iter().enumerate() {
             let Some((tool_name, cmd)) = uses.get(&use_id) else {
                 continue;
             };
@@ -327,8 +359,17 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
             }
             summary.replayed_results += 1;
             let raw_len = raw_out.len();
+            let remaining_turns = (total_in_session - idx) as u128;
+            if is_harness_truncated_stub(&raw_out) {
+                summary.harness_truncated_in_log += 1;
+            }
+            if matches!(tool_name.as_str(), "Read" | "read" | "read_file") && raw_len >= 12_000 {
+                summary.large_read_results += 1;
+            }
             summary.raw_chars += raw_len;
-            summary.delivered_raw_chars += raw_len.min(cap);
+            let deliv_raw = raw_len.min(cap);
+            summary.delivered_raw_chars += deliv_raw;
+            summary.weighted_raw_chars += (deliv_raw as u128) * remaining_turns;
 
             let after_len = simulate_offline_compaction(tool_name, cmd, &raw_out);
             if after_len < raw_len {
@@ -339,7 +380,9 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
             if raw_len > cap && after_len <= cap {
                 summary.truncations_prevented += 1;
             }
-            summary.delivered_after_chars += after_len.min(cap);
+            let deliv_after = after_len.min(cap);
+            summary.delivered_after_chars += deliv_after;
+            summary.weighted_after_chars += (deliv_after as u128) * remaining_turns;
         }
     }
     summary
@@ -573,6 +616,12 @@ fn extract_tool_activity(val: &Value, out: &mut Vec<String>, report: &mut Discov
     }
 }
 
+fn is_harness_truncated_stub(raw_out: &str) -> bool {
+    raw_out.contains("persisted-output")
+        || raw_out.contains("The tool's output was truncated")
+        || raw_out.contains("<truncated ")
+}
+
 fn collect_session_files(home: &Path, days: u64) -> Vec<PathBuf> {
     let cutoff = SystemTime::now()
         .checked_sub(Duration::from_secs(days.saturating_mul(86_400)))
@@ -581,6 +630,8 @@ fn collect_session_files(home: &Path, days: u64) -> Vec<PathBuf> {
     let roots = [
         home.join(".claude").join("projects"),
         home.join(".gemini").join("antigravity-cli").join("brain"),
+        home.join(".codex").join("sessions"),
+        home.join(".local").join("share").join("opencode"),
     ];
     for root in roots {
         if root.is_dir() {

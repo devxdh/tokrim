@@ -492,6 +492,52 @@ TASKS: list[dict[str, Any]] = [
             "Report the constant name, its exact numeric value, the package name, and the latest commit subject."
         ),
     },
+    {
+        "id": "mixed_symbol_trace",
+        "tool_group": "mixed",
+        "bucket": "mixed",
+        "title": "Mixed Coding: Symbol Trace + Targeted Read + Cargo Check",
+        "requires": ["cargo", "rg"],
+        "cwd": str(ROOT),
+        "expected_facts": ["MIN_POST_BASH_BYTES", "4096", "handle_claude_post"],
+        "prompt": (
+            "Trace the post-tool Bash threshold in this codebase:\n"
+            "1. Run `rg -n MIN_POST_BASH_BYTES src/`.\n"
+            "2. Use `read_file` on just the matching lines in `src/posthook.rs` (do not read the whole file).\n"
+            "3. Run `cargo check --locked`.\n"
+            "Report the constant name, its exact integer value, the public handler function name right below it, and whether `cargo check` passed."
+        ),
+    },
+    {
+        "id": "mixed_script_debug",
+        "tool_group": "mixed",
+        "bucket": "mixed",
+        "title": "Mixed Coding: Noisy Python Script + Targeted Source Check",
+        "requires": ["python3"],
+        "cwd": str(ROOT),
+        "expected_facts": ["ERR_SHARD_77", "MAX_CAPTURE_BYTES"],
+        "prompt": (
+            "Debug a noisy script and verify a runner constant:\n"
+            "1. Run `python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\"`.\n"
+            "2. Use `grep_file` to find `MAX_CAPTURE_BYTES` in `src/runner.rs` and `read_file` on those lines.\n"
+            "Report the exact error code from the script and the exact `MAX_CAPTURE_BYTES` expression in `src/runner.rs`."
+        ),
+    },
+    {
+        "id": "mixed_diff_review",
+        "tool_group": "mixed",
+        "bucket": "mixed",
+        "title": "Mixed Coding: Git Commit Review + Targeted Read",
+        "requires": ["git"],
+        "cwd": str(ROOT),
+        "expected_facts": ["HOOK_ENV", "TOKRIM_HOOK"],
+        "prompt": (
+            "Review recent hook plumbing in this repo:\n"
+            "1. Run `git log -n 8`.\n"
+            "2. Use `grep_file` to locate `pub const HOOK_ENV` in `src/runner.rs` and `read_file` on those 15 lines.\n"
+            "Report the constant name, its exact string value, and the most recent commit hash from `git log`."
+        ),
+    },
 ]
 
 
@@ -1325,6 +1371,34 @@ def render_report(
             f"(total `{agg['tkr']['turns']}` vs `{agg['raw']['turns']}`), with **{rescues}** `>{HARNESS_SPILL_CHARS:,}`-char truncations prevented.",
             f"- **Paired quality (exact sign test vs `raw`):** `{tkr_wins}` better / `{tkr_losses}` worse / `{tkr_ties}` tied (`p={sign_p:.4f}`).",
         ])
+
+        # Two-bucket breakdown (Shell-Heavy vs Mixed Real-World Coding) so selection bias is transparent.
+        bucket_map = {t["id"]: t.get("bucket", "shell_heavy") for t in TASKS}
+        buckets: dict[str, list[dict]] = {"shell_heavy": [], "mixed": []}
+        for t in paired_tasks:
+            b = bucket_map.get(t["id"], "shell_heavy")
+            buckets.setdefault(b, []).append(t)
+        if buckets["shell_heavy"] and buckets["mixed"]:
+            lines.extend([
+                "",
+                "### Workload Bucket Breakdown (Shell-Heavy vs Mixed Coding)",
+                "",
+                "| Bucket | Tasks | `raw` Tokens | `tkr` Tokens (Saved) | Median USD (`raw` -> `tkr`) | Turns (`raw` -> `tkr`) |",
+                "| :--- | ---: | ---: | ---: | :---: | :---: |",
+            ])
+            for key, label in [("shell_heavy", "Shell-Heavy DevOps / CI / Tests"), ("mixed", "Mixed Real-World Coding")]:
+                items = buckets[key]
+                r_tok = sum(t["modes"]["raw"]["total_tokens"] for t in items)
+                t_tok = sum(t["modes"]["tkr"]["total_tokens"] for t in items)
+                cut = (1 - t_tok / r_tok) * 100.0 if r_tok else 0.0
+                r_med = stats_math.median([_mode_usd(t["modes"]["raw"]) for t in items])
+                t_med = stats_math.median([_mode_usd(t["modes"]["tkr"]) for t in items])
+                r_turns = sum(t["modes"]["raw"]["turns"] for t in items)
+                t_turns = sum(t["modes"]["tkr"]["turns"] for t in items)
+                lines.append(
+                    f"| {label} | {len(items)} | {r_tok:,} | {t_tok:,} ({cut:+.1f}%) | "
+                    f"${r_med:.5f} -> ${t_med:.5f} | {r_turns} -> {t_turns} |"
+                )
 
     # When multi-run samples exist (RUNS >= 3), include mean ± SD, 95% CI, and paired t-test.
     raw_samples = [float(t["modes"]["raw"]["total_tokens"]) for t in results if "raw" in t.get("modes", {})]
