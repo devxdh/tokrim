@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.2](https://github.com/devxdh/tokrim/compare/v1.27.1...v1.27.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **install:** exit cleanly after installing the binary ([#154](https://github.com/devxdh/tokrim/issues/154)) ([86a1276](https://github.com/devxdh/tokrim/commit/86a12768f5d47d8cb9d69a889ee581cc14d830ca))
+
 ## [1.27.1](https://github.com/devxdh/tokrim/compare/v1.27.0...v1.27.1) (2026-12-25)
 
 
