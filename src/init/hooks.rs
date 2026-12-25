@@ -374,16 +374,18 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             arr.iter()
                 .any(|entry| has_hook_command(&entry.to_string(), "claude"))
         });
-    let has_post = root
+    let has_post_current = root
         .get("hooks")
         .and_then(|h| h.get("PostToolUse"))
         .and_then(Value::as_array)
         .is_some_and(|arr| {
-            arr.iter()
-                .any(|entry| has_hook_command(&entry.to_string(), "post"))
+            arr.iter().any(|entry| {
+                has_hook_command(&entry.to_string(), "post")
+                    && entry.get("matcher").and_then(Value::as_str) == Some("Bash|mcp__.*|WebFetch")
+            })
         });
 
-    if has_pre && has_post {
+    if has_pre && has_post_current {
         return Ok(InitOutcome::AlreadyPresent(settings_path));
     }
     if dry_run {
@@ -420,7 +422,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         }));
     }
 
-    if !has_post {
+    if !has_post_current {
         let post_arr = hooks_obj
             .entry("PostToolUse")
             .or_insert_with(|| json!([]))
@@ -428,14 +430,29 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "PostToolUse must be an array")
             })?;
-        let post_cmd = resolve_tkr_hook_command("post");
-        post_arr.push(json!({
-            "matcher": "mcp__.*|WebFetch",
-            "hooks": [{
-                "type": "command",
-                "command": post_cmd
-            }]
-        }));
+        // Upgrade any older `mcp__.*|WebFetch` tokrim post hook entry in-place.
+        let mut upgraded = false;
+        for entry in post_arr.iter_mut() {
+            if has_hook_command(&entry.to_string(), "post")
+                && let Some(obj) = entry.as_object_mut()
+            {
+                obj.insert(
+                    "matcher".to_string(),
+                    Value::String("Bash|mcp__.*|WebFetch".to_string()),
+                );
+                upgraded = true;
+            }
+        }
+        if !upgraded {
+            let post_cmd = resolve_tkr_hook_command("post");
+            post_arr.push(json!({
+                "matcher": "Bash|mcp__.*|WebFetch",
+                "hooks": [{
+                    "type": "command",
+                    "command": post_cmd
+                }]
+            }));
+        }
     }
 
     let existed = settings_path.exists();

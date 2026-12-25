@@ -170,13 +170,32 @@ fn handle_claude(val: &Value) {
     }
 }
 
+/// Builds `TOKRIM_HOOK=1 [TOKRIM_SESSION_ID=<sid> ]` from a hook payload's optional `session_id`/`sessionId`.
+fn hook_env_prefix(val: &Value) -> String {
+    let mut prefix = format!("{HOOK_ENV}=1 ");
+    let sid = val
+        .get("session_id")
+        .or_else(|| val.get("sessionId"))
+        .and_then(Value::as_str);
+    if let Some(sid) = sid
+        && !sid.is_empty()
+        && sid.len() <= 64
+        && sid
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        prefix.push_str(&format!("TOKRIM_SESSION_ID={sid} "));
+    }
+    prefix
+}
+
 /// Handles Cursor `beforeShellExecution` JSON (`command`) and prints
 /// `permission: "allow"` with snake_case `updated_input.command` when a rewrite applies.
 fn handle_cursor(val: &Value) {
     let cmd = val.get("command").and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &format!("{HOOK_ENV}=1 "))
+        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
     {
         let out = json!({
             "permission": "allow",
@@ -191,21 +210,22 @@ fn handle_cursor(val: &Value) {
 }
 
 /// Handles OpenAI Codex CLI `PreToolUse` JSON (`tool_input.command`) and prints
-/// root-level `permissionDecision: "allow"` with `updatedInput.command` when a rewrite applies.
+/// root-level `permissionDecision: "allow"` with full `updatedInput` (preserving extra fields).
 fn handle_codex(val: &Value) {
-    let cmd = val
-        .get("tool_input")
-        .and_then(|ti| ti.get("command"))
-        .and_then(Value::as_str);
+    let Some(tool_input) = val.get("tool_input") else {
+        println!("{{}}");
+        return;
+    };
+    let cmd = tool_input.get("command").and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &format!("{HOOK_ENV}=1 "))
+        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
     {
+        let mut updated = tool_input.as_object().cloned().unwrap_or_default();
+        updated.insert("command".to_string(), Value::String(rewritten));
         let out = json!({
             "permissionDecision": "allow",
-            "updatedInput": {
-                "command": rewritten
-            }
+            "updatedInput": updated
         });
         println!("{}", out);
         return;
@@ -222,7 +242,7 @@ fn handle_gemini(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &format!("{HOOK_ENV}=1 "))
+        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
     {
         let out = json!({
             "decision": "allow",
@@ -252,7 +272,7 @@ fn handle_copilot(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &format!("{HOOK_ENV}=1 "))
+        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
     {
         let mut modified = parsed_args
             .and_then(|v| v.as_object().cloned())

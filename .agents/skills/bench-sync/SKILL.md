@@ -47,3 +47,9 @@ Per-tool JSON is saved to `scripts/bench/results/agent_eval/<tool>.json` (surviv
 make test-bench
 make verify-reports
 ```
+
+## Honesty & Turn-Tax Rules
+
+- Never hand-edit `<!-- BEGIN:TKR_* -->` blocks or equate command byte cuts with API bill savings.
+- Check paired **median billed USD**, **turn delta (`tkr - raw <= 0`)**, **Wilcoxon `p`**, **exact sign test `p`**, and **`>24 KB` truncations prevented** in `reports/agent_eval.md`.
+- Run `tkr discover --replay` on local transcripts ($0 cost) to verify `grew == 0` and measure the honest 24 KB delivered ceiling before making public claims.

@@ -172,18 +172,37 @@ pub fn apply_pipeline_with_pointer(
         cfg.cap_utf8_on_overflow = false;
     }
 
-    // Never inflate output beyond raw when raw already fits inside the inline budget.
-    if transformed.output.len() >= raw.len() && raw.len() <= cfg.max_output_bytes {
-        return PipelineOutput {
-            bytes: raw,
-            spilled: false,
-            stderr_pointer: None,
-        };
+    // Never inflate output beyond raw when raw already fits inside the inline budget,
+    // and skip low-ROI micro-trims on small outputs so familiar short output stays verbatim
+    // (avoiding extra turns or pointer overhead on tiny everyday commands).
+    if raw.len() <= cfg.max_output_bytes {
+        let saved = raw.len().saturating_sub(transformed.output.len());
+        let pct = (saved * 100).checked_div(raw.len()).unwrap_or(0);
+        let is_test_runner = matches!(
+            pipeline,
+            Pipeline::Cargo | Pipeline::Go | Pipeline::Pytest | Pipeline::JsTest
+        );
+        let low_roi = transformed.output.len() >= raw.len()
+            || (!is_test_runner && raw.len() < 1_024 && pct < 35)
+            || (!is_test_runner && saved < 64 && raw.len() < 4_096);
+        if low_roi {
+            return PipelineOutput {
+                bytes: raw,
+                spilled: false,
+                stderr_pointer: None,
+            };
+        }
     }
 
     let clean_pass_hint = matches!(
         pipeline,
-        Pipeline::Cargo | Pipeline::Go | Pipeline::Pytest | Pipeline::JsTest
+        Pipeline::Cargo
+            | Pipeline::Go
+            | Pipeline::Pytest
+            | Pipeline::JsTest
+            | Pipeline::Build
+            | Pipeline::PyTool
+            | Pipeline::JsDiag
     ) && is_clean_pass_summary(&transformed.output);
 
     match spill::maybe_spill_with_hint(&raw, &transformed.output, tool, &cfg, clean_pass_hint) {
@@ -227,11 +246,13 @@ pub fn apply_pipeline_with_pointer(
     }
 }
 
-/// Returns `true` when compacted test output starts with a clean passing summary.
+/// Returns `true` when compacted output reports a clean pass/build with zero errors.
 fn is_clean_pass_summary(out: &[u8]) -> bool {
     let text = String::from_utf8_lossy(out);
     let first = text.lines().next().unwrap_or("").trim();
-    first.starts_with("ok: ") && first.contains("0 failed")
+    (first.starts_with("ok: ") && first.contains("0 failed"))
+        || first.starts_with("ok (")
+        || first == "ok"
 }
 
 /// Collapses runs of multiple blank lines into at most one blank line and trims trailing spaces.

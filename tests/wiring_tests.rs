@@ -22,7 +22,7 @@ fn claude_hook_installs_and_removes_both_pre_and_post_tool_use() {
     assert_eq!(val["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
     assert_eq!(
         val["hooks"]["PostToolUse"][0]["matcher"].as_str(),
-        Some("mcp__.*|WebFetch")
+        Some("Bash|mcp__.*|WebFetch")
     );
 
     // Second apply is idempotent.

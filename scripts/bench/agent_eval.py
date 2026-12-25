@@ -475,6 +475,23 @@ TASKS: list[dict[str, Any]] = [
             "Return its exact `index`, `error_code`, and `reason`."
         ),
     },
+    {
+        "id": "mixed_repo_inspection",
+        "tool_group": "mixed",
+        "bucket": "mixed",
+        "title": "Mixed Real-World Coding Workflow (Read + Grep + python3 + Git)",
+        "requires": ["git", "python3"],
+        "cwd": str(ROOT),
+        "expected_facts": ["DELIVERED_CAP_BYTES", "24_000", "tokrim"],
+        "prompt": (
+            "Inspect this repository like a normal coding session (not shell-only):\n"
+            "1. Use `grep_file` to find `DELIVERED_CAP_BYTES` in `src/stats.rs`.\n"
+            "2. Use `read_file` on the matching lines of `src/stats.rs`.\n"
+            "3. Run `python3 -c \"import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])\"`.\n"
+            "4. Run `git log -n 5`.\n"
+            "Report the constant name, its exact numeric value, the package name, and the latest commit subject."
+        ),
+    },
 ]
 
 
@@ -1259,6 +1276,55 @@ def render_report(
             f"{a['repeated']} | {a['failed']} | {a['spills']} | {rec} | "
             f"{a['iso_out_bytes']:,} B ({iso_cut}) | {acc} |"
         )
+
+    # Paired billed-cost & non-parametric analysis (Wilcoxon signed-rank, exact sign test,
+    # paired turn delta, and >24KB truncation rescues).
+    def _mode_usd(run: dict[str, Any]) -> float:
+        cached = int(run.get("cached_tokens", 0))
+        prompt = int(run.get("prompt_tokens", 0))
+        uncached = max(0, prompt - cached)
+        out_tok = int(run.get("candidate_tokens", 0)) + int(run.get("thought_tokens", 0))
+        m_lower = model.lower()
+        key = "gemini-pro" if "pro" in m_lower else "gemini-flash" if "gemini" in m_lower else "claude-sonnet"
+        return stats_math.estimate_billed_usd(uncached, 0, cached, out_tok, key)
+
+    paired_tasks = [t for t in results if all(m in t.get("modes", {}) for m in modes)]
+    if paired_tasks:
+        raw_usd = [_mode_usd(t["modes"]["raw"]) for t in paired_tasks]
+        rtk_usd = [_mode_usd(t["modes"]["rtk"]) for t in paired_tasks]
+        tkr_usd = [_mode_usd(t["modes"]["tkr"]) for t in paired_tasks]
+        turn_deltas = [
+            float(t["modes"]["tkr"]["turns"] - t["modes"]["raw"]["turns"]) for t in paired_tasks
+        ]
+        rescues = sum(
+            max(0, t["modes"]["raw"].get("harness_spills", 0) - t["modes"]["tkr"].get("harness_spills", 0))
+            for t in paired_tasks
+        )
+        tkr_wins = sum(
+            1
+            for t in paired_tasks
+            if t["modes"]["tkr"].get("facts_passed", 0) > t["modes"]["raw"].get("facts_passed", 0)
+        )
+        tkr_losses = sum(
+            1
+            for t in paired_tasks
+            if t["modes"]["tkr"].get("facts_passed", 0) < t["modes"]["raw"].get("facts_passed", 0)
+        )
+        tkr_ties = len(paired_tasks) - tkr_wins - tkr_losses
+        sign_p = stats_math.exact_sign_test(tkr_wins, tkr_losses)
+        _, wn, wp = stats_math.wilcoxon_signed_rank(raw_usd, tkr_usd)
+        med_turn_delta = stats_math.median(turn_deltas)
+        lines.extend([
+            "",
+            "### Paired Billed Cost & Turn-Tax Analysis",
+            "",
+            f"- **Estimated billed USD (median per task, cache-aware):** "
+            f"`raw` ${stats_math.median(raw_usd):.5f} · `rtk` ${stats_math.median(rtk_usd):.5f} · "
+            f"`tkr` **${stats_math.median(tkr_usd):.5f}** (Wilcoxon paired `n={wn}`, `p={wp:.4f}`).",
+            f"- **Turn-count delta (`tkr - raw`):** median **{med_turn_delta:+.1f} turns/task** "
+            f"(total `{agg['tkr']['turns']}` vs `{agg['raw']['turns']}`), with **{rescues}** `>{HARNESS_SPILL_CHARS:,}`-char truncations prevented.",
+            f"- **Paired quality (exact sign test vs `raw`):** `{tkr_wins}` better / `{tkr_losses}` worse / `{tkr_ties}` tied (`p={sign_p:.4f}`).",
+        ])
 
     # When multi-run samples exist (RUNS >= 3), include mean ± SD, 95% CI, and paired t-test.
     raw_samples = [float(t["modes"]["raw"]["total_tokens"]) for t in results if "raw" in t.get("modes", {})]

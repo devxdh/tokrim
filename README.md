@@ -96,7 +96,7 @@ Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`
 | Agent | Flag | Setup |
 | :--- | :--- | :--- |
 | **Antigravity (`agy`)** | `--agy` | native plugin + auto-rewrite hook |
-| **Claude Code** | `--claude` | `CLAUDE.md` + auto-rewrite hook |
+| **Claude Code** | `--claude` | `CLAUDE.md` + `PreToolUse` (`Bash`) and `PostToolUse` (`Bash`, `mcp__.*`, `WebFetch`) hooks |
 | **Cursor** | `--cursor` | `tokrim.mdc` + `beforeShellExecution` hook |
 | **OpenAI Codex CLI** | `--codex` | `AGENTS.md` + `PreToolUse` hook (run `/hooks` once in Codex) |
 | **Gemini CLI** | `--gemini-cli` | `GEMINI.md` + `BeforeTool` hook (`~/.gemini/settings.json`) |
@@ -120,8 +120,9 @@ tkr init --exclude-rtk       # tell rtk to skip tools that tkr already handles
 tkr init --upgrade-existing  # refresh only the agents you already configured
 tkr init --remove            # cleanly remove tkr rules
 tkr completions --install    # turn on Tab completion (bash, zsh, fish, PowerShell)
-tkr doctor                   # check PATH, hooks, completions, and agent setup
+tkr doctor                   # check PATH, hooks, completions, and high recall-rate warnings
 tkr doctor --fix             # repair stale rules, rtk exclusions, and completions
+tkr discover --replay        # replay your past local sessions offline ($0, 24 KB delivered cap)
 tkr update                   # upgrade tkr and refresh saved rules and completions
 ```
 
@@ -225,7 +226,7 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 - **Full recovery on every trim:** failing `pytest` `print()` output stays visible, and every shortened run links directly to its full `.raw` file.
 - **You likely do not need both:** `tkr` already covers 40 common tools. If there is a command you rely on that `tkr` does not support yet, [open an issue](https://github.com/devxdh/tokrim/issues/new) and we will do our best to add it. Still want both installed? Run `tkr init --exclude-rtk` so they do not wrap the same commands twice.
 
-*Note on methodology:* **Command output cut** measures how much text `tkr` removes before your agent reads it. **Total API tokens saved** measures the real end-to-end bill across a full chat, including your prompts, replies, and tool definitions that no CLI tool controls.
+*Note on methodology and real bills:* **Command output cut** measures how much text `tkr` removes before your agent reads it — it is **not** your total API invoice cut. In mixed coding sessions where built-in `Read`, `Edit`, and `Grep` dominate, any CLI hook only sees the shell/MCP/web slice (and prompt-cached history is already ~90% discounted, so avoiding extra turns matters more than trimming tiny outputs). `tkr` handles this by leaving small/low-ROI outputs raw, covering large (`>= 4 KB`) uncovered Bash scripts plus MCP/`WebFetch` via `PostToolUse`, reporting a realistic 24 KB-capped `Delivered*` line in `tkr stats`, and letting you measure your own exact ceiling offline for `$0` with `tkr discover --replay`.
 
 <!-- BEGIN:TKR_README_BENCH_TABLE -->
 <details>

@@ -95,3 +95,65 @@ fn stats_tracks_local_recalls_without_altering_byte_totals() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn posthook_compacts_large_uncovered_bash_and_skips_already_wrapped() {
+    // Large uncovered python3 JSON output (>= 4KB, high savings) gets compacted.
+    let items: Vec<Value> = (0..120)
+        .map(|i| {
+            json!({
+                "id": i,
+                "name": format!("item_{i}"),
+                "empty_a": null,
+                "empty_b": "",
+                "empty_c": [],
+                "meta": {}
+            })
+        })
+        .collect();
+    let big_json = serde_json::to_string_pretty(&items).unwrap();
+    assert!(big_json.len() > 8000);
+
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": { "command": "python3 scripts/dump.py" },
+        "tool_response": big_json,
+    });
+    let out = posthook::handle_claude_post(&payload).expect("should compact large uncovered bash");
+    let parsed: Value = serde_json::from_str(&out).unwrap();
+    let updated = parsed["hookSpecificOutput"]["updatedToolOutput"]
+        .as_str()
+        .unwrap();
+    assert!(updated.len() < big_json.len() / 2);
+
+    // Already tkr-wrapped Bash command must never be double-compacted.
+    let wrapped = json!({
+        "tool_name": "Bash",
+        "tool_input": { "command": "TOKRIM_HOOK=1 tkr curl -sL https://example.com" },
+        "tool_response": big_json,
+    });
+    assert!(posthook::handle_claude_post(&wrapped).is_none());
+
+    // Read/Edit/Write/NotebookEdit must still be untouched even on huge payloads.
+    for tool in ["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"] {
+        let p = json!({ "tool_name": tool, "tool_response": big_json });
+        assert!(posthook::handle_claude_post(&p).is_none());
+    }
+}
+
+#[test]
+fn posthook_dedups_repeated_uncovered_bash_in_same_session() {
+    let sid = format!("post-dedup-{:016x}", fastrand::u64(..));
+    let log = "INFO step ok\n".repeat(450);
+    let payload = json!({
+        "session_id": sid,
+        "cwd": "/tmp",
+        "tool_name": "Bash",
+        "tool_input": { "command": "python3 run_checks.py" },
+        "tool_response": log,
+    });
+    let first = posthook::handle_claude_post(&payload).expect("first run compacts log");
+    assert!(first.contains("updatedToolOutput"));
+    let second = posthook::handle_claude_post(&payload).expect("second run dedups");
+    assert!(second.contains("unchanged"), "got: {second}");
+}

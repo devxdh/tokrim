@@ -142,11 +142,11 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         }
     }
 
-    // Warn locally when any tool's `.raw` recall rate is high (>= 5 spills and >= 25% recalled).
+    // Warn locally when any tool's `.raw` recall rate is high (>= 5 spills and >= 20% recalled).
     let stats_path = crate::stats::default_stats_path();
     if let Ok(detailed) = crate::stats::read_detailed_from_path(&stats_path) {
         for t in detailed.by_tool {
-            if t.spills >= 5 && t.recalls * 100 >= t.spills * 25 {
+            if t.spills >= 5 && t.recalls * 100 >= t.spills * 20 {
                 let pct = (t.recalls * 100) / t.spills;
                 warnings.push(format!(
                     "{}: high .raw recall rate ({}% — {}/{} spills recalled; consider loosening its filter)",
