@@ -57,6 +57,8 @@ pub struct ReplaySummary {
     pub harness_truncated_in_log: usize,
     /// Count of large built-in file reads (>= 12 KB) where `tkr outline` could cut exploration tokens.
     pub large_read_results: usize,
+    /// Top files (>= 12 KB) read in full (`(path, max_bytes)`), sorted descending by bytes.
+    pub top_large_reads: Vec<(String, usize)>,
     /// Count of results where `tkr` output was larger than raw (target: 0).
     pub grew_count: usize,
 }
@@ -148,6 +150,11 @@ pub fn run_discover(args: &[String]) -> i32 {
                 "truncations_prevented": rp.truncations_prevented,
                 "harness_truncated_in_log": rp.harness_truncated_in_log,
                 "large_read_results": rp.large_read_results,
+                "top_large_reads": rp
+                    .top_large_reads
+                    .iter()
+                    .map(|(path, bytes)| json!({ "path": path, "bytes": bytes }))
+                    .collect::<Vec<_>>(),
                 "grew_count": rp.grew_count,
             });
         }
@@ -233,6 +240,12 @@ pub fn run_discover(args: &[String]) -> i32 {
             rp.large_read_results,
             rp.grew_count
         );
+        if !rp.top_large_reads.is_empty() {
+            println!("  Largest full reads (try `tkr outline <file>`):");
+            for (path, bytes) in &rp.top_large_reads {
+                println!("    {:>6.1} KB  {path}", *bytes as f64 / 1024.0);
+            }
+        }
     }
     if !report.top_missed.is_empty() {
         println!("\n{}Top missed commands:{}", p.bold, p.reset);
@@ -360,6 +373,7 @@ pub fn scan_session_files(files: &[PathBuf], top_n: usize) -> DiscoverReport {
 /// simulating `tkr` `PreToolUse` and `PostToolUse` compaction under a 24 KB harness cap.
 pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
     let mut summary = ReplaySummary::default();
+    let mut large_read_files: BTreeMap<String, usize> = BTreeMap::new();
     let cap = DELIVERED_CAP_BYTES as usize;
 
     for path in files {
@@ -389,6 +403,9 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
                             .and_then(|a| {
                                 a.get("CommandLine")
                                     .or_else(|| a.get("command"))
+                                    .or_else(|| a.get("Path"))
+                                    .or_else(|| a.get("file_path"))
+                                    .or_else(|| a.get("path"))
                                     .and_then(Value::as_str)
                             })
                             .map(unquote_arg)
@@ -430,6 +447,12 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
             }
             if matches!(tool_name.as_str(), "Read" | "read" | "read_file") && raw_len >= 12_000 {
                 summary.large_read_results += 1;
+                if !cmd.is_empty() {
+                    let entry = large_read_files.entry(cmd.clone()).or_insert(0);
+                    if raw_len > *entry {
+                        *entry = raw_len;
+                    }
+                }
             }
             summary.raw_chars += raw_len;
             let deliv_raw = raw_len.min(cap);
@@ -450,6 +473,10 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
             summary.weighted_after_chars += (deliv_after as u128) * remaining_turns;
         }
     }
+    let mut top_reads: Vec<(String, usize)> = large_read_files.into_iter().collect();
+    top_reads.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    top_reads.truncate(3);
+    summary.top_large_reads = top_reads;
     summary
 }
 
@@ -589,6 +616,9 @@ fn collect_replay_pairs(
                     .and_then(|i| {
                         i.get("command")
                             .or_else(|| i.get("CommandLine"))
+                            .or_else(|| i.get("file_path"))
+                            .or_else(|| i.get("Path"))
+                            .or_else(|| i.get("path"))
                             .and_then(Value::as_str)
                     })
                     .unwrap_or("");

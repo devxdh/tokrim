@@ -64,6 +64,12 @@ impl Transformer for DiffTransformer {
             };
         }
 
+        // On large diffs (>12 KB), tighten outer unchanged context lines from 3 -> 1 around
+        // changed (+/-) lines while preserving 100% of headers, @@ lines, and +/- changes.
+        if out.len() > 12_288 {
+            out = tighten_large_diff_context(&out);
+        }
+
         // For large multi-file diffs (>16 KB, >=3 files), prepend a compact file index so
         // even if Tier-2 caps the tail at 20 KB, the agent sees the complete blast radius.
         let final_out = if out.len() > 16_384 && file_stats.len() >= 3 {
@@ -271,6 +277,49 @@ fn extract_diff_path(rest: &str) -> Option<String> {
 }
 
 /// Returns true when the filename matches a known dependency lockfile.
+/// Tightens unchanged context lines (`' '` prefix) inside unified diff hunks on large
+/// diffs (>12 KB), keeping 1 unchanged line immediately before and after every `+`/`-`
+/// changed line while keeping 100% of headers, `@@` lines, and changed lines intact.
+fn tighten_large_diff_context(input: &str) -> String {
+    let lines: Vec<&str> = input.split_inclusive('\n').collect();
+    let mut keep = vec![true; lines.len()];
+    let mut in_hunk = false;
+
+    let mut is_ctx = vec![false; lines.len()];
+    let mut is_change = vec![false; lines.len()];
+    for (i, line) in lines.iter().enumerate() {
+        if line.starts_with("diff --git ") || line.starts_with("[tkr: ") {
+            in_hunk = false;
+        } else if line.starts_with("@@ ") {
+            in_hunk = true;
+        } else if in_hunk {
+            if line.starts_with('+') || line.starts_with('-') {
+                is_change[i] = true;
+            } else if line.starts_with(' ') {
+                is_ctx[i] = true;
+            }
+        }
+    }
+
+    for i in 0..lines.len() {
+        if is_ctx[i] {
+            let near_prev = i > 0 && is_change[i - 1];
+            let near_next = i + 1 < lines.len() && is_change[i + 1];
+            if !near_prev && !near_next {
+                keep[i] = false;
+            }
+        }
+    }
+
+    let mut out = String::with_capacity(input.len());
+    for (i, line) in lines.iter().enumerate() {
+        if keep[i] {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
 fn is_lockfile_path(path: &str) -> bool {
     let filename = path.rsplit('/').next().unwrap_or(path);
     matches!(

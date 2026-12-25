@@ -77,7 +77,8 @@ fn copilot_hook_parses_stringified_tool_args_and_installs() {
     );
     assert_eq!(code, 0);
     let val: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(val["permissionDecision"], "allow");
+    // Copilot CLI applies `modifiedArgs` under its own permission policy when omitted.
+    assert!(val.get("permissionDecision").is_none(), "{val}");
     assert_eq!(
         val["modifiedArgs"]["command"],
         "TOKRIM_HOOK=1 tkr cargo test --locked"
