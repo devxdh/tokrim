@@ -226,6 +226,10 @@ fn fuzz_100_plus_shell_commands_rewrite_and_bypass_safely() {
         "git status\ngit log -n 3",
         "RUSTFLAGS='-D warnings' cargo check",
     ];
+    let empty_home =
+        std::env::temp_dir().join(format!("tkr-fuzz-empty-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&empty_home);
+    std::fs::create_dir_all(&empty_home).expect("create empty home");
     for &cmd in &hook_spot_checks {
         let payload = json!({
             "tool_name": "Bash",
@@ -235,7 +239,10 @@ fn fuzz_100_plus_shell_commands_rewrite_and_bypass_safely() {
         for harness in ["claude", "codex"] {
             let mut child = Command::new(bin)
                 .args(["hook", harness])
+                .env("HOME", &empty_home)
+                .env("USERPROFILE", &empty_home)
                 .env("TOKRIM_NO_UPDATE_CHECK", "1")
+                .current_dir(&empty_home)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
@@ -259,9 +266,14 @@ fn fuzz_100_plus_shell_commands_rewrite_and_bypass_safely() {
                 val["hookSpecificOutput"]["hookEventName"].as_str(),
                 Some("PreToolUse")
             );
+            let expected_decision = match harness {
+                "claude" => None,
+                _ => Some("allow"),
+            };
             assert_eq!(
                 val["hookSpecificOutput"]["permissionDecision"].as_str(),
-                Some("allow")
+                expected_decision,
+                "{harness} hook permissionDecision mismatch for {cmd:?}"
             );
             let out_cmd = val["hookSpecificOutput"]["updatedInput"]["command"]
                 .as_str()
@@ -283,6 +295,7 @@ fn fuzz_100_plus_shell_commands_rewrite_and_bypass_safely() {
             }
         }
     }
+    let _ = std::fs::remove_dir_all(&empty_home);
 }
 
 #[test]

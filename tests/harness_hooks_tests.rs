@@ -379,3 +379,57 @@ fn claude_powershell_hook_uses_cross_platform_flags_and_cli_hook_flag_works() {
     assert!(!out_str.contains("(use \"git add"), "{out_str}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn claude_hook_only_approves_commands_the_user_allowed() {
+    let home = temp_home("claude-perm");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::write(
+        home.join(".claude").join("settings.json"),
+        r#"{"permissions":{"allow":["Bash(git status)"],"ask":["Bash(gh api:*)"]}}"#,
+    )
+    .unwrap();
+
+    let hook_output = |command: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_tkr"))
+            .args(["hook", "claude"])
+            .env("HOME", &home)
+            .current_dir(&home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input =
+            serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": command } });
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(input.to_string().as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        let val: Value = serde_json::from_slice(&out.stdout).unwrap();
+        val["hookSpecificOutput"].clone()
+    };
+
+    // No matching rule: rewrite, but leave the decision to Claude Code.
+    for command in ["make deploy", "git status && make deploy"] {
+        let out = hook_output(command);
+        assert_eq!(out["hookEventName"], "PreToolUse", "{command}: {out}");
+        assert!(
+            out["updatedInput"]["command"]
+                .as_str()
+                .unwrap()
+                .contains("tkr make deploy")
+        );
+        assert!(out.get("permissionDecision").is_none(), "{command}: {out}");
+    }
+    assert_eq!(hook_output("git status")["permissionDecision"], "allow");
+    assert_eq!(
+        hook_output("gh api repos/devxdh/tokrim")["permissionDecision"],
+        "ask"
+    );
+
+    let _ = fs::remove_dir_all(&home);
+}

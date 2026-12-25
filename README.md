@@ -26,7 +26,7 @@
   <img src="./assets/demo/tkr-demo.gif" alt="tkr init --hook sets up AI agents, Claude Code runs cargo test, git log, and gh api through tkr automatically, and tkr stats shows 91% output cut across 1,995 real runs." width="820">
 </p>
 
-Coding agents waste your token limit on passing tests, repeated compiler errors, bot comments, and raw web pages. **tokrim** (`tkr`) sits in front of 40 common tools, strips the clutter on your machine, and keeps what your agent actually needs: errors, line numbers, code, diffs, and valid JSON.
+Coding agents waste your token limit on passing tests, repeated compiler errors, bot comments, and raw web pages. **tokrim** (`tkr`) sits in front of 49 common tools, strips the clutter on your machine, and keeps what your agent actually needs: errors, line numbers, code, diffs, and valid JSON.
 
 No account. No proxy server. No extra AI calls. No telemetry. Pure MIT.
 
@@ -90,7 +90,7 @@ Run this once after installing:
 
 ```bash
 tkr init          # auto-detects installed agents and adds rules
-tkr init --hook   # also installs auto-rewrite hooks/plugins (Antigravity, Claude, Cursor, Codex, OpenCode, Pi)
+tkr init --hook   # also installs auto-rewrite hooks/plugins (see table below)
 ```
 
 Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`, or `curl`, `tkr` cleans the output automatically.
@@ -228,7 +228,7 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 - **Single license, single binary:** `tokrim` is 100% MIT. No separate BUSL-1.1 proxy or engine tier, and no commercial upsell banners in `tkr stats`.
 - **Zero telemetry:** nothing leaves your machine, not even opt-in metrics.
 - **Full recovery on every trim:** failing `pytest` `print()` output stays visible, and every shortened run links directly to its full `.raw` file.
-- **You likely do not need both:** `tkr` already covers 40 common tools. If there is a command you rely on that `tkr` does not support yet, [open an issue](https://github.com/devxdh/tokrim/issues/new) and we will do our best to add it. Still want both installed? Run `tkr init --exclude-rtk` so they do not wrap the same commands twice.
+- **You likely do not need both:** `tkr` already covers 49 common tools (52 commands). If there is a command you rely on that `tkr` does not support yet, [open an issue](https://github.com/devxdh/tokrim/issues/new) and we will do our best to add it. Still want both installed? Run `tkr init --exclude-rtk` so they do not wrap the same commands twice.
 
 *Note on methodology and real bills:* **Command output cut** measures how much text `tkr` removes before your agent reads it — it is **not** your total API invoice cut. In mixed coding sessions where built-in `Read`, `Edit`, and `Grep` dominate, any CLI hook only sees the shell/MCP/web slice (and prompt-cached history is already ~90% discounted, so avoiding extra turns matters more than trimming tiny outputs). `tkr` handles this by leaving small/low-ROI outputs raw, covering large (`>= 4 KB`) uncovered Bash scripts plus MCP/`WebFetch` via `PostToolUse`, reporting a realistic 24 KB-capped `Delivered*` line in `tkr stats`, and letting you measure your own exact ceiling offline for `$0` with `tkr discover --replay`.
 
@@ -290,7 +290,7 @@ You can run `tkr` automatically via `tkr init`, or put `tkr` in front of any com
 No. Error messages, failing tests, stack traces, and captured `print()` lines from failing tests stay in the output. Even on huge logs, `tkr` keeps the error section in view and saves the full raw text to disk.
 
 **Does it slow anything down?**  
-No. It is a single compiled Rust binary (~545 KB) running locally with no network calls or background processes.
+No. It is a single small compiled Rust binary running locally with no network calls or background processes. Linux release binaries are statically linked (`musl`) so they work in Alpine and older containers without glibc issues.
 
 **What about JavaScript-heavy websites?**  
 `curl` only fetches initial HTML. If a page renders exclusively in JavaScript, `tkr` falls back to its title and meta description.
@@ -310,6 +310,7 @@ Prefix a command with `TOKRIM_BYPASS=1` or run the bare command directly.
 | `TOKRIM_MIN_BYTES` | hook floor (`1536` low-ROI) | Minimum raw byte size before compaction triggers (e.g. `4096` or `0`). |
 | `TOKRIM_MAX_BYTES` | `20480` | Soft limit (20 KB) before large outputs are shortened and backed up. |
 | `TOKRIM_SPILL_DIR` | system temp dir | Custom folder for `.raw` backup files. |
+| `TOKRIM_REDACT` | on | Set to `0` to disable deterministic credential and PEM private-key redaction. |
 | `TOKRIM_STRIP_BOT_FOOTERS` | off | Set to `1` to strip repeated promo footers from bots like CodeRabbit and Dosu. |
 | `TOKRIM_NO_UPDATE_CHECK` | off | Set to `1` (or `NO_UPDATE_NOTIFIER=1` / `CI=true`) to silence update notices. |
 

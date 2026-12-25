@@ -274,6 +274,16 @@ pub(crate) fn split_permission_segments(cmd: &str) -> Vec<String> {
             b'\\' => escaped = true,
             b'\'' => in_single = true,
             b'"' => in_double = true,
+            // `2>&1` / `>&2` / `2>&-` only duplicate or close a descriptor; `&` is no separator here.
+            b'>' if bytes.get(i + 1) == Some(&b'&')
+                && matches!(bytes.get(i + 2), Some(b'0'..=b'9' | b'-'))
+                && bytes.get(i + 3).is_none_or(|n| {
+                    n.is_ascii_whitespace() || matches!(n, b';' | b'&' | b'|' | b'>' | b'<' | b')')
+                }) =>
+            {
+                i += 3;
+                continue;
+            }
             b';' | b'\n' => {
                 push_seg(&mut segments, &cmd[seg_start..i]);
                 seg_start = i + 1;
