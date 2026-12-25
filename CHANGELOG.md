@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.1](https://github.com/devxdh/tokrim/compare/v1.31.0...v1.31.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* improve update/init/doctor CLI UX and clarify benchmark tables ([#173](https://github.com/devxdh/tokrim/issues/173)) ([1faf8bd](https://github.com/devxdh/tokrim/commit/1faf8bdc6621b416792f3c60fba90abf7984021b))
+
 ## [1.31.0](https://github.com/devxdh/tokrim/compare/v1.30.2...v1.31.0) (2026-12-25)
 
 
