@@ -433,3 +433,29 @@ fn claude_hook_only_approves_commands_the_user_allowed() {
 
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn claude_hook_ignores_monitor_tool() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tkr"))
+        .args(["hook", "claude"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input = serde_json::json!({
+        "tool_name": "Monitor",
+        "tool_input": { "command": "git log -n 10" }
+    });
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert!(
+        out.stdout.is_empty(),
+        "Monitor tool should not be rewritten"
+    );
+}

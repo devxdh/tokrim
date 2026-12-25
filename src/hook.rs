@@ -160,6 +160,11 @@ fn handle_claude(val: &Value) {
         .get("tool_name")
         .and_then(Value::as_str)
         .unwrap_or("Bash");
+    // Claude Code v2.1.314+ invokes `Bash|PowerShell` hooks for `Monitor`, where
+    // `allow` and `updatedInput` are ignored.
+    if tool_name.eq_ignore_ascii_case("Monitor") {
+        return;
+    }
     let is_powershell = tool_name.eq_ignore_ascii_case("PowerShell");
     let cmd = val
         .get("tool_input")

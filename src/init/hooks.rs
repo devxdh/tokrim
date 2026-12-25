@@ -253,13 +253,13 @@ fn remove_hook_from_array(
     arr.retain_mut(|entry| {
         if let Some(inner) = entry.get_mut("hooks").and_then(|v| v.as_array_mut()) {
             let inner_before = inner.len();
-            inner.retain(|h| !has_hook_command(&h.to_string(), hook_target));
+            inner.retain(|h| !entry_has_hook_command(h, hook_target));
             if inner.len() != inner_before {
                 changed = true;
             }
             !inner.is_empty()
         } else {
-            let remove = has_hook_command(&entry.to_string(), hook_target);
+            let remove = entry_has_hook_command(entry, hook_target);
             if remove {
                 changed = true;
             }
@@ -277,6 +277,35 @@ fn remove_hook_from_array(
         (serde_json::to_string_pretty(&root)? + "\n").as_bytes(),
     )?;
     Ok(InitOutcome::Removed(path.to_path_buf()))
+}
+
+/// Matches both exec-form (`"command": ".../tkr", "args": ["hook", target]`) and
+/// legacy shell-form (`"command": ".../tkr hook target"`) hook entries.
+fn entry_has_hook_command(entry: &Value, hook_target: &str) -> bool {
+    is_exec_form_tkr_hook(entry, hook_target)
+        || entry
+            .get("hooks")
+            .and_then(Value::as_array)
+            .is_some_and(|arr| arr.iter().any(|h| is_exec_form_tkr_hook(h, hook_target)))
+        || has_hook_command(&entry.to_string(), hook_target)
+}
+
+fn is_exec_form_tkr_hook(handler: &Value, hook_target: &str) -> bool {
+    let Some(cmd) = handler.get("command").and_then(Value::as_str) else {
+        return false;
+    };
+    let base = cmd.rsplit(['/', '\\']).next().unwrap_or(cmd);
+    if base != "tkr" && base != "tkr.exe" {
+        return false;
+    }
+    handler
+        .get("args")
+        .and_then(Value::as_array)
+        .is_some_and(|args| {
+            args.len() == 2
+                && args[0].as_str() == Some("hook")
+                && args[1].as_str() == Some(hook_target)
+        })
 }
 
 fn has_hook_command(content: &str, hook_target: &str) -> bool {
@@ -389,8 +418,13 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .and_then(Value::as_array)
         .is_some_and(|arr| {
             arr.iter().any(|entry| {
-                has_hook_command(&entry.to_string(), "claude")
-                    && entry.get("matcher").and_then(Value::as_str) == Some("Bash|PowerShell")
+                entry.get("matcher").and_then(Value::as_str) == Some("Bash|PowerShell")
+                    && entry
+                        .get("hooks")
+                        .and_then(Value::as_array)
+                        .is_some_and(|hooks| {
+                            hooks.iter().any(|h| is_exec_form_tkr_hook(h, "claude"))
+                        })
             })
         });
     let has_post_current = root
@@ -399,9 +433,12 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .and_then(Value::as_array)
         .is_some_and(|arr| {
             arr.iter().any(|entry| {
-                has_hook_command(&entry.to_string(), "post")
-                    && entry.get("matcher").and_then(Value::as_str)
-                        == Some("Bash|PowerShell|mcp__.*|WebFetch")
+                entry.get("matcher").and_then(Value::as_str)
+                    == Some("Bash|PowerShell|mcp__.*|WebFetch")
+                    && entry
+                        .get("hooks")
+                        .and_then(Value::as_array)
+                        .is_some_and(|hooks| hooks.iter().any(|h| is_exec_form_tkr_hook(h, "post")))
             })
         });
 
@@ -432,26 +469,36 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "PreToolUse must be an array")
             })?;
+        // Exec form avoids shell quoting bugs in PowerShell on Windows without Git Bash.
+        let tkr_bin = resolve_tkr_binary_path();
+        let exec_handler = json!({
+            "type": "command",
+            "command": tkr_bin,
+            "args": ["hook", "claude"]
+        });
         let mut upgraded = false;
         for entry in pre_arr.iter_mut() {
-            if has_hook_command(&entry.to_string(), "claude")
+            if entry_has_hook_command(entry, "claude")
                 && let Some(obj) = entry.as_object_mut()
             {
                 obj.insert(
                     "matcher".to_string(),
                     Value::String("Bash|PowerShell".to_string()),
                 );
+                if let Some(inner) = obj.get_mut("hooks").and_then(Value::as_array_mut) {
+                    for h in inner.iter_mut() {
+                        if entry_has_hook_command(h, "claude") {
+                            *h = exec_handler.clone();
+                        }
+                    }
+                }
                 upgraded = true;
             }
         }
         if !upgraded {
-            let hook_cmd = resolve_tkr_hook_command("claude");
             pre_arr.push(json!({
                 "matcher": "Bash|PowerShell",
-                "hooks": [{
-                    "type": "command",
-                    "command": hook_cmd
-                }]
+                "hooks": [exec_handler]
             }));
         }
     }
@@ -464,27 +511,36 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "PostToolUse must be an array")
             })?;
-        // Upgrade any older tokrim post hook matcher in-place.
+        // Upgrade any older tokrim post hook matcher/shell-form entry in-place.
+        let tkr_bin = resolve_tkr_binary_path();
+        let exec_handler = json!({
+            "type": "command",
+            "command": tkr_bin,
+            "args": ["hook", "post"]
+        });
         let mut upgraded = false;
         for entry in post_arr.iter_mut() {
-            if has_hook_command(&entry.to_string(), "post")
+            if entry_has_hook_command(entry, "post")
                 && let Some(obj) = entry.as_object_mut()
             {
                 obj.insert(
                     "matcher".to_string(),
                     Value::String("Bash|PowerShell|mcp__.*|WebFetch".to_string()),
                 );
+                if let Some(inner) = obj.get_mut("hooks").and_then(Value::as_array_mut) {
+                    for h in inner.iter_mut() {
+                        if entry_has_hook_command(h, "post") {
+                            *h = exec_handler.clone();
+                        }
+                    }
+                }
                 upgraded = true;
             }
         }
         if !upgraded {
-            let post_cmd = resolve_tkr_hook_command("post");
             post_arr.push(json!({
                 "matcher": "Bash|PowerShell|mcp__.*|WebFetch",
-                "hooks": [{
-                    "type": "command",
-                    "command": post_cmd
-                }]
+                "hooks": [exec_handler]
             }));
         }
     }

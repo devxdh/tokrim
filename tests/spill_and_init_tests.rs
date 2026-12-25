@@ -287,11 +287,18 @@ fn init_hook_installs_agy_plugin_and_merges_claude_settings_safely() {
     assert_eq!(pre[0]["hooks"][0]["command"], "existing-hook");
     let claude_cmd = pre[1]["hooks"][0]["command"].as_str().unwrap();
     assert!(
-        claude_cmd.ends_with("tkr hook claude")
-            || claude_cmd.ends_with("tkr.exe\" hook claude")
-            || claude_cmd.ends_with("tkr.exe hook claude"),
-        "unexpected hook command: {}",
+        claude_cmd.ends_with("tkr") || claude_cmd.ends_with("tkr.exe"),
+        "unexpected exec-form hook command: {}",
         claude_cmd
+    );
+    assert_eq!(
+        pre[1]["hooks"][0]["args"],
+        serde_json::json!(["hook", "claude"])
+    );
+    let post = merged["hooks"]["PostToolUse"].as_array().unwrap();
+    assert_eq!(
+        post[0]["hooks"][0]["args"],
+        serde_json::json!(["hook", "post"])
     );
 
     // Idempotent on second run
