@@ -190,17 +190,22 @@ fn handle_claude(val: &Value) {
             // `updatedInput` replaces the whole tool input, so keep `timeout`, `run_in_background`, etc.
             let mut updated_input = val["tool_input"].clone();
             updated_input["command"] = Value::String(rewritten);
-            let decision = match verdict {
-                permissions::PermissionVerdict::Ask => "ask",
-                _ => "allow",
-            };
-            let out = json!({
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": decision,
-                    "updatedInput": updated_input
-                }
+            let mut hook_output = json!({
+                "hookEventName": "PreToolUse",
+                "updatedInput": updated_input
             });
+            // Only echo a decision the user's own rules made. With no matching rule, omit it so
+            // Claude Code runs its normal permission check on the rewritten command.
+            match verdict {
+                permissions::PermissionVerdict::Allow => {
+                    hook_output["permissionDecision"] = json!("allow");
+                }
+                permissions::PermissionVerdict::Ask => {
+                    hook_output["permissionDecision"] = json!("ask");
+                }
+                _ => {}
+            }
+            let out = json!({ "hookSpecificOutput": hook_output });
             println!("{}", out);
         }
     }

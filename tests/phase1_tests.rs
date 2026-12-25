@@ -101,6 +101,32 @@ fn claude_permission_guard_enforces_deny_defer_ask_and_allow() {
         check_claude_permissions("cargo test --locked", Some(&home), Some(&cwd)),
         PermissionVerdict::Allow
     );
+    // Allow requires every command in the chain to match an allow rule
+    assert_eq!(
+        check_claude_permissions("git status && cargo test --locked", Some(&home), Some(&cwd)),
+        PermissionVerdict::Allow
+    );
+    assert_eq!(
+        check_claude_permissions("git status && make deploy", Some(&home), Some(&cwd)),
+        PermissionVerdict::Default
+    );
+    // `2>&1` is part of the command, not a separator, and must not hide what follows it
+    assert_eq!(
+        check_claude_permissions("cargo test 2>&1", Some(&home), Some(&cwd)),
+        PermissionVerdict::Allow
+    );
+    assert_eq!(
+        check_claude_permissions(
+            "cargo test 2>&1 && rm -rf /tmp/foo",
+            Some(&home),
+            Some(&cwd)
+        ),
+        PermissionVerdict::Deny
+    );
+    assert_eq!(
+        check_claude_permissions("cargo test 2>&1& rm -rf /tmp/foo", Some(&home), Some(&cwd)),
+        PermissionVerdict::Deny
+    );
     // Unmatched command returns Default
     assert_eq!(
         check_claude_permissions("git log -n 5", Some(&home), Some(&cwd)),
