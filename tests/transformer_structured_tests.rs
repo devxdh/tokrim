@@ -733,8 +733,8 @@ fn json_two_regime_cap_keeps_statistical_outliers_and_bounds_truncated_size() {
     let parsed: Value = serde_json::from_slice(&report.output).unwrap();
     assert_eq!(parsed["_tkr_truncated"], json!(true));
 
-    // 2. Nested 20-group x 25-node JSON (>60 KB) with one outlier buried at group 17, node 19:
-    //    statistical outlier scoring surfaces group 17 + node 19 inside <= 6 KB valid JSON.
+    // 2. Heavy nested 20-group x 25-node JSON (>110 KB so outer trims down to keep=1):
+    //    statistical outlier scoring still preserves group 17 + node 19 inside <= 6 KB valid JSON.
     let groups: Vec<Value> = (1..=20)
         .map(|g| {
             let nodes: Vec<Value> = (1..=25)
@@ -744,6 +744,7 @@ fn json_two_regime_cap_keeps_statistical_outliers_and_bounds_truncated_size() {
                         "id": format!("node-{g:02}-{n:02}"),
                         "state": if bad { "degraded" } else { "healthy" },
                         "zone": "eu-west-1a",
+                        "tags": ["prod", "compute", format!("shard-{g}")],
                     });
                     if bad {
                         node["diag"] = json!({"err": "OOM_TRIPPED", "code": "X-99"});

@@ -809,6 +809,18 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def merge_task_results(
+    fresh: list[dict[str, Any]],
+    saved_by_id: dict[str, dict[str, Any]],
+    task_defs: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Merges freshly executed tasks with previously saved tasks in canonical `TASKS` order."""
+    by_id: dict[str, dict[str, Any]] = dict(saved_by_id)
+    for item in fresh:
+        by_id[item["id"]] = item
+    return [by_id[t["id"]] for t in task_defs if t["id"] in by_id]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Run unconstrained goal-oriented raw vs prompt_only vs tkr benchmark."
@@ -817,7 +829,7 @@ def main() -> int:
     parser.add_argument("--model", default="")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--tkr", type=Path, default=DEFAULT_TKR_BIN)
-    parser.add_argument("--task", default="", help="Optional comma-separated task IDs")
+    parser.add_argument("--task", default="", help="Optional comma-separated task IDs (merges into saved results)")
     parser.add_argument("--parallel-modes", action="store_true")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
@@ -857,7 +869,7 @@ def main() -> int:
         return 2
 
     saved_by_id: dict[str, dict[str, Any]] = {}
-    if args.resume and OUT_JSON.is_file():
+    if (args.resume or selected_ids) and OUT_JSON.is_file():
         try:
             prev = json.loads(OUT_JSON.read_text(encoding="utf-8"))
             for item in prev.get("tasks", []):
@@ -870,7 +882,7 @@ def main() -> int:
 
     for task in selected_tasks:
         tid = task["id"]
-        if args.resume and tid in saved_by_id and all(m in saved_by_id[tid].get("modes", {}) for m in MODES):
+        if args.resume and not selected_ids and tid in saved_by_id and all(m in saved_by_id[tid].get("modes", {}) for m in MODES):
             print(f"[prompt-eval] resume skip {tid}", flush=True)
             completed.append(saved_by_id[tid])
             continue
@@ -904,26 +916,28 @@ def main() -> int:
                 mode_results[m] = agg
 
         completed.append({"id": tid, "title": task["title"], "modes": mode_results})
-        # Checkpoint after every task so partial progress is never lost.
+        # Checkpoint merged results after every task so partial progress never clobbers other tasks.
+        merged_now = merge_task_results(completed, saved_by_id, TASKS) if selected_ids else completed
         partial = {
             "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             "provider": args.provider,
             "model": model,
             "runs_per_mode": args.runs,
-            "tasks": completed,
+            "tasks": merged_now,
         }
         OUT_JSON.write_text(json.dumps(partial, indent=2) + "\n", encoding="utf-8")
 
+    final_tasks = merge_task_results(completed, saved_by_id, TASKS) if selected_ids else completed
     report = {
         "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "provider": args.provider,
         "model": model,
         "runs_per_mode": args.runs,
-        "tasks": completed,
+        "tasks": final_tasks,
     }
     OUT_JSON.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     OUT_MD.write_text(render_markdown(report), encoding="utf-8")
-    print(f"\n[prompt-eval] wrote {OUT_MD} and {OUT_JSON}")
+    print(f"\n[prompt-eval] wrote {OUT_MD} and {OUT_JSON} ({len(final_tasks)} tasks total)")
     return 0
 
 

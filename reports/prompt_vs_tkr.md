@@ -1,6 +1,6 @@
 # Unconstrained Goal-Oriented Eval: `raw` vs `prompt_only` vs `tkr`
 
-**Updated:** 2026-12-25 13:11 UTC  
+**Updated:** 2026-12-25 13:43 UTC  
 **Provider / Model:** `gemini:gemini-3.1-flash-lite-preview` (`temperature=0.0`, `k=3` runs per mode, median reported)  
 **Tasks:** 12 unconstrained real-world engineering tasks (ZERO pipe, redirect, or flag bans)
 
@@ -10,22 +10,22 @@
 
 | Mode | Total API Tokens | Cut vs `raw` | 5× Output Tokens | Cache-Aware Est. USD (Claude Sonnet 4 rates) | USD Delta vs `raw` | Median Task USD | Turns | Failed Shells | Pipes/Filters Used | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| `raw` | 302,403 | +0.0% | 3,263 | $0.2998 | +0.0% | $0.0142 | 63 | 7 | 16 | **28/33** |
-| `prompt_only` | 198,031 | +34.5% | 3,489 | $0.2339 | +22.0% | $0.0108 | 64 | 4 | 22 | **33/33** |
-| `tkr` | 74,470 | +75.4% | 3,243 | $0.1317 | +56.1% | $0.0083 | 63 | 3 | 17 | **32/33** |
+| `raw` | 318,373 | +0.0% | 3,147 | $0.3201 | +0.0% | $0.0148 | 62 | 7 | 14 | **28/33** |
+| `prompt_only` | 195,504 | +38.6% | 3,456 | $0.2319 | +27.6% | $0.0100 | 62 | 4 | 20 | **33/33** |
+| `tkr` | 62,416 | +80.4% | 2,953 | $0.1240 | +61.3% | $0.0083 | 58 | 3 | 14 | **32/33** |
 
-- **Wilcoxon signed-rank (`tkr` vs `raw` task USD):** `n=10`, `p=0.1536`
-- **Wilcoxon signed-rank (`tkr` vs `prompt_only` task USD):** `n=12`, `p=0.4561`
-- **Direct `tkr` vs `prompt_only` USD delta:** **+43.7%** (tokens: **+62.4%**)
+- **Wilcoxon signed-rank (`tkr` vs `raw` task USD):** `n=10`, `p=0.0059`
+- **Wilcoxon signed-rank (`tkr` vs `prompt_only` task USD):** `n=12`, `p=0.4101`
+- **Direct `tkr` vs `prompt_only` USD delta:** **+46.5%** (tokens: **+68.1%**)
 
 ## Per-Task Breakdown (Median of `k` Runs)
 
 | Task | `raw` Tok (USD) | `prompt_only` Tok (USD) | `tkr` Tok (USD) | `tkr` vs `raw` | `tkr` vs `prompt_only` | Turns (R/P/T) | Fails (R/P/T) | Acc (R/P/T) |
 | :--- | ---: | ---: | ---: | ---: | ---: | :---: | :---: | :---: |
 | `gh_pr_triage` | 3,723 ($0.0114) | 11,884 ($0.0288) | 3,848 ($0.0096) | +16.2% | +66.7% | 4/7/5 | 1/0/1 | 3/3 · 3/3 · 3/3 |
-| `gh_ci_release_audit` | 7,569 ($0.0181) | 8,261 ($0.0138) | 7,581 ($0.0183) | -1.0% | -32.3% | 6/8/6 | 0/0/0 | 3/3 · 3/3 · 3/3 |
-| `web_docs_api` | 16,615 ($0.0249) | 10,071 ($0.0190) | 19,957 ($0.0274) | -10.2% | -44.1% | 7/5/8 | 0/0/0 | 3/3 · 3/3 · 3/3 |
-| `unknown_json_needle` | 5,269 ($0.0091) | 4,024 ($0.0076) | 15,119 ($0.0189) | -106.8% | -148.7% | 7/5/9 | 0/0/0 | 3/3 · 3/3 · 3/3 |
+| `gh_ci_release_audit` | 7,582 ($0.0183) | 5,865 ($0.0123) | 7,431 ($0.0178) | +2.8% | -44.6% | 6/6/6 | 0/0/0 | 3/3 · 3/3 · 3/3 |
+| `web_docs_api` | 10,855 ($0.0200) | 9,940 ($0.0185) | 10,820 ($0.0197) | +1.6% | -6.4% | 5/5/5 | 0/0/0 | 3/3 · 3/3 · 3/3 |
+| `unknown_json_needle` | 26,986 ($0.0341) | 4,024 ($0.0076) | 12,352 ($0.0194) | +43.1% | -155.6% | 8/5/7 | 0/0/0 | 3/3 · 3/3 · 3/3 |
 | `cargo_test_repeat_loop` | 1,828 ($0.0069) | 2,079 ($0.0077) | 1,154 ($0.0046) | +33.5% | +40.4% | 2/2/2 | 0/0/0 | 3/3 · 3/3 · 3/3 |
 | `git_history_review` | 1,607 ($0.0066) | 1,354 ($0.0055) | 1,607 ($0.0066) | +0.0% | -21.2% | 2/2/2 | 0/0/0 | 2/2 · 2/2 · 2/2 |
 | `repo_symbol_search` | 8,915 ($0.0152) | 26,347 ($0.0359) | 6,882 ($0.0139) | +8.9% | +61.4% | 8/10/7 | 1/2/1 | 2/3 · 3/3 · 2/3 |
@@ -38,7 +38,7 @@
 ## Honest Takeaways (Wins, Ties & Losses)
 
 - **Where `tkr` beat `prompt_only` (≥5% USD cheaper):** `gh_pr_triage` (`tkr` +66.7% USD vs `prompt_only`), `cargo_test_repeat_loop` (`tkr` +40.4% USD vs `prompt_only`), `repo_symbol_search` (`tkr` +61.4% USD vs `prompt_only`), `noisy_python_log_debug` (`tkr` +86.0% USD vs `prompt_only`), `holdout_tabular_cluster_triage` (`tkr` +75.5% USD vs `prompt_only`), `holdout_large_diff_review` (`tkr` +25.0% USD vs `prompt_only`)
-- **Where `prompt_only` beat `tkr` (≥5% USD cheaper):** `gh_ci_release_audit` (`prompt_only` +32.3% cheaper USD than `tkr`), `web_docs_api` (`prompt_only` +44.1% cheaper USD than `tkr`), `unknown_json_needle` (`prompt_only` +148.7% cheaper USD than `tkr`), `git_history_review` (`prompt_only` +21.2% cheaper USD than `tkr`), `holdout_mixed_script_safety` (`prompt_only` +59.4% cheaper USD than `tkr`)
+- **Where `prompt_only` beat `tkr` (≥5% USD cheaper):** `gh_ci_release_audit` (`prompt_only` +44.6% cheaper USD than `tkr`), `web_docs_api` (`prompt_only` +6.4% cheaper USD than `tkr`), `unknown_json_needle` (`prompt_only` +155.6% cheaper USD than `tkr`), `git_history_review` (`prompt_only` +21.2% cheaper USD than `tkr`), `holdout_mixed_script_safety` (`prompt_only` +59.4% cheaper USD than `tkr`)
 - **Virtual ties (within ±5% USD):** `holdout_light_edit_check` (within ±5% USD)
 
 ## Methodology & Caveats
@@ -90,7 +90,7 @@ gh repo view asyncapi/generator --json defaultBranchRef --jq '.defaultBranchRef.
 
 <details><summary><code>gh_ci_release_audit</code> — GitHub Issue, Repo License & Release Audit</summary>
 
-**`raw`** (`7,569` tok, `482` out, `$0.0181`, `6` turns, `3/3` facts):
+**`raw`** (`7,582` tok, `495` out, `$0.0183`, `6` turns, `3/3` facts):
 - `exit=0` `1,322B`: `gh issue view 2351 -R asyncapi/generator --json title -q .title
 gh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef -q '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'
 gh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body`
@@ -100,33 +100,31 @@ gh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body`
 - `exit=0` `2,346B`: `# Check the license file directly to confirm SPDX ID if possible
 gh api repos/tokio-rs/tokio/license`
 
-**`prompt_only`** (`8,261` tok, `479` out, `$0.0138`, `8` turns, `3/3` facts):
+**`prompt_only`** (`5,865` tok, `448` out, `$0.0123`, `6` turns, `3/3` facts):
 - `exit=0` `734B`: `gh issue view 2351 -R asyncapi/generator --json title --jq .title
 gh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef --jq '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'
 gh release view 14.1.0 -R BurntSushi/ripgrep --json body --jq .body | head -n 10`
 - `exit=0` `49B`: `gh repo view tokio-rs/tokio --json licenseInfo --jq .licenseInfo`
 - `exit=0` `1B`: `gh repo view tokio-rs/tokio --json licenseInfo --jq .licenseInfo.spdxId`
 - `exit=0` `4B`: `gh repo view tokio-rs/tokio --json licenseInfo --jq .licenseInfo.key`
-- `exit=0` `65B`: `gh repo view tokio-rs/tokio --json licenseInfo`
-- `exit=0` `1B`: `gh repo view tokio-rs/tokio --json licenseInfo --jq .licenseInfo.spdxId`
-- `exit=0` `4B`: `# Check if I can get the license file directly to confirm SPDX
-gh api repos/tokio-rs/tokio/license --jq .license.spdx_id`
+- `exit=0` `124B`: `# Check if there is a LICENSE file in the repo to confirm SPDX
+gh api repos/tokio-rs/tokio/contents/LICENSE | jq -r .content | base64 -d | head -n 5`
 
-**`tkr`** (`7,581` tok, `494` out, `$0.0183`, `6` turns, `3/3` facts):
+**`tkr`** (`7,431` tok, `500` out, `$0.0178`, `6` turns, `3/3` facts):
 - `exit=0` `1,322B`: `gh issue view 2351 -R asyncapi/generator --json title -q .title
 gh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef -q '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'
 gh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body`
 - `exit=0` `65B` [pre-hook]: `gh repo view tokio-rs/tokio --json licenseInfo`
 - `exit=0` `1B`: `gh repo view tokio-rs/tokio --json licenseInfo -q .licenseInfo.spdxId`
 - `exit=0` `65B` [pre-hook]: `gh repo view tokio-rs/tokio --json licenseInfo`
-- `exit=0` `2,346B`: `# Check the license file directly to confirm SPDX ID if possible
+- `exit=0` `1,979B` [pre-hook]: `# Check the license file directly to confirm SPDX ID if possible
 gh api repos/tokio-rs/tokio/license`
 
 </details>
 
 <details><summary><code>web_docs_api</code> — Web Docs & Crates.io JSON Research</summary>
 
-**`raw`** (`16,615` tok, `679` out, `$0.0249`, `7` turns, `3/3` facts):
+**`raw`** (`10,855` tok, `516` out, `$0.0200`, `5` turns, `3/3` facts):
 - `exit=0` `5,172B`: `curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -A 20 "crate" | head -n 20
 curl -sL "https://crates.io/api/v1/crates/serde_json" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'
 curl -sL "https://doc.rust-lang.org/cargo/reference/manifest.html" | grep -A 10 "required" | grep -E "name|version"`
@@ -134,14 +132,10 @@ curl -sL "https://doc.rust-lang.org/cargo/reference/manifest.html" | grep -A 10 
 curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -oE 'fn [a-z_]+' | head -n 2`
 - `exit=0` `10B`: `# Try to get more distinct functions
 curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -oE 'fn [a-z0-9_]+' | sort -u | head -n 5`
-- `exit=0` `19B`: `# The previous grep was too restrictive. Let's look for the functions list in the HTML.
-curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -A 50 "Functions" | grep -oE 'href="fn\.[a-z_]+\.html"' | sed 's/href="fn\.\(.*\)\.html"/\1/' | head -n 2`
-- `exit=0` `0B`: `# Re-verify serde_json
-curl -sL "https://crates.io/api/v1/crates/serde_json" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'`
-- `exit=0` `61B`: `# Check if the API requires a User-Agent
-curl -sL -H "User-Agent: my-agent" "https://crates.io/api/v1/crates/serde_json" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'`
+- `exit=0` `100B`: `# The previous grep was too restrictive. Let's look for the function list in the HTML.
+curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -A 50 "Functions" | grep -oE 'href="fn\.[a-z_]+\.html"' | head -n 5`
 
-**`prompt_only`** (`10,071` tok, `500` out, `$0.0190`, `5` turns, `3/3` facts):
+**`prompt_only`** (`9,940` tok, `498` out, `$0.0185`, `5` turns, `3/3` facts):
 - `exit=0` `3,973B`: `curl -sL https://docs.rs/memchr/latest/memchr/ | grep -A 20 "crate" | head -n 20
 curl -sL https://crates.io/api/v1/crates/serde_json | jq '.crate | {newest_version, downloads}'
 curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html | grep -A 10 "required" | grep "name" -A 5`
@@ -149,36 +143,31 @@ curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html | grep -A 10 "r
 curl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'fn [a-z_]+' | head -n 2`
 - `exit=0` `10B`: `# Get memchr functions more accurately
 curl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'fn [a-zA-Z0-9_]+' | sort -u | head -n 5`
-- `exit=0` `364B`: `# Try to find functions in the memchr docs
-curl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'class="fn"[^>]*>[^<]+' | sed 's/<[^>]*>//g' | head -n 5`
+- `exit=0` `41B`: `# Try to find functions in the memchr docs
+curl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'class="fn"[^>]*>[^<]+' | sed 's/.*>//' | head -n 5`
 
-**`tkr`** (`19,957` tok, `731` out, `$0.0274`, `8` turns, `3/3` facts):
+**`tkr`** (`10,820` tok, `500` out, `$0.0197`, `5` turns, `3/3` facts):
 - `exit=0` `5,172B`: `curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -A 20 "crate" | head -n 20
 curl -sL "https://crates.io/api/v1/crates/serde_json" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'
 curl -sL "https://doc.rust-lang.org/cargo/reference/manifest.html" | grep -A 10 "required" | grep -E "name|version"`
-- `exit=0` `50B`: `# Get memchr functions
-curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -oE 'fn [a-z_]+' | head -n 5`
-- `exit=0` `10B`: `# Get memchr functions more accurately
-curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -oE 'fn [a-z0-9_]+' | sort -u`
-- `exit=0` `10B`: `# Try to find functions in the documentation page
-curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -A 50 "Functions" | grep -oE 'fn [a-z0-9_]+' | sort -u`
-- `exit=0` `364B`: `# Try to find functions by looking at the HTML structure
-curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -oE 'class="fn"[^>]*>[^<]+' | sed 's/<[^>]*>//g' | sort -u | head -n 5`
-- `exit=0` `0B`: `# Get serde_json info
-curl -sL "https://crates.io/api/v1/crates/serde_json" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'`
-- `exit=0` `61B`: `# Check if the API requires a User-Agent
-curl -sL -H "User-Agent: my-agent" "https://crates.io/api/v1/crates/serde_json" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'`
+- `exit=0` `20B`: `# Get exported functions for memchr
+curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -oE 'fn [a-z_]+' | head -n 2`
+- `exit=0` `10B`: `# Get more unique functions for memchr
+curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -oE 'fn [a-z0-9_]+' | sort -u | head -n 5`
+- `exit=0` `100B`: `# Try to find functions in the documentation page
+curl -sL "https://docs.rs/memchr/latest/memchr/" | grep -oE 'href="fn\.[a-z_]+\.html"' | head -n 5`
 
 </details>
 
 <details><summary><code>unknown_json_needle</code> — Unknown-Schema 110 KB JSON Needle Search</summary>
 
-**`raw`** (`5,269` tok, `231` out, `$0.0091`, `7` turns, `3/3` facts):
+**`raw`** (`26,986` tok, `265` out, `$0.0341`, `8` turns, `3/3` facts):
 - `exit=0` `23B`: `ls -F`
-- `exit=0` `58B`: `ls -l fleet_dump.json`
-- `exit=0` `529B`: `head -n 20 fleet_dump.json`
-- `exit=0` `334B`: `grep -C 5 "degraded" fleet_dump.json`
-- `exit=0` `370B`: `grep -A 10 "node-c17-19" fleet_dump.json`
+- `exit=0` `46B`: `ls -F
+ls -F ./`
+- `exit=0` `214,205B`: `cat fleet_dump.json`
+- `exit=0` `145B`: `grep -B 5 "degraded" fleet_dump.json`
+- `exit=0` `452B`: `grep -A 10 -B 5 "node-c17-19" fleet_dump.json`
 
 **`prompt_only`** (`4,024` tok, `175` out, `$0.0076`, `5` turns, `3/3` facts):
 - `exit=0` `23B`: `ls -F`
@@ -186,15 +175,13 @@ curl -sL -H "User-Agent: my-agent" "https://crates.io/api/v1/crates/serde_json" 
 - `exit=0` `34B`: `grep -r "degraded" fleet_dump.json`
 - `exit=0` `570B`: `grep -B 10 -A 10 '"status": "degraded"' fleet_dump.json`
 
-**`tkr`** (`15,119` tok, `295` out, `$0.0189`, `9` turns, `3/3` facts):
+**`tkr`** (`12,352` tok, `230` out, `$0.0194`, `7` turns, `3/3` facts):
 - `exit=0` `23B` [pre-hook]: `ls -F`
 - `exit=0` `46B` [pre-hook]: `ls -F
 ls -F ./`
-- `exit=0` `4,150B` [post-hook]: `cat fleet_dump.json`
-- `exit=0` `125B` [pre-hook]: `grep -r "degraded" .`
-- `exit=0` `334B` [pre-hook]: `grep -C 5 "degraded" ./spill/post_bash-9f2072edb3233177.raw`
-- `exit=0` `334B` [pre-hook]: `grep -C 5 "degraded" ./fleet_dump.json`
-- `exit=0` `341B` [pre-hook]: `grep -A 10 "degraded" ./fleet_dump.json`
+- `exit=0` `6,456B` [post-hook]: `cat fleet_dump.json`
+- `exit=0` `334B` [pre-hook]: `grep -C 5 "degraded" fleet_dump.json`
+- `exit=0` `370B` [pre-hook]: `grep -A 10 "node-c17-19" fleet_dump.json`
 
 </details>
 

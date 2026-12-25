@@ -102,6 +102,8 @@ const MUST_REWRITE: &[&str] = &[
     "cd src && rg 'unwrap' .",
     "git status; git branch",
     "git status\ngit log -n 3",
+    "# Check if it's ready (v2)\ngh api repos/tokio-rs/tokio/license",
+    "# Let's run tests for this module\ncargo test --locked",
     "rtk git status",
     "rtk cargo test --locked",
 ];

@@ -210,6 +210,13 @@ class PromptBaselineEvalTests(unittest.TestCase):
             self.assertNotIn("no pipes", t["prompt"].lower())
             self.assertNotIn("do not redirect", t["prompt"].lower())
 
+        # Selective --task merge preserves untouched tasks in canonical order.
+        defs = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+        saved = {"a": {"id": "a", "v": 1}, "b": {"id": "b", "v": 1}, "c": {"id": "c", "v": 1}}
+        fresh = [{"id": "b", "v": 2}]
+        merged = pe.merge_task_results(fresh, saved, defs)
+        self.assertEqual(merged, [{"id": "a", "v": 1}, {"id": "b", "v": 2}, {"id": "c", "v": 1}])
+
 
 if __name__ == "__main__":
     unittest.main()

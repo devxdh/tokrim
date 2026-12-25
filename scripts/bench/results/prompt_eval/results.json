@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-25 13:11 UTC",
+  "updated": "2026-12-25 13:43 UTC",
   "provider": "gemini",
   "model": "gemini-3.1-flash-lite-preview",
   "runs_per_mode": 3,
@@ -280,18 +280,112 @@
       "id": "gh_ci_release_audit",
       "title": "GitHub Issue, Repo License & Release Audit",
       "modes": {
+        "raw": {
+          "mode": "raw",
+          "turns": 6,
+          "elapsed_s": 21.92,
+          "prompt_tokens": 7087,
+          "output_tokens": 495,
+          "total_tokens": 7582,
+          "provider_usd": 0.000565,
+          "sonnet_cached_usd": 0.01828,
+          "shell_calls_count": 5,
+          "failed_shells": 0,
+          "pipes_or_filters": 4,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 0,
+          "raw_recalls": 0,
+          "facts_passed": 3,
+          "facts_total": 3,
+          "missing_facts": [],
+          "shell_calls": [
+            {
+              "command": "gh issue view 2351 -R asyncapi/generator --json title -q .title\ngh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef -q '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'\ngh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body",
+              "executed": "gh issue view 2351 -R asyncapi/generator --json title -q .title\ngh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef -q '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'\ngh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 1322
+            },
+            {
+              "command": "gh repo view tokio-rs/tokio --json licenseInfo",
+              "executed": "gh repo view tokio-rs/tokio --json licenseInfo",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 65
+            },
+            {
+              "command": "gh repo view tokio-rs/tokio --json licenseInfo -q .licenseInfo.spdxId",
+              "executed": "gh repo view tokio-rs/tokio --json licenseInfo -q .licenseInfo.spdxId",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 1
+            },
+            {
+              "command": "gh repo view tokio-rs/tokio --json licenseInfo",
+              "executed": "gh repo view tokio-rs/tokio --json licenseInfo",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 65
+            },
+            {
+              "command": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/license",
+              "executed": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/license",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 2346
+            }
+          ],
+          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`asyncapi/generator` Issue #2351:**\n    *   **Title:** \"[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError\"\n\n2.  **`tokio-rs/tokio` Repository:**\n    *   **SPDX ID:** `MIT`\n    *   **Default Branch:** `master`\n\n3.  **`BurntSushi/ripgrep` Release `14.1.0` Highlights:**\n    *   **Summary:** A minor relea",
+          "runs_n": 3,
+          "median_total_tokens": 7582.0,
+          "median_output_tokens": 495.0,
+          "median_sonnet_usd": 0.01828,
+          "median_provider_usd": 0.000565,
+          "all_runs_summary": [
+            {
+              "total_tokens": 7582,
+              "output_tokens": 495,
+              "sonnet_cached_usd": 0.01828,
+              "turns": 6,
+              "failed_shells": 0,
+              "facts": "3/3"
+            },
+            {
+              "total_tokens": 9076,
+              "output_tokens": 589,
+              "sonnet_cached_usd": 0.020572,
+              "turns": 7,
+              "failed_shells": 0,
+              "facts": "3/3"
+            },
+            {
+              "total_tokens": 7556,
+              "output_tokens": 469,
+              "sonnet_cached_usd": 0.01789,
+              "turns": 6,
+              "failed_shells": 0,
+              "facts": "3/3"
+            }
+          ]
+        },
         "prompt_only": {
           "mode": "prompt_only",
-          "turns": 8,
-          "elapsed_s": 11.93,
-          "prompt_tokens": 7782,
-          "output_tokens": 479,
-          "total_tokens": 8261,
-          "provider_usd": 0.000479,
-          "sonnet_cached_usd": 0.013805,
-          "shell_calls_count": 7,
+          "turns": 6,
+          "elapsed_s": 91.88,
+          "prompt_tokens": 5417,
+          "output_tokens": 448,
+          "total_tokens": 5865,
+          "provider_usd": 0.0004,
+          "sonnet_cached_usd": 0.012292,
+          "shell_calls_count": 5,
           "failed_shells": 0,
-          "pipes_or_filters": 7,
+          "pipes_or_filters": 5,
           "harness_spills": 0,
           "grep_calls": 0,
           "read_calls": 0,
@@ -333,42 +427,26 @@
               "out_bytes": 4
             },
             {
-              "command": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "executed": "gh repo view tokio-rs/tokio --json licenseInfo",
+              "command": "# Check if there is a LICENSE file in the repo to confirm SPDX\ngh api repos/tokio-rs/tokio/contents/LICENSE | jq -r .content | base64 -d | head -n 5",
+              "executed": "# Check if there is a LICENSE file in the repo to confirm SPDX\ngh api repos/tokio-rs/tokio/contents/LICENSE | jq -r .content | base64 -d | head -n 5",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 65
-            },
-            {
-              "command": "gh repo view tokio-rs/tokio --json licenseInfo --jq .licenseInfo.spdxId",
-              "executed": "gh repo view tokio-rs/tokio --json licenseInfo --jq .licenseInfo.spdxId",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 1
-            },
-            {
-              "command": "# Check if I can get the license file directly to confirm SPDX\ngh api repos/tokio-rs/tokio/license --jq .license.spdx_id",
-              "executed": "# Check if I can get the license file directly to confirm SPDX\ngh api repos/tokio-rs/tokio/license --jq .license.spdx_id",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 4
+              "out_bytes": 124
             }
           ],
-          "final_answer_preview": "Here is the requested information:\n\n1.  **AsyncAPI/generator issue #2351:** \"[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError\"\n2.  **Tokio-rs/tokio:**\n    *   **SPDX ID:** MIT\n    *   **Default Branch:** `master`\n3.  **BurntSushi/ripgrep release 14.1.0 highlights:**\n    *   Fixed a bug causing unbounded memory growth while walking directory trees.\n    *   ",
+          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`asyncapi/generator` Issue #2351:**\n    *   **Title:** `[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError`\n\n2.  **`tokio-rs/tokio` Repository:**\n    *   **Default Branch:** `master`\n    *   **License:** MIT (SPDX ID: `MIT`)\n\n3.  **`BurntSushi/ripgrep` Release 14.1.0 Highlights:**\n    *   Fixed a bug c",
           "runs_n": 3,
-          "median_total_tokens": 8261.0,
-          "median_output_tokens": 479.0,
-          "median_sonnet_usd": 0.013805,
-          "median_provider_usd": 0.000479,
+          "median_total_tokens": 5865.0,
+          "median_output_tokens": 448.0,
+          "median_sonnet_usd": 0.012292,
+          "median_provider_usd": 0.0004,
           "all_runs_summary": [
             {
-              "total_tokens": 9592,
-              "output_tokens": 529,
-              "sonnet_cached_usd": 0.015149,
-              "turns": 9,
+              "total_tokens": 5865,
+              "output_tokens": 448,
+              "sonnet_cached_usd": 0.012292,
+              "turns": 6,
               "failed_shells": 0,
               "facts": "3/3"
             },
@@ -381,10 +459,10 @@
               "facts": "3/3"
             },
             {
-              "total_tokens": 8261,
-              "output_tokens": 479,
-              "sonnet_cached_usd": 0.013805,
-              "turns": 8,
+              "total_tokens": 7055,
+              "output_tokens": 461,
+              "sonnet_cached_usd": 0.013026,
+              "turns": 7,
               "failed_shells": 0,
               "facts": "3/3"
             }
@@ -393,12 +471,12 @@
         "tkr": {
           "mode": "tkr",
           "turns": 6,
-          "elapsed_s": 9.74,
-          "prompt_tokens": 7087,
-          "output_tokens": 494,
-          "total_tokens": 7581,
-          "provider_usd": 0.000565,
-          "sonnet_cached_usd": 0.018265,
+          "elapsed_s": 100.77,
+          "prompt_tokens": 6931,
+          "output_tokens": 500,
+          "total_tokens": 7431,
+          "provider_usd": 0.000551,
+          "sonnet_cached_usd": 0.01777,
           "shell_calls_count": 5,
           "failed_shells": 0,
           "pipes_or_filters": 4,
@@ -420,7 +498,7 @@
             },
             {
               "command": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-5771171 tkr gh repo view tokio-rs/tokio --json licenseInfo",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-9763493 tkr gh repo view tokio-rs/tokio --json licenseInfo",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
@@ -436,7 +514,7 @@
             },
             {
               "command": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-5771171 tkr gh repo view tokio-rs/tokio --json licenseInfo",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-9763493 tkr gh repo view tokio-rs/tokio --json licenseInfo",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
@@ -444,134 +522,40 @@
             },
             {
               "command": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/license",
-              "executed": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/license",
-              "hook_rewritten": false,
+              "executed": "# Check the license file directly to confirm SPDX ID if possible\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-9763493 tkr gh api repos/tokio-rs/tokio/license",
+              "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 2346
+              "out_bytes": 1979
             }
           ],
-          "final_answer_preview": "Here is the requested information:\n\n1.  **`asyncapi/generator` Issue #2351:**\n    *   **Title:** `[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError`\n\n2.  **`tokio-rs/tokio` Repository:**\n    *   **SPDX ID:** `MIT`\n    *   **Default Branch:** `master`\n\n3.  **`BurntSushi/ripgrep` Release `14.1.0` Highlights:**\n    *   **Bug Fixes:** Fixed unbounded memory gro",
+          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`asyncapi/generator` Issue #2351:**\n    *   **Title:** \"[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError\"\n\n2.  **`tokio-rs/tokio` Repository:**\n    *   **SPDX ID:** `MIT`\n    *   **Default Branch:** `master`\n\n3.  **`BurntSushi/ripgrep` Release 14.1.0 Highlights:**\n    *   **Bug Fixes:** Fixed unbound",
           "runs_n": 3,
-          "median_total_tokens": 7581.0,
-          "median_output_tokens": 494.0,
-          "median_sonnet_usd": 0.018265,
-          "median_provider_usd": 0.000565,
+          "median_total_tokens": 7431.0,
+          "median_output_tokens": 500.0,
+          "median_sonnet_usd": 0.01777,
+          "median_provider_usd": 0.000551,
           "all_runs_summary": [
             {
-              "total_tokens": 7543,
-              "output_tokens": 504,
-              "sonnet_cached_usd": 0.018235,
+              "total_tokens": 7431,
+              "output_tokens": 500,
+              "sonnet_cached_usd": 0.01777,
               "turns": 6,
               "failed_shells": 0,
               "facts": "3/3"
             },
             {
-              "total_tokens": 8856,
-              "output_tokens": 490,
-              "sonnet_cached_usd": 0.018837,
-              "turns": 7,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 7581,
-              "output_tokens": 494,
-              "sonnet_cached_usd": 0.018265,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            }
-          ]
-        },
-        "raw": {
-          "mode": "raw",
-          "turns": 6,
-          "elapsed_s": 107.69,
-          "prompt_tokens": 7087,
-          "output_tokens": 482,
-          "total_tokens": 7569,
-          "provider_usd": 0.00056,
-          "sonnet_cached_usd": 0.018085,
-          "shell_calls_count": 5,
-          "failed_shells": 0,
-          "pipes_or_filters": 4,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 0,
-          "raw_recalls": 0,
-          "facts_passed": 3,
-          "facts_total": 3,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "gh issue view 2351 -R asyncapi/generator --json title -q .title\ngh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef -q '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'\ngh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body",
-              "executed": "gh issue view 2351 -R asyncapi/generator --json title -q .title\ngh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef -q '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'\ngh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 1322
-            },
-            {
-              "command": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "executed": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 65
-            },
-            {
-              "command": "gh repo view tokio-rs/tokio --json licenseInfo -q .licenseInfo.spdxId",
-              "executed": "gh repo view tokio-rs/tokio --json licenseInfo -q .licenseInfo.spdxId",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 1
-            },
-            {
-              "command": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "executed": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 65
-            },
-            {
-              "command": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/license",
-              "executed": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/license",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 2346
-            }
-          ],
-          "final_answer_preview": "Here is the requested information:\n\n1.  **AsyncAPI/generator Issue #2351:**\n    *   **Title:** \"[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError\"\n\n2.  **Tokio-rs/tokio Repository:**\n    *   **SPDX ID:** MIT\n    *   **Default Branch:** master\n\n3.  **BurntSushi/ripgrep Release 14.1.0 Highlights:**\n    *   **Bug Fixes:** Fixed unbounded memory growth in the `",
-          "runs_n": 3,
-          "median_total_tokens": 7569.0,
-          "median_output_tokens": 482.0,
-          "median_sonnet_usd": 0.018085,
-          "median_provider_usd": 0.00056,
-          "all_runs_summary": [
-            {
-              "total_tokens": 7569,
-              "output_tokens": 482,
-              "sonnet_cached_usd": 0.018085,
+              "total_tokens": 7377,
+              "output_tokens": 446,
+              "sonnet_cached_usd": 0.01696,
               "turns": 6,
               "failed_shells": 0,
               "facts": "3/3"
             },
             {
-              "total_tokens": 7569,
-              "output_tokens": 482,
-              "sonnet_cached_usd": 0.018085,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 7587,
-              "output_tokens": 534,
-              "sonnet_cached_usd": 0.014573,
+              "total_tokens": 8717,
+              "output_tokens": 507,
+              "sonnet_cached_usd": 0.018507,
               "turns": 7,
               "failed_shells": 0,
               "facts": "3/3"
@@ -584,227 +568,15 @@
       "id": "web_docs_api",
       "title": "Web Docs & Crates.io JSON Research",
       "modes": {
-        "raw": {
-          "mode": "raw",
-          "turns": 7,
-          "elapsed_s": 84.07,
-          "prompt_tokens": 15936,
-          "output_tokens": 679,
-          "total_tokens": 16615,
-          "provider_usd": 0.000886,
-          "sonnet_cached_usd": 0.024902,
-          "shell_calls_count": 6,
-          "failed_shells": 0,
-          "pipes_or_filters": 6,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 0,
-          "raw_recalls": 0,
-          "facts_passed": 3,
-          "facts_total": 3,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "curl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 20 \"crate\" | head -n 20\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'\ncurl -sL \"https://doc.rust-lang.org/cargo/reference/manifest.html\" | grep -A 10 \"required\" | grep -E \"name|version\"",
-              "executed": "curl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 20 \"crate\" | head -n 20\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'\ncurl -sL \"https://doc.rust-lang.org/cargo/reference/manifest.html\" | grep -A 10 \"required\" | grep -E \"name|version\"",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 5172
-            },
-            {
-              "command": "# Get exported functions for memchr\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z_]+' | head -n 2",
-              "executed": "# Get exported functions for memchr\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z_]+' | head -n 2",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 20
-            },
-            {
-              "command": "# Try to get more distinct functions\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z0-9_]+' | sort -u | head -n 5",
-              "executed": "# Try to get more distinct functions\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z0-9_]+' | sort -u | head -n 5",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 10
-            },
-            {
-              "command": "# The previous grep was too restrictive. Let's look for the functions list in the HTML.\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 50 \"Functions\" | grep -oE 'href=\"fn\\.[a-z_]+\\.html\"' | sed 's/href=\"fn\\.\\(.*\\)\\.html\"/\\1/' | head -n 2",
-              "executed": "# The previous grep was too restrictive. Let's look for the functions list in the HTML.\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 50 \"Functions\" | grep -oE 'href=\"fn\\.[a-z_]+\\.html\"' | sed 's/href=\"fn\\.\\(.*\\)\\.html\"/\\1/' | head -n 2",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 19
-            },
-            {
-              "command": "# Re-verify serde_json\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'",
-              "executed": "# Re-verify serde_json\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 0
-            },
-            {
-              "command": "# Check if the API requires a User-Agent\ncurl -sL -H \"User-Agent: my-agent\" \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'",
-              "executed": "# Check if the API requires a User-Agent\ncurl -sL -H \"User-Agent: my-agent\" \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 61
-            }
-          ],
-          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`memchr` crate**:\n    *   **Purpose**: Provides heavily optimized routines for string search primitives.\n    *   **Exported functions**: `memchr`, `memchr_iter` (among others).\n\n2.  **`serde_json` crate**:\n    *   **Newest version**: `1.0.157`\n    *   **Total downloads**: `1,920,583,623`\n\n3.  **Cargo manifest**:\n    *   **Required `[package]",
-          "runs_n": 3,
-          "median_total_tokens": 16615.0,
-          "median_output_tokens": 679.0,
-          "median_sonnet_usd": 0.024902,
-          "median_provider_usd": 0.000886,
-          "all_runs_summary": [
-            {
-              "total_tokens": 16617,
-              "output_tokens": 708,
-              "sonnet_cached_usd": 0.025263,
-              "turns": 7,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 10854,
-              "output_tokens": 531,
-              "sonnet_cached_usd": 0.020194,
-              "turns": 5,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 16615,
-              "output_tokens": 679,
-              "sonnet_cached_usd": 0.024902,
-              "turns": 7,
-              "failed_shells": 0,
-              "facts": "3/3"
-            }
-          ]
-        },
-        "tkr": {
-          "mode": "tkr",
-          "turns": 8,
-          "elapsed_s": 104.76,
-          "prompt_tokens": 19226,
-          "output_tokens": 731,
-          "total_tokens": 19957,
-          "provider_usd": 0.001006,
-          "sonnet_cached_usd": 0.027435,
-          "shell_calls_count": 7,
-          "failed_shells": 0,
-          "pipes_or_filters": 7,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 0,
-          "raw_recalls": 0,
-          "facts_passed": 3,
-          "facts_total": 3,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "curl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 20 \"crate\" | head -n 20\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'\ncurl -sL \"https://doc.rust-lang.org/cargo/reference/manifest.html\" | grep -A 10 \"required\" | grep -E \"name|version\"",
-              "executed": "curl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 20 \"crate\" | head -n 20\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'\ncurl -sL \"https://doc.rust-lang.org/cargo/reference/manifest.html\" | grep -A 10 \"required\" | grep -E \"name|version\"",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 5172
-            },
-            {
-              "command": "# Get memchr functions\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z_]+' | head -n 5",
-              "executed": "# Get memchr functions\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z_]+' | head -n 5",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 50
-            },
-            {
-              "command": "# Get memchr functions more accurately\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z0-9_]+' | sort -u",
-              "executed": "# Get memchr functions more accurately\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z0-9_]+' | sort -u",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 10
-            },
-            {
-              "command": "# Try to find functions in the documentation page\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 50 \"Functions\" | grep -oE 'fn [a-z0-9_]+' | sort -u",
-              "executed": "# Try to find functions in the documentation page\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 50 \"Functions\" | grep -oE 'fn [a-z0-9_]+' | sort -u",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 10
-            },
-            {
-              "command": "# Try to find functions by looking at the HTML structure\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'class=\"fn\"[^>]*>[^<]+' | sed 's/<[^>]*>//g' | sort -u | head -n 5",
-              "executed": "# Try to find functions by looking at the HTML structure\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'class=\"fn\"[^>]*>[^<]+' | sed 's/<[^>]*>//g' | sort -u | head -n 5",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 364
-            },
-            {
-              "command": "# Get serde_json info\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'",
-              "executed": "# Get serde_json info\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 0
-            },
-            {
-              "command": "# Check if the API requires a User-Agent\ncurl -sL -H \"User-Agent: my-agent\" \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'",
-              "executed": "# Check if the API requires a User-Agent\ncurl -sL -H \"User-Agent: my-agent\" \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 61
-            }
-          ],
-          "final_answer_preview": "The requested information is summarized below:\n\n### 1. `memchr` Crate\n*   **Purpose:** Provides heavily optimized routines for string search primitives.\n*   **Exported Functions:** Examples include `memchr`, `memchr2`, `memchr3`, `memchr2_iter`, and `memchr3_iter`.\n\n### 2. `serde_json` Crate\n*   **Newest Version:** `1.0.157`\n*   **Total Downloads:** `1,920,583,623`\n\n### 3. Cargo Manifest\n*   **Req",
-          "runs_n": 3,
-          "median_total_tokens": 19957.0,
-          "median_output_tokens": 731.0,
-          "median_sonnet_usd": 0.027435,
-          "median_provider_usd": 0.001006,
-          "all_runs_summary": [
-            {
-              "total_tokens": 38851,
-              "output_tokens": 920,
-              "sonnet_cached_usd": 0.055619,
-              "turns": 10,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 19957,
-              "output_tokens": 731,
-              "sonnet_cached_usd": 0.027435,
-              "turns": 8,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 10820,
-              "output_tokens": 500,
-              "sonnet_cached_usd": 0.019711,
-              "turns": 5,
-              "failed_shells": 0,
-              "facts": "3/3"
-            }
-          ]
-        },
         "prompt_only": {
           "mode": "prompt_only",
           "turns": 5,
-          "elapsed_s": 108.13,
-          "prompt_tokens": 9571,
-          "output_tokens": 500,
-          "total_tokens": 10071,
-          "provider_usd": 0.000628,
-          "sonnet_cached_usd": 0.019038,
+          "elapsed_s": 9.73,
+          "prompt_tokens": 9442,
+          "output_tokens": 498,
+          "total_tokens": 9940,
+          "provider_usd": 0.000614,
+          "sonnet_cached_usd": 0.018524,
           "shell_calls_count": 4,
           "failed_shells": 0,
           "pipes_or_filters": 4,
@@ -841,42 +613,214 @@
               "out_bytes": 10
             },
             {
-              "command": "# Try to find functions in the memchr docs\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'class=\"fn\"[^>]*>[^<]+' | sed 's/<[^>]*>//g' | head -n 5",
-              "executed": "# Try to find functions in the memchr docs\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'class=\"fn\"[^>]*>[^<]+' | sed 's/<[^>]*>//g' | head -n 5",
+              "command": "# Try to find functions in the memchr docs\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'class=\"fn\"[^>]*>[^<]+' | sed 's/.*>//' | head -n 5",
+              "executed": "# Try to find functions in the memchr docs\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'class=\"fn\"[^>]*>[^<]+' | sed 's/.*>//' | head -n 5",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 364
+              "out_bytes": 41
             }
           ],
-          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`memchr` crate**:\n    *   **Purpose**: Provides heavily optimized routines for string search primitives.\n    *   **Exported functions**: `memchr`, `memchr2` (among others).\n\n2.  **`serde_json` crate**:\n    *   **Newest version**: `1.0.138`\n    *   **Total downloads**: `1,755,555,555`\n\n3.  **Cargo manifest**:\n    *   **Required `[package]` fi",
+          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`memchr` crate:**\n    *   **Purpose:** Provides heavily optimized routines for string search primitives.\n    *   **Exported functions:** `memchr`, `memchr2` (among others).\n\n2.  **`serde_json` crate (via crates.io API):**\n    *   **Newest version:** `1.0.138`\n    *   **Total downloads:** `1,065,555,555`\n\n3.  **Cargo manifest:**\n    *   **Req",
           "runs_n": 3,
-          "median_total_tokens": 10071.0,
-          "median_output_tokens": 500.0,
-          "median_sonnet_usd": 0.019038,
-          "median_provider_usd": 0.000628,
+          "median_total_tokens": 9940.0,
+          "median_output_tokens": 498.0,
+          "median_sonnet_usd": 0.018524,
+          "median_provider_usd": 0.000614,
           "all_runs_summary": [
             {
-              "total_tokens": 10071,
-              "output_tokens": 500,
-              "sonnet_cached_usd": 0.019038,
+              "total_tokens": 12763,
+              "output_tokens": 634,
+              "sonnet_cached_usd": 0.022326,
+              "turns": 6,
+              "failed_shells": 0,
+              "facts": "3/3"
+            },
+            {
+              "total_tokens": 9940,
+              "output_tokens": 498,
+              "sonnet_cached_usd": 0.018524,
               "turns": 5,
               "failed_shells": 0,
               "facts": "3/3"
             },
             {
-              "total_tokens": 7517,
-              "output_tokens": 414,
-              "sonnet_cached_usd": 0.016293,
+              "total_tokens": 7516,
+              "output_tokens": 413,
+              "sonnet_cached_usd": 0.016278,
               "turns": 4,
+              "failed_shells": 0,
+              "facts": "3/3"
+            }
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 5,
+          "elapsed_s": 6.62,
+          "prompt_tokens": 10339,
+          "output_tokens": 516,
+          "total_tokens": 10855,
+          "provider_usd": 0.000665,
+          "sonnet_cached_usd": 0.020026,
+          "shell_calls_count": 4,
+          "failed_shells": 0,
+          "pipes_or_filters": 4,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 0,
+          "raw_recalls": 0,
+          "facts_passed": 3,
+          "facts_total": 3,
+          "missing_facts": [],
+          "shell_calls": [
+            {
+              "command": "curl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 20 \"crate\" | head -n 20\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'\ncurl -sL \"https://doc.rust-lang.org/cargo/reference/manifest.html\" | grep -A 10 \"required\" | grep -E \"name|version\"",
+              "executed": "curl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 20 \"crate\" | head -n 20\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'\ncurl -sL \"https://doc.rust-lang.org/cargo/reference/manifest.html\" | grep -A 10 \"required\" | grep -E \"name|version\"",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 5172
+            },
+            {
+              "command": "# Get exported functions for memchr\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z_]+' | head -n 2",
+              "executed": "# Get exported functions for memchr\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z_]+' | head -n 2",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 20
+            },
+            {
+              "command": "# Try to get more distinct functions\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z0-9_]+' | sort -u | head -n 5",
+              "executed": "# Try to get more distinct functions\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z0-9_]+' | sort -u | head -n 5",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 10
+            },
+            {
+              "command": "# The previous grep was too restrictive. Let's look for the function list in the HTML.\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 50 \"Functions\" | grep -oE 'href=\"fn\\.[a-z_]+\\.html\"' | head -n 5",
+              "executed": "# The previous grep was too restrictive. Let's look for the function list in the HTML.\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 50 \"Functions\" | grep -oE 'href=\"fn\\.[a-z_]+\\.html\"' | head -n 5",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 100
+            }
+          ],
+          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`memchr` crate**:\n    *   **Purpose**: Provides heavily optimized routines for string search primitives.\n    *   **Exported functions**: `memchr`, `memchr_iter`, `memrchr`, `memrchr_iter`.\n\n2.  **`serde_json` crate**:\n    *   **Newest version**: `1.0.138`\n    *   **Total downloads**: `1,755,555,555`\n\n3.  **Cargo manifest**:\n    *   **Require",
+          "runs_n": 3,
+          "median_total_tokens": 10855.0,
+          "median_output_tokens": 516.0,
+          "median_sonnet_usd": 0.020026,
+          "median_provider_usd": 0.000665,
+          "all_runs_summary": [
+            {
+              "total_tokens": 10855,
+              "output_tokens": 516,
+              "sonnet_cached_usd": 0.020026,
+              "turns": 5,
               "failed_shells": 0,
               "facts": "3/3"
             },
             {
-              "total_tokens": 12748,
-              "output_tokens": 619,
-              "sonnet_cached_usd": 0.022101,
-              "turns": 6,
+              "total_tokens": 10820,
+              "output_tokens": 500,
+              "sonnet_cached_usd": 0.019711,
+              "turns": 5,
+              "failed_shells": 0,
+              "facts": "3/3"
+            },
+            {
+              "total_tokens": 24990,
+              "output_tokens": 938,
+              "sonnet_cached_usd": 0.039481,
+              "turns": 9,
+              "failed_shells": 0,
+              "facts": "3/3"
+            }
+          ]
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 5,
+          "elapsed_s": 44.44,
+          "prompt_tokens": 10320,
+          "output_tokens": 500,
+          "total_tokens": 10820,
+          "provider_usd": 0.000656,
+          "sonnet_cached_usd": 0.019711,
+          "shell_calls_count": 4,
+          "failed_shells": 0,
+          "pipes_or_filters": 4,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 0,
+          "raw_recalls": 0,
+          "facts_passed": 3,
+          "facts_total": 3,
+          "missing_facts": [],
+          "shell_calls": [
+            {
+              "command": "curl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 20 \"crate\" | head -n 20\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'\ncurl -sL \"https://doc.rust-lang.org/cargo/reference/manifest.html\" | grep -A 10 \"required\" | grep -E \"name|version\"",
+              "executed": "curl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 20 \"crate\" | head -n 20\ncurl -sL \"https://crates.io/api/v1/crates/serde_json\" | jq '{newest_version: .crate.newest_version, downloads: .crate.downloads}'\ncurl -sL \"https://doc.rust-lang.org/cargo/reference/manifest.html\" | grep -A 10 \"required\" | grep -E \"name|version\"",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 5172
+            },
+            {
+              "command": "# Get exported functions for memchr\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z_]+' | head -n 2",
+              "executed": "# Get exported functions for memchr\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z_]+' | head -n 2",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 20
+            },
+            {
+              "command": "# Get more unique functions for memchr\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z0-9_]+' | sort -u | head -n 5",
+              "executed": "# Get more unique functions for memchr\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z0-9_]+' | sort -u | head -n 5",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 10
+            },
+            {
+              "command": "# Try to find functions in the documentation page\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'href=\"fn\\.[a-z_]+\\.html\"' | head -n 5",
+              "executed": "# Try to find functions in the documentation page\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'href=\"fn\\.[a-z_]+\\.html\"' | head -n 5",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 100
+            }
+          ],
+          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`memchr` crate**:\n    *   **Purpose**: Provides heavily optimized routines for string search primitives.\n    *   **Exported functions**: `memchr`, `memchr_iter`, `memrchr`, `memrchr_iter` (among others).\n\n2.  **`serde_json` crate**:\n    *   **Newest version**: `1.0.138`\n    *   **Total downloads**: `1,065,555,558`\n\n3.  **Cargo manifest**:\n  ",
+          "runs_n": 3,
+          "median_total_tokens": 10820.0,
+          "median_output_tokens": 500.0,
+          "median_sonnet_usd": 0.019711,
+          "median_provider_usd": 0.000656,
+          "all_runs_summary": [
+            {
+              "total_tokens": 10857,
+              "output_tokens": 532,
+              "sonnet_cached_usd": 0.020213,
+              "turns": 5,
+              "failed_shells": 0,
+              "facts": "3/3"
+            },
+            {
+              "total_tokens": 10820,
+              "output_tokens": 500,
+              "sonnet_cached_usd": 0.019711,
+              "turns": 5,
+              "failed_shells": 0,
+              "facts": "3/3"
+            },
+            {
+              "total_tokens": 10820,
+              "output_tokens": 500,
+              "sonnet_cached_usd": 0.019711,
+              "turns": 5,
               "failed_shells": 0,
               "facts": "3/3"
             }
@@ -888,10 +832,198 @@
       "id": "unknown_json_needle",
       "title": "Unknown-Schema 110 KB JSON Needle Search",
       "modes": {
+        "tkr": {
+          "mode": "tkr",
+          "turns": 7,
+          "elapsed_s": 105.16,
+          "prompt_tokens": 12122,
+          "output_tokens": 230,
+          "total_tokens": 12352,
+          "provider_usd": 0.000663,
+          "sonnet_cached_usd": 0.019403,
+          "shell_calls_count": 5,
+          "failed_shells": 0,
+          "pipes_or_filters": 0,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 1,
+          "raw_recalls": 0,
+          "facts_passed": 3,
+          "facts_total": 3,
+          "missing_facts": [],
+          "shell_calls": [
+            {
+              "command": "ls -F",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-10221547 tkr ls -F",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 23
+            },
+            {
+              "command": "ls -F\nls -F ./",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-10221547 tkr ls -F\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-10221547 tkr ls -F ./",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 46
+            },
+            {
+              "command": "cat fleet_dump.json",
+              "executed": "cat fleet_dump.json",
+              "hook_rewritten": false,
+              "post_compacted": true,
+              "exit_code": 0,
+              "out_bytes": 6456
+            },
+            {
+              "command": "grep -C 5 \"degraded\" fleet_dump.json",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-10221547 tkr grep -C 5 \"degraded\" fleet_dump.json",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 334
+            },
+            {
+              "command": "grep -A 10 \"node-c17-19\" fleet_dump.json",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-10221547 tkr grep -A 10 \"node-c17-19\" fleet_dump.json",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 370
+            }
+          ],
+          "final_answer_preview": "The degraded node found in `fleet_dump.json` is:\n\n*   **node_id**: `node-c17-19`\n*   **last_error**: `OOM_GUARD_TRIPPED`\n*   **maintenance_token**: `MNT-9482-DELTA`",
+          "runs_n": 3,
+          "median_total_tokens": 12352.0,
+          "median_output_tokens": 230.0,
+          "median_sonnet_usd": 0.019403,
+          "median_provider_usd": 0.000663,
+          "all_runs_summary": [
+            {
+              "total_tokens": 12352,
+              "output_tokens": 230,
+              "sonnet_cached_usd": 0.019403,
+              "turns": 7,
+              "failed_shells": 0,
+              "facts": "3/3"
+            },
+            {
+              "total_tokens": 15962,
+              "output_tokens": 263,
+              "sonnet_cached_usd": 0.021164,
+              "turns": 8,
+              "failed_shells": 0,
+              "facts": "3/3"
+            },
+            {
+              "total_tokens": 8746,
+              "output_tokens": 194,
+              "sonnet_cached_usd": 0.017157,
+              "turns": 6,
+              "failed_shells": 0,
+              "facts": "3/3"
+            }
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 8,
+          "elapsed_s": 58.84,
+          "prompt_tokens": 26721,
+          "output_tokens": 265,
+          "total_tokens": 26986,
+          "provider_usd": 0.001255,
+          "sonnet_cached_usd": 0.034113,
+          "shell_calls_count": 5,
+          "failed_shells": 0,
+          "pipes_or_filters": 0,
+          "harness_spills": 1,
+          "grep_calls": 1,
+          "read_calls": 1,
+          "raw_recalls": 0,
+          "facts_passed": 3,
+          "facts_total": 3,
+          "missing_facts": [],
+          "shell_calls": [
+            {
+              "command": "ls -F",
+              "executed": "ls -F",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 23
+            },
+            {
+              "command": "ls -F\nls -F ./",
+              "executed": "ls -F\nls -F ./",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 46
+            },
+            {
+              "command": "cat fleet_dump.json",
+              "executed": "cat fleet_dump.json",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 214205
+            },
+            {
+              "command": "grep -B 5 \"degraded\" fleet_dump.json",
+              "executed": "grep -B 5 \"degraded\" fleet_dump.json",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 145
+            },
+            {
+              "command": "grep -A 10 -B 5 \"node-c17-19\" fleet_dump.json",
+              "executed": "grep -A 10 -B 5 \"node-c17-19\" fleet_dump.json",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 452
+            }
+          ],
+          "final_answer_preview": "The degraded node is `node-c17-19`. Its details are:\n\n*   **node_id**: `node-c17-19`\n*   **last_error**: `OOM_GUARD_TRIPPED`\n*   **maintenance_token**: `MNT-9482-DELTA`",
+          "runs_n": 3,
+          "median_total_tokens": 26986.0,
+          "median_output_tokens": 265.0,
+          "median_sonnet_usd": 0.034113,
+          "median_provider_usd": 0.001255,
+          "all_runs_summary": [
+            {
+              "total_tokens": 4029,
+              "output_tokens": 195,
+              "sonnet_cached_usd": 0.007594,
+              "turns": 6,
+              "failed_shells": 0,
+              "facts": "3/3"
+            },
+            {
+              "total_tokens": 27511,
+              "output_tokens": 267,
+              "sonnet_cached_usd": 0.03499,
+              "turns": 8,
+              "failed_shells": 0,
+              "facts": "3/3"
+            },
+            {
+              "total_tokens": 26986,
+              "output_tokens": 265,
+              "sonnet_cached_usd": 0.034113,
+              "turns": 8,
+              "failed_shells": 0,
+              "facts": "3/3"
+            }
+          ]
+        },
         "prompt_only": {
           "mode": "prompt_only",
           "turns": 5,
-          "elapsed_s": 4.92,
+          "elapsed_s": 185.55,
           "prompt_tokens": 3849,
           "output_tokens": 175,
           "total_tokens": 4024,
@@ -949,10 +1081,10 @@
           "median_provider_usd": 0.000249,
           "all_runs_summary": [
             {
-              "total_tokens": 5188,
-              "output_tokens": 223,
-              "sonnet_cached_usd": 0.008888,
-              "turns": 6,
+              "total_tokens": 4024,
+              "output_tokens": 175,
+              "sonnet_cached_usd": 0.007592,
+              "turns": 5,
               "failed_shells": 0,
               "facts": "3/3"
             },
@@ -969,210 +1101,6 @@
               "output_tokens": 175,
               "sonnet_cached_usd": 0.007592,
               "turns": 5,
-              "failed_shells": 0,
-              "facts": "3/3"
-            }
-          ]
-        },
-        "raw": {
-          "mode": "raw",
-          "turns": 7,
-          "elapsed_s": 112.02,
-          "prompt_tokens": 5038,
-          "output_tokens": 231,
-          "total_tokens": 5269,
-          "provider_usd": 0.000309,
-          "sonnet_cached_usd": 0.00913,
-          "shell_calls_count": 5,
-          "failed_shells": 0,
-          "pipes_or_filters": 0,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 1,
-          "raw_recalls": 0,
-          "facts_passed": 3,
-          "facts_total": 3,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "ls -F",
-              "executed": "ls -F",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 23
-            },
-            {
-              "command": "ls -l fleet_dump.json",
-              "executed": "ls -l fleet_dump.json",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 58
-            },
-            {
-              "command": "head -n 20 fleet_dump.json",
-              "executed": "head -n 20 fleet_dump.json",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 529
-            },
-            {
-              "command": "grep -C 5 \"degraded\" fleet_dump.json",
-              "executed": "grep -C 5 \"degraded\" fleet_dump.json",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 334
-            },
-            {
-              "command": "grep -A 10 \"node-c17-19\" fleet_dump.json",
-              "executed": "grep -A 10 \"node-c17-19\" fleet_dump.json",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 370
-            }
-          ],
-          "final_answer_preview": "The degraded node has been identified with the following details:\n\n*   **node_id**: `node-c17-19`\n*   **last_error**: `OOM_GUARD_TRIPPED`\n*   **maintenance_token**: `MNT-9482-DELTA`",
-          "runs_n": 3,
-          "median_total_tokens": 5269.0,
-          "median_output_tokens": 231.0,
-          "median_sonnet_usd": 0.00913,
-          "median_provider_usd": 0.000309,
-          "all_runs_summary": [
-            {
-              "total_tokens": 5269,
-              "output_tokens": 231,
-              "sonnet_cached_usd": 0.00913,
-              "turns": 7,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 5008,
-              "output_tokens": 222,
-              "sonnet_cached_usd": 0.008461,
-              "turns": 7,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 33659,
-              "output_tokens": 292,
-              "sonnet_cached_usd": 0.037119,
-              "turns": 9,
-              "failed_shells": 0,
-              "facts": "3/3"
-            }
-          ]
-        },
-        "tkr": {
-          "mode": "tkr",
-          "turns": 9,
-          "elapsed_s": 198.55,
-          "prompt_tokens": 14824,
-          "output_tokens": 295,
-          "total_tokens": 15119,
-          "provider_usd": 0.000706,
-          "sonnet_cached_usd": 0.018881,
-          "shell_calls_count": 7,
-          "failed_shells": 0,
-          "pipes_or_filters": 0,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 1,
-          "raw_recalls": 0,
-          "facts_passed": 3,
-          "facts_total": 3,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "ls -F",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-6174757 tkr ls -F",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 23
-            },
-            {
-              "command": "ls -F\nls -F ./",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-6174757 tkr ls -F\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-6174757 tkr ls -F ./",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 46
-            },
-            {
-              "command": "cat fleet_dump.json",
-              "executed": "cat fleet_dump.json",
-              "hook_rewritten": false,
-              "post_compacted": true,
-              "exit_code": 0,
-              "out_bytes": 4150
-            },
-            {
-              "command": "grep -r \"degraded\" .",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-6174757 tkr grep -r \"degraded\" .",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 125
-            },
-            {
-              "command": "grep -C 5 \"degraded\" ./spill/post_bash-9f2072edb3233177.raw",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-6174757 tkr grep -C 5 \"degraded\" ./spill/post_bash-9f2072edb3233177.raw",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 334
-            },
-            {
-              "command": "grep -C 5 \"degraded\" ./fleet_dump.json",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-6174757 tkr grep -C 5 \"degraded\" ./fleet_dump.json",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 334
-            },
-            {
-              "command": "grep -A 10 \"degraded\" ./fleet_dump.json",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-6174757 tkr grep -A 10 \"degraded\" ./fleet_dump.json",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 341
-            }
-          ],
-          "final_answer_preview": "The degraded node has been identified with the following details:\n\n*   **node_id**: `node-c17-19`\n*   **last_error**: `OOM_GUARD_TRIPPED`\n*   **maintenance_token**: `MNT-9482-DELTA`",
-          "runs_n": 3,
-          "median_total_tokens": 15119.0,
-          "median_output_tokens": 295.0,
-          "median_sonnet_usd": 0.018881,
-          "median_provider_usd": 0.000706,
-          "all_runs_summary": [
-            {
-              "total_tokens": 15119,
-              "output_tokens": 295,
-              "sonnet_cached_usd": 0.018881,
-              "turns": 9,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 9307,
-              "output_tokens": 221,
-              "sonnet_cached_usd": 0.014707,
-              "turns": 7,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 15307,
-              "output_tokens": 306,
-              "sonnet_cached_usd": 0.019602,
-              "turns": 9,
               "failed_shells": 0,
               "facts": "3/3"
             }

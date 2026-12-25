@@ -305,7 +305,7 @@ fn shrink_heaviest_array(
 
 /// Retains `keep` items from `arr`, prioritizing statistical outlier objects (items whose
 /// categorical/boolean/rare-presence fields deviate from the array's majority) while
-/// preserving original array order and always keeping index `0` for schema context.
+/// preserving original array order and keeping index `0` for schema context when `keep >= 2`.
 ///
 /// Purely domain-agnostic: uses value-frequency surprisal with zero hardcoded field names.
 fn retain_high_signal_items(arr: &mut Vec<Value>, keep: usize) {
@@ -313,7 +313,7 @@ fn retain_high_signal_items(arr: &mut Vec<Value>, keep: usize) {
     if keep >= n {
         return;
     }
-    if keep <= 1 || n <= 2 {
+    if keep == 0 || n <= 1 {
         arr.truncate(keep);
         return;
     }
@@ -380,7 +380,7 @@ fn retain_high_signal_items(arr: &mut Vec<Value>, keep: usize) {
     }
 
     let mut scores: Vec<(usize, usize)> = Vec::new(); // (score, idx)
-    for (idx, obs) in item_obs.iter().enumerate().skip(1) {
+    for (idx, obs) in item_obs.iter().enumerate() {
         let mut score = 0usize;
         for (p, v) in obs {
             if rare_paths.contains(p.as_str()) {
@@ -401,23 +401,30 @@ fn retain_high_signal_items(arr: &mut Vec<Value>, keep: usize) {
         return;
     }
 
-    // Always keep index 0; fill up to `keep - 1` slots with highest-scoring outliers, then head.
     scores.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     let mut selected: Vec<usize> = Vec::with_capacity(keep);
-    selected.push(0);
-    let max_outliers = if keep >= 3 { keep - 1 } else { 1 };
-    for (_, idx) in scores.into_iter().take(max_outliers) {
-        if selected.len() >= keep {
-            break;
+    if keep == 1 {
+        // When trimmed to a single representative item and a clear outlier exists,
+        // keep the highest-scoring outlier rather than blindly discarding it for index 0.
+        selected.push(scores[0].1);
+    } else {
+        // Always keep index 0 for schema context; fill remaining slots with top outliers, then head.
+        selected.push(0);
+        for (_, idx) in scores {
+            if selected.len() >= keep {
+                break;
+            }
+            if !selected.contains(&idx) {
+                selected.push(idx);
+            }
         }
-        selected.push(idx);
-    }
-    for idx in 1..n {
-        if selected.len() >= keep {
-            break;
-        }
-        if !selected.contains(&idx) {
-            selected.push(idx);
+        for idx in 1..n {
+            if selected.len() >= keep {
+                break;
+            }
+            if !selected.contains(&idx) {
+                selected.push(idx);
+            }
         }
     }
     selected.sort_unstable();
@@ -527,10 +534,14 @@ fn find_best_array<'a>(
                 cur_path.pop();
             }
             let mut my_trimmable = max_trimmable_child;
-            // Skip container arrays only when a trimmable child array already holds >=50% of their weight.
+            // Prefer trimming multi-element inner arrays when a small outer array (<= 4 items)
+            // still has trimmable children (so `[first, outlier]` keeps both parents while
+            // trimming their inner lists), or when a single child holds > 50% of this array's weight.
             if arr.len() > 1 {
                 my_trimmable = my_trimmable.max(subtree_bytes);
-                if max_trimmable_child <= subtree_bytes / 2 {
+                let prefer_inner = max_trimmable_child > subtree_bytes / 2
+                    || (arr.len() <= 4 && max_trimmable_child > 0);
+                if !prefer_inner {
                     let score = (subtree_bytes, depth);
                     if score > *best_score {
                         *best_score = score;
