@@ -1,7 +1,5 @@
-//! Phase 2 offline regression tests:
-//! - 100% MIT `PostToolUse` compaction (MCP JSON, WebFetch HTML, never mutates `Read`)
-//! - `tkr recall` v2 `--json-path` extraction
-//! - Local `.raw` recall-rate tracking in `stats.tsv`
+//! Offline tests for `PostToolUse` compaction and secret redaction,
+//! `tkr recall --json-path`, and recall-rate tracking in `stats.tsv`.
 
 use std::fs;
 
@@ -288,4 +286,105 @@ fn multi_harness_posthook_adapters_emit_exact_contracts() {
     let redacted_out = posthook::handle_claude_post(&secret_bash).expect("redacts leaked token");
     assert!(redacted_out.contains("[REDACTED:GITHUB_TOKEN]"));
     assert!(!redacted_out.contains("ghp_abcd"));
+}
+
+#[test]
+fn claude_post_preserves_bash_object_and_mcp_block_shapes() {
+    // Claude Code 2.1.358 sends Bash `tool_response` as an object (#163).
+    let noisy_log: String = (0..300)
+        .map(|i| {
+            format!(
+                "2026-12-25 10:00:{:02} INFO worker heartbeat ok id={i}\n",
+                i % 60
+            )
+        })
+        .collect();
+    let bash_obj = json!({
+        "tool_name": "Bash",
+        "session_id": "bash-obj-1",
+        "cwd": "/tmp",
+        "tool_input": { "command": "python3 gen.py" },
+        "tool_response": {
+            "stdout": noisy_log,
+            "stderr": "warning: keep stderr verbatim",
+            "interrupted": false,
+            "isImage": false,
+            "bashEditDiff": { "changedFiles": ["src/main.rs"] }
+        }
+    });
+    let out = posthook::handle_claude_post(&bash_obj).expect("compacts Bash object stdout");
+    let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let updated = &parsed["hookSpecificOutput"]["updatedToolOutput"];
+    assert!(
+        updated.is_object(),
+        "updatedToolOutput must remain an object"
+    );
+    assert!(
+        updated["stdout"].as_str().unwrap().len() < noisy_log.len(),
+        "stdout should be compacted"
+    );
+    assert_eq!(updated["stderr"], "warning: keep stderr verbatim");
+    assert_eq!(updated["interrupted"], false);
+    assert_eq!(updated["isImage"], false);
+    assert_eq!(updated["bashEditDiff"]["changedFiles"][0], "src/main.rs");
+
+    // Secret redaction works inside Bash object stdout while preserving shape.
+    let secret_obj = json!({
+        "tool_name": "Bash",
+        "tool_input": { "command": "env" },
+        "tool_response": {
+            "stdout": "TOKEN=ghp_abcdefghijklmnopqrstuvwxyz123456\n",
+            "stderr": "",
+            "interrupted": false,
+            "isImage": false
+        }
+    });
+    let redacted_raw = posthook::handle_claude_post(&secret_obj).expect("redacts object stdout");
+    let redacted_parsed: serde_json::Value = serde_json::from_str(&redacted_raw).unwrap();
+    let redacted_out = &redacted_parsed["hookSpecificOutput"]["updatedToolOutput"];
+    assert!(redacted_out.is_object());
+    assert!(
+        redacted_out["stdout"]
+            .as_str()
+            .unwrap()
+            .contains("[REDACTED:GITHUB_TOKEN]")
+    );
+    assert!(
+        !redacted_out["stdout"]
+            .as_str()
+            .unwrap()
+            .contains("ghp_abcd")
+    );
+    assert_eq!(redacted_out["interrupted"], false);
+
+    // Bash metadata object without string `stdout` passes through untouched.
+    let no_stdout = json!({
+        "tool_name": "Bash",
+        "tool_input": { "command": "true" },
+        "tool_response": { "interrupted": true, "isImage": false }
+    });
+    assert!(posthook::handle_claude_post(&no_stdout).is_none());
+
+    // MCP content-block array preserves array and block shape.
+    let big_items: Vec<serde_json::Value> = (0..120)
+        .map(|i| json!({ "id": i, "name": format!("item-{i}"), "empty": null, "note": "padding text" }))
+        .collect();
+    let raw_mcp_json = serde_json::to_string(&big_items).unwrap();
+    let mcp_blocks = json!({
+        "tool_name": "mcp__github__list_items",
+        "tool_response": [
+            { "type": "text", "text": raw_mcp_json }
+        ]
+    });
+    let mcp_raw = posthook::handle_claude_post(&mcp_blocks).expect("compacts MCP text block");
+    let mcp_parsed: serde_json::Value = serde_json::from_str(&mcp_raw).unwrap();
+    let updated_blocks = mcp_parsed["hookSpecificOutput"]["updatedToolOutput"]
+        .as_array()
+        .expect("MCP updatedToolOutput stays an array");
+    assert_eq!(updated_blocks.len(), 1);
+    assert_eq!(updated_blocks[0]["type"], "text");
+    let compacted_text = updated_blocks[0]["text"].as_str().unwrap();
+    assert!(compacted_text.len() < raw_mcp_json.len());
+    assert!(compacted_text.contains("item-0"));
+    assert!(!compacted_text.contains("\"empty\""));
 }

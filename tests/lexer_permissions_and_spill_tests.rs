@@ -1,8 +1,5 @@
-//! Phase 1 offline regression tests:
-//! - POSIX shell lexer & command-substitution safety
-//! - Claude Code permission-rule guard (Deny > Defer > Ask > Allow > Default)
-//! - Deterministic content-addressed `.raw` spill filenames
-//! - `base64-elide` across JSON, Markdown/HTML, logs, and UTF-8 boundaries
+//! Offline tests for the shell lexer, Claude Code permission guard,
+//! content-addressed `.raw` spill filenames, and base64 folding.
 
 use std::fs;
 use std::path::PathBuf;

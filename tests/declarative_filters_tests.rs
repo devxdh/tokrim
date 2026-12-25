@@ -1,4 +1,4 @@
-//! Phase 3 offline tests for MIT declarative TOML filters and `tkr trust`.
+//! Offline tests for declarative TOML filters and `tkr trust`.
 
 use std::fs;
 

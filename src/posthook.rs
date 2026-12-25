@@ -54,7 +54,8 @@ pub fn handle_claude_post_with_stats(val: &Value) -> Option<String> {
 
 fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     let tool_name = val.get("tool_name").and_then(Value::as_str)?;
-    let raw_text = extract_response_text(val.get("tool_response")?)?;
+    let tool_response = val.get("tool_response")?;
+    let (raw_text, target) = extract_claude_response(tool_name, tool_response)?;
     let cmd = val
         .get("tool_input")
         .and_then(|ti| ti.get("command"))
@@ -64,7 +65,7 @@ fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
 
     let updated = compact_post_payload(tool_name, cmd, &raw_text, sid, cwd, record_stats)?;
-    Some(build_claude_post_response(updated))
+    Some(build_claude_post_response(tool_response, target, updated))
 }
 
 /// Handles a GitHub Copilot CLI `postToolUse` payload (`modifiedResult.textResultForLlm`).
@@ -376,11 +377,94 @@ fn handle_post_bash(
     Some(final_text)
 }
 
-fn build_claude_post_response(updated: String) -> String {
+/// Tracks which field or slot was extracted from Claude Code's `tool_response` so
+/// `updatedToolOutput` preserves the tool's original output shape.
+enum ClaudeResponseTarget {
+    PlainString,
+    ObjectField(&'static str),
+    ContentBlockText(usize),
+    RawJson,
+}
+
+fn extract_claude_response(
+    tool_name: &str,
+    resp: &Value,
+) -> Option<(String, ClaudeResponseTarget)> {
+    if let Some(s) = resp.as_str() {
+        return Some((s.to_string(), ClaudeResponseTarget::PlainString));
+    }
+    if let Some(obj) = resp.as_object() {
+        let is_shell = matches!(
+            tool_name,
+            "Bash" | "bash" | "PowerShell" | "powershell" | "exec" | "shell" | "run_shell_command"
+        );
+        let fields: &[&'static str] = if is_shell {
+            &["stdout"]
+        } else {
+            &["stdout", "content", "body", "result"]
+        };
+        for &field in fields {
+            if let Some(s) = obj.get(field).and_then(Value::as_str) {
+                return Some((s.to_string(), ClaudeResponseTarget::ObjectField(field)));
+            }
+        }
+        // Do not stringify shell metadata objects when no string `stdout` is present.
+        if is_shell {
+            return None;
+        }
+        return serde_json::to_string(resp)
+            .ok()
+            .map(|s| (s, ClaudeResponseTarget::RawJson));
+    }
+    if let Some(arr) = resp.as_array() {
+        if let Some((idx, text)) = arr.iter().enumerate().find_map(|(i, item)| {
+            let is_text = item.get("type").and_then(Value::as_str) == Some("text");
+            let text = item.get("text").and_then(Value::as_str)?;
+            is_text.then_some((i, text))
+        }) {
+            return Some((
+                text.to_string(),
+                ClaudeResponseTarget::ContentBlockText(idx),
+            ));
+        }
+        return serde_json::to_string(resp)
+            .ok()
+            .map(|s| (s, ClaudeResponseTarget::RawJson));
+    }
+    None
+}
+
+fn build_claude_post_response(
+    original: &Value,
+    target: ClaudeResponseTarget,
+    updated: String,
+) -> String {
+    let output_value = match target {
+        ClaudeResponseTarget::PlainString => Value::String(updated),
+        ClaudeResponseTarget::ObjectField(field) => {
+            let mut cloned = original.clone();
+            if let Some(map) = cloned.as_object_mut() {
+                map.insert(field.to_string(), Value::String(updated));
+            }
+            cloned
+        }
+        ClaudeResponseTarget::ContentBlockText(idx) => {
+            let mut cloned = original.clone();
+            if let Some(item) = cloned.as_array_mut().and_then(|arr| arr.get_mut(idx))
+                && let Some(map) = item.as_object_mut()
+            {
+                map.insert("text".to_string(), Value::String(updated));
+            }
+            cloned
+        }
+        ClaudeResponseTarget::RawJson => {
+            serde_json::from_str::<Value>(&updated).unwrap_or(Value::String(updated))
+        }
+    };
     json!({
         "hookSpecificOutput": {
             "hookEventName": "PostToolUse",
-            "updatedToolOutput": updated,
+            "updatedToolOutput": output_value,
         }
     })
     .to_string()

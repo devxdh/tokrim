@@ -1,4 +1,4 @@
-//! Phase 4 offline tests for `tkr discover`.
+//! Offline tests for `tkr discover`.
 
 use std::fs;
 
