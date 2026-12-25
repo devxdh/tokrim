@@ -536,6 +536,59 @@ def render_agent_eval_table(eval_tasks: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def render_readme_hero_table(
+    prompt_eval: dict[str, Any] | None,
+    eval_tasks: list[dict[str, Any]],
+    nap_eval: dict[str, Any] | None,
+    tools: list[dict[str, Any]],
+) -> str:
+    if not prompt_eval:
+        return "_No benchmark results found._"
+    ps = _prompt_eval_stats(prompt_eval)
+    a = ps["agg"]
+    raw_tok = a["raw"]["tokens"]
+    raw_usd = a["raw"]["usd"]
+    pr_usd = a["prompt_only"]["usd"]
+    tkr_usd = a["tkr"]["usd"]
+
+    def delta_pct(base: float, val: float) -> str:
+        if base <= 0:
+            return "0.0%"
+        diff = (val - base) * 100.0 / base
+        return f"{diff:+.1f}%"
+
+    usd_vs_pr = (pr_usd - tkr_usd) * 100.0 / pr_usd if pr_usd > 0 else 0.0
+    lines = [
+        f"| Mode ({ps['tasks_n']} coding tasks, {ps['runs_per_mode']} runs each) | Total Tokens | Est. Cost | Median / Task | Turns | Accuracy |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        f"| `raw` (no tool) | {raw_tok:,} | ${raw_usd:.4f} | ${a['raw']['median_usd']:.4f} | {a['raw']['turns']} | {a['raw']['facts_passed']}/{a['raw']['facts_total']} |",
+        f"| `prompt_only` (tell agent to filter) | {a['prompt_only']['tokens']:,} ({delta_pct(raw_tok, a['prompt_only']['tokens'])}) | ${pr_usd:.4f} ({delta_pct(raw_usd, pr_usd)}) | ${a['prompt_only']['median_usd']:.4f} | {a['prompt_only']['turns']} | {a['prompt_only']['facts_passed']}/{a['prompt_only']['facts_total']} |",
+        f"| **`tkr`** | **{a['tkr']['tokens']:,} ({delta_pct(raw_tok, a['tkr']['tokens'])})** | **${tkr_usd:.4f} ({delta_pct(raw_usd, tkr_usd)})** | **${a['tkr']['median_usd']:.4f}** | **{a['tkr']['turns']}** | **{a['tkr']['facts_passed']}/{a['tkr']['facts_total']}** |",
+        "",
+        f"- **{usd_vs_pr:.1f}% lower est. cost than `prompt_only`** (`p={ps['wilcoxon_p']:.4f}`, [full task logs](./reports/prompt_vs_tkr.md)).",
+    ]
+    if nap_eval:
+        ns = _nap_stats(nap_eval)
+        lines.append(
+            f"- **Same-action check:** **{ns['passed']}/{ns['total']} ({ns['pct']:.0f}%)** exact next-step match vs `raw` with **{pct_str(ns['raw_tokens'], ns['tkr_tokens'])}** fewer prompt tokens ([nap_eval.md](./reports/nap_eval.md))."
+        )
+    if tools:
+        tot_n = sum(_tool_totals(d)[0] for d in tools)
+        tot_raw = sum(_tool_totals(d)[1] for d in tools)
+        tot_tkr = sum(_tool_totals(d)[3] for d in tools)
+        rtk_hint = ""
+        if eval_tasks:
+            ae = _agent_eval_stats(eval_tasks)["agg"]
+            rtk_hint = (
+                f" · **{pct_str(ae['rtk']['tokens'], ae['tkr']['tokens'])}** fewer tokens than `rtk` "
+                f"([comparison below](#full-benchmark-and-switching-from-rtk))"
+            )
+        lines.append(
+            f"- **Single-command cuts:** **{pct_str(tot_raw, tot_tkr)}** smaller output across {tot_n} commands ([REPORT.md](./REPORT.md)){rtk_hint}."
+        )
+    return "\n".join(lines)
+
+
 def render_readme_agent_eval(eval_tasks: list[dict[str, Any]]) -> str:
     if not eval_tasks:
         return "_No agent_eval results found. Run `make eval` to generate them._"
@@ -688,7 +741,8 @@ def sync_all(check_only: bool = False) -> int:
         "TKR_TOOL_LINKS": render_tool_links(tools),
     }
     readme_updates: dict[str, str] = {
-        "TKR_README_BENCH_SUMMARY": overview_table,
+        "TKR_README_BENCH_SUMMARY": render_readme_hero_table(prompt_eval, eval_tasks, nap_eval, tools),
+        "TKR_README_AGENT_EVAL": render_readme_agent_eval(eval_tasks),
         "TKR_README_BENCH_TABLE": render_readme_bench_table(tools),
     }
 
