@@ -85,6 +85,27 @@ pub fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "code_outline",
+            "description": "Extract compact symbol declarations with 1-indexed line numbers for a source file (or a bounded directory symbol map) so you can do targeted line-range reads without reading whole files.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "File or directory path to outline or map."
+                    },
+                    "max_symbols": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500,
+                        "description": "Maximum symbols (for files) or files (for directories) to return."
+                    }
+                },
+                "required": ["path"],
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "stats",
             "description": "Return tokrim's read-only byte, token, and .raw spill savings as JSON.",
             "inputSchema": {
@@ -116,8 +137,34 @@ pub fn dispatch_tool(name: &str, args: &Map<String, Value>) -> Result<Value, (i6
     match name {
         "run_compact" => Ok(call_run_compact(args)),
         "recall_raw" => Ok(call_recall_raw(args)),
+        "code_outline" => Ok(call_code_outline(args)),
         "stats" => Ok(call_stats(args)),
         other => Err((-32602, format!("unknown tool: {other}"))),
+    }
+}
+
+fn call_code_outline(args: &Map<String, Value>) -> Value {
+    let Some(raw_path) = args.get("path").and_then(Value::as_str) else {
+        return tool_text("missing required string parameter `path`".to_string(), true);
+    };
+    if raw_path.is_empty() || raw_path.contains('\0') {
+        return tool_text("invalid `path` parameter".to_string(), true);
+    }
+    let cap = args
+        .get("max_symbols")
+        .and_then(Value::as_u64)
+        .map(|n| (n as usize).clamp(1, 500));
+    let p = Path::new(raw_path);
+    if p.is_dir() {
+        match crate::outline::render_repo_map(p, 4, cap.unwrap_or(60), 4096, false) {
+            Ok(text) => tool_text(text, false),
+            Err(e) => tool_text(format!("code_outline failed: {e}"), true),
+        }
+    } else {
+        match crate::outline::outline_file(p, cap.unwrap_or(120)) {
+            Ok(o) => tool_text(crate::outline::format_file_outline(&o), false),
+            Err(e) => tool_text(format!("code_outline failed: {e}"), true),
+        }
     }
 }
 

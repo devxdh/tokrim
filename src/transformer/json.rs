@@ -25,11 +25,13 @@ pub struct JsonCapReport {
     pub output: Vec<u8>,
     /// Trimmed array entries as `(json_path, original_len, kept_len)`.
     pub truncated: Vec<(String, usize, usize)>,
+    /// Sampled object keys for each truncated array of objects `(json_path, keys)`.
+    pub truncated_schemas: Vec<(String, Vec<String>)>,
 }
 
 impl JsonCapReport {
     /// Formats a concise summary suitable for a `stderr` spill pointer
-    /// (e.g. `truncated .versions 247->12`).
+    /// (e.g. `truncated .versions 247->12 (keys: id, name; recall --json-path .versions)`).
     pub fn format_summary(&self) -> Option<String> {
         if self.truncated.is_empty() {
             return None;
@@ -37,7 +39,16 @@ impl JsonCapReport {
         let mut parts = Vec::with_capacity(self.truncated.len().min(4));
         for (path, orig, kept) in self.truncated.iter().take(3) {
             let label = if path.is_empty() { "$" } else { path.as_str() };
-            parts.push(format!("{label} {orig}->{kept}"));
+            let keys_hint = self
+                .truncated_schemas
+                .iter()
+                .find(|(p, _)| p == path)
+                .filter(|(_, ks)| !ks.is_empty())
+                .map(|(_, ks)| format!(" [keys: {}]", ks.join(",")));
+            match keys_hint {
+                Some(h) => parts.push(format!("{label} {orig}->{kept}{h}")),
+                None => parts.push(format!("{label} {orig}->{kept}")),
+            }
         }
         let extra = self.truncated.len().saturating_sub(3);
         if extra > 0 {
@@ -144,6 +155,7 @@ pub fn cap_json_value_with_report(
 ) -> serde_json::Result<JsonCapReport> {
     let mut out = serde_json::to_vec(val)?;
     let mut truncated: Vec<(String, usize, usize)> = Vec::new();
+    let mut truncated_schemas: Vec<(String, Vec<String>)> = Vec::new();
     while out.len() > max_bytes {
         let excess = out.len().saturating_sub(max_bytes);
         // Reserve room for `_tkr_truncated:true` so adding the marker doesn't trigger an extra pass.
@@ -152,12 +164,16 @@ pub fn cap_json_value_with_report(
         } else {
             0
         };
-        let Some((path, orig_len, new_len)) = shrink_heaviest_array(val, excess + reserve) else {
+        let Some((path, orig_len, new_len, keys)) = shrink_heaviest_array(val, excess + reserve)
+        else {
             break;
         };
         if let Some(entry) = truncated.iter_mut().find(|(p, _, _)| p == &path) {
             entry.2 = new_len;
         } else {
+            if !keys.is_empty() {
+                truncated_schemas.push((path.clone(), keys));
+            }
             truncated.push((path, orig_len, new_len));
         }
         out = serde_json::to_vec(val)?;
@@ -167,11 +183,32 @@ pub fn cap_json_value_with_report(
         && max_bytes > 32
     {
         map.insert("_tkr_truncated".to_string(), Value::Bool(true));
+        if !truncated_schemas.is_empty() && max_bytes >= 512 {
+            let mut schema_obj = serde_json::Map::new();
+            for (path, keys) in truncated_schemas.iter().take(3) {
+                let label = if path.is_empty() { "$" } else { path.as_str() };
+                schema_obj.insert(
+                    label.to_string(),
+                    Value::Array(keys.iter().cloned().map(Value::String).collect()),
+                );
+            }
+            map.insert("_tkr_schema".to_string(), Value::Object(schema_obj));
+        }
         let marked = serde_json::to_vec(map)?;
         if marked.len() <= max_bytes {
             return Ok(JsonCapReport {
                 output: marked,
                 truncated,
+                truncated_schemas,
+            });
+        }
+        map.remove("_tkr_schema");
+        let marked_min = serde_json::to_vec(map)?;
+        if marked_min.len() <= max_bytes {
+            return Ok(JsonCapReport {
+                output: marked_min,
+                truncated,
+                truncated_schemas,
             });
         }
         map.remove("_tkr_truncated");
@@ -179,13 +216,17 @@ pub fn cap_json_value_with_report(
     Ok(JsonCapReport {
         output: out,
         truncated,
+        truncated_schemas,
     })
 }
 
 /// Finds the best multi-element array to trim by preferring leaf/inner arrays that
 /// dominate byte size (so a small outer wrapper like `[{"meta":...}, {"versions":[300]}]`
 /// isn't truncated before its inner `versions` array).
-fn shrink_heaviest_array(val: &mut Value, excess_bytes: usize) -> Option<(String, usize, usize)> {
+fn shrink_heaviest_array(
+    val: &mut Value,
+    excess_bytes: usize,
+) -> Option<(String, usize, usize, Vec<String>)> {
     let mut best_score = (0usize, 0usize); // (weight, depth)
     let mut best_weight = 0usize;
     let mut best_path = Vec::new();
@@ -217,6 +258,23 @@ fn shrink_heaviest_array(val: &mut Value, excess_bytes: usize) -> Option<(String
     if orig_len <= 1 {
         return None;
     }
+    // Sample up to 8 top-level keys from array objects for schema sketching.
+    let mut sample_keys: Vec<String> = Vec::new();
+    for item in arr.iter().take(5) {
+        if let Value::Object(obj) = item {
+            for k in obj.keys() {
+                if !sample_keys.contains(k) {
+                    sample_keys.push(k.clone());
+                    if sample_keys.len() >= 8 {
+                        break;
+                    }
+                }
+            }
+        }
+        if sample_keys.len() >= 8 {
+            break;
+        }
+    }
     // Proportional shrink converges in 1-2 serializations instead of halving repeatedly.
     let target_bytes = best_weight.saturating_sub(excess_bytes);
     let prop_keep = if best_weight > 0 {
@@ -226,7 +284,7 @@ fn shrink_heaviest_array(val: &mut Value, excess_bytes: usize) -> Option<(String
     };
     let keep = prop_keep.max(1).min(orig_len - 1);
     arr.truncate(keep);
-    Some((path_label, orig_len, keep))
+    Some((path_label, orig_len, keep, sample_keys))
 }
 
 #[derive(Clone, Copy)]

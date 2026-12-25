@@ -1355,3 +1355,73 @@ LAST SEEN   TYPE      REASON   OBJECT         MESSAGE\n\
     assert!(!gj_out.contains("mergeable_state"), "got: {gj_out}");
     assert!(gj_out.contains("\"title\":\"hi\""), "got: {gj_out}");
 }
+
+#[test]
+fn logs_fold_vendor_stack_frames_and_drain_lite_templates_while_keeping_errors() {
+    use tokrim::transformer::logs::LogsTransformer;
+
+    let mut raw =
+        String::from("TypeError: boom in user handler\n    at myApp (src/handler.ts:42:9)\n");
+    for i in 0..6 {
+        raw.push_str(&format!(
+            "    at Router.handle (node_modules/express/lib/router.js:{i}:5)\n"
+        ));
+    }
+    raw.push_str("    at main (src/server.ts:10:1)\n");
+    for i in 1..=8 {
+        raw.push_str(&format!("INFO processed shard {i}/8 in {}ms\n", i * 10));
+    }
+    raw.push_str("ERROR failed on shard 9 in 90ms\n");
+    raw.push_str("ERROR failed on shard 10 in 100ms\n");
+    raw.push_str("ERROR failed on shard 11 in 110ms\n");
+    raw.push_str("ERROR failed on shard 12 in 120ms\n");
+
+    let res = LogsTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "pipe",
+            args: &[],
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("src/handler.ts:42:9"), "{out}");
+    assert!(out.contains("src/server.ts:10:1"), "{out}");
+    assert!(out.contains("internal/vendor frame lines folded"), "{out}");
+    assert!(!out.contains("router.js:3:5"), "{out}");
+    assert!(out.contains("INFO processed shard 1/8"), "{out}");
+    assert!(out.contains("similar lines"), "{out}");
+    assert!(out.contains("INFO processed shard 8/8"), "{out}");
+    // Error lines are NEVER collapsed by Drain-lite template dedup.
+    for n in 9..=12 {
+        assert!(out.contains(&format!("ERROR failed on shard {n}")), "{out}");
+    }
+}
+
+#[test]
+fn diff_large_multi_file_prepends_compact_file_index() {
+    use tokrim::transformer::diff::DiffTransformer;
+
+    let mut raw = String::new();
+    for i in 0..4 {
+        raw.push_str(&format!(
+            "diff --git a/src/mod_{i}.rs b/src/mod_{i}.rs\n\
+             index 1111111..2222222 100644\n\
+             --- a/src/mod_{i}.rs\n\
+             +++ b/src/mod_{i}.rs\n\
+             @@ -1,2 +1,2 @@\n"
+        ));
+        for j in 0..80 {
+            raw.push_str(&format!("+let line_{i}_{j} = \"{}\";\n", "x".repeat(55)));
+        }
+    }
+    let res = DiffTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["diff"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.starts_with("[tkr: diff index (4 files): "), "{out}");
+    assert!(out.contains("src/mod_3.rs (+80/-0)"), "{out}");
+}

@@ -309,3 +309,73 @@ fn hook_marker_does_not_reach_the_wrapped_command() {
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[]");
 }
+
+#[test]
+fn antigravity_hook_binds_conversation_id_and_skips_tiny_noops() {
+    let (code, stdout) = run_hook_bin(
+        "antigravity",
+        r#"{"conversationId":"conv-42","toolCall":{"name":"run_command","args":{"CommandLine":"cargo test --locked 2>&1"}}}"#,
+    );
+    assert_eq!(code, 0);
+    let val: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(val["decision"], "allow");
+    assert_eq!(
+        val["overwrite"]["CommandLine"],
+        "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=conv-42 tkr cargo test --locked 2>&1"
+    );
+
+    // Ultra-short low-yield commands skip overwrite so Antigravity's ~18-token notice isn't added.
+    let (code2, stdout2) = run_hook_bin(
+        "antigravity",
+        r#"{"conversationId":"conv-42","toolCall":{"name":"run_command","args":{"CommandLine":"git branch"}}}"#,
+    );
+    assert_eq!(code2, 0);
+    let val2: Value = serde_json::from_str(&stdout2).unwrap();
+    assert_eq!(val2["decision"], "allow");
+    assert!(val2.get("overwrite").is_none());
+}
+
+#[test]
+fn claude_powershell_hook_uses_cross_platform_flags_and_cli_hook_flag_works() {
+    let (code, stdout) = run_hook_bin(
+        "claude",
+        r#"{"tool_name":"PowerShell","session_id":"ps-9","tool_input":{"command":"cargo test --locked","timeout":60000}}"#,
+    );
+    assert_eq!(code, 0);
+    let val: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(
+        val["hookSpecificOutput"]["updatedInput"]["command"],
+        "tkr --hook --session ps-9 cargo test --locked"
+    );
+    assert_eq!(val["hookSpecificOutput"]["updatedInput"]["timeout"], 60000);
+
+    // Verify `tkr --hook --session ...` actually bypasses the regular-file stdout guard.
+    let dir = temp_home("cli-hook-flag");
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&dir)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(dir.join("untracked.txt"), "x").unwrap();
+    let out_path = dir.join("out.txt");
+    let status = Command::new(env!("CARGO_BIN_EXE_tkr"))
+        .args(["--hook", "--session", "ps-9", "git", "status"])
+        .current_dir(&dir)
+        .env("LC_ALL", "C")
+        .env("HOME", &dir)
+        .env("TOKRIM_SPILL_DIR", dir.join("spill"))
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .env_remove("TOKRIM_BYPASS")
+        .env_remove("TOKRIM_HOOK")
+        .stdout(fs::File::create(&out_path).unwrap())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let out_str = fs::read_to_string(&out_path).unwrap();
+    assert!(out_str.contains("untracked.txt"), "{out_str}");
+    assert!(!out_str.contains("(use \"git add"), "{out_str}");
+    let _ = fs::remove_dir_all(&dir);
+}

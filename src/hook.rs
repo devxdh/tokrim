@@ -49,6 +49,26 @@ pub fn run_hook(args: &[String]) -> i32 {
                 println!("{out}");
             }
         }
+        "post-copilot" => {
+            if let Some(out) = crate::posthook::handle_copilot_post(&val, true) {
+                println!("{out}");
+            }
+        }
+        "post-cursor" => {
+            if let Some(out) = crate::posthook::handle_cursor_post(&val, true) {
+                println!("{out}");
+            }
+        }
+        "post-openclaw" => {
+            if let Some(out) = crate::posthook::handle_openclaw_post(&val, true) {
+                println!("{out}");
+            }
+        }
+        "post-pi" => {
+            if let Some(out) = crate::posthook::handle_pi_post(&val, true) {
+                println!("{out}");
+            }
+        }
         "cursor" => handle_cursor(&val),
         "codex" => handle_codex(&val),
         "gemini" => handle_gemini(&val),
@@ -56,7 +76,7 @@ pub fn run_hook(args: &[String]) -> i32 {
         "cline" => handle_cline(&val),
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, claude, post, cursor, codex, gemini, copilot, or cline)",
+                "tkr hook: unknown target '{}' (expected antigravity, claude, post, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
                 other
             );
             return 2;
@@ -102,7 +122,8 @@ fn handle_antigravity(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &format!("{HOOK_ENV}=1 "))
+        && !is_tiny_antigravity_noop(original)
+        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
     {
         let out = json!({
             "decision": "allow",
@@ -116,9 +137,30 @@ fn handle_antigravity(val: &Value) {
     println!("{{\"decision\":\"allow\"}}");
 }
 
-/// Handles Claude Code `PreToolUse` JSON (`tool_input.command`) and prints
-/// `hookSpecificOutput.updatedInput` when a rewrite applies.
+/// Skips ultra-short, predictably tiny commands on Antigravity where the harness's own
+/// ~18-token `"A pre-tool hook changed the arguments..."` notice outweighs any savings.
+fn is_tiny_antigravity_noop(cmd: &str) -> bool {
+    let trimmed = cmd.trim();
+    if trimmed.contains("&&") || trimmed.contains(';') || trimmed.contains('\n') {
+        return false;
+    }
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    match words.as_slice() {
+        ["git", "branch"] => true,
+        ["ls"] => true,
+        ["ls", path] if !path.starts_with('-') => true,
+        _ => false,
+    }
+}
+
+/// Handles Claude Code `PreToolUse` JSON (`tool_input.command`) for `Bash` and `PowerShell`,
+/// printing `hookSpecificOutput.updatedInput` when a rewrite applies.
 fn handle_claude(val: &Value) {
+    let tool_name = val
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .unwrap_or("Bash");
+    let is_powershell = tool_name.eq_ignore_ascii_case("PowerShell");
     let cmd = val
         .get("tool_input")
         .and_then(|ti| ti.get("command"))
@@ -137,20 +179,14 @@ fn handle_claude(val: &Value) {
             return;
         }
 
-        // Claude Code captures output in a file, which `tkr` must not take for a user redirect.
-        let mut env_prefix = format!("{HOOK_ENV}=1 ");
-        // Bind Claude Code's session_id so repeat-run dedup isolates parallel sessions cleanly.
-        if let Some(sid) = val.get("session_id").and_then(Value::as_str)
-            && !sid.is_empty()
-            && sid.len() <= 64
-            && sid
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        {
-            env_prefix.push_str(&format!("TOKRIM_SESSION_ID={sid} "));
-        }
+        let rewritten = if is_powershell {
+            rewrite_command_with_tkr_flags(original, &hook_cli_flags(val))
+        } else {
+            // Claude Code captures output in a file, which `tkr` must not take for a user redirect.
+            rewrite_command_with_env(original, &hook_env_prefix(val))
+        };
 
-        if let Some(rewritten) = rewrite_command_with_env(original, &env_prefix) {
+        if let Some(rewritten) = rewritten {
             // `updatedInput` replaces the whole tool input, so keep `timeout`, `run_in_background`, etc.
             let mut updated_input = val["tool_input"].clone();
             updated_input["command"] = Value::String(rewritten);
@@ -170,23 +206,40 @@ fn handle_claude(val: &Value) {
     }
 }
 
-/// Builds `TOKRIM_HOOK=1 [TOKRIM_SESSION_ID=<sid> ]` from a hook payload's optional `session_id`/`sessionId`.
-fn hook_env_prefix(val: &Value) -> String {
-    let mut prefix = format!("{HOOK_ENV}=1 ");
+/// Extracts a safe session identifier (`session_id`, `sessionId`, or Antigravity `conversationId`).
+fn extract_safe_session_id(val: &Value) -> Option<&str> {
     let sid = val
         .get("session_id")
         .or_else(|| val.get("sessionId"))
-        .and_then(Value::as_str);
-    if let Some(sid) = sid
-        && !sid.is_empty()
+        .or_else(|| val.get("conversationId"))
+        .and_then(Value::as_str)?;
+    if !sid.is_empty()
         && sid.len() <= 64
         && sid
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     {
+        Some(sid)
+    } else {
+        None
+    }
+}
+
+/// Builds `TOKRIM_HOOK=1 [TOKRIM_SESSION_ID=<sid> ]` for POSIX shells.
+fn hook_env_prefix(val: &Value) -> String {
+    let mut prefix = format!("{HOOK_ENV}=1 ");
+    if let Some(sid) = extract_safe_session_id(val) {
         prefix.push_str(&format!("TOKRIM_SESSION_ID={sid} "));
     }
     prefix
+}
+
+/// Builds cross-platform `--hook [--session <sid>]` CLI flags for PowerShell/non-POSIX shells.
+fn hook_cli_flags(val: &Value) -> String {
+    match extract_safe_session_id(val) {
+        Some(sid) => format!("--hook --session {sid}"),
+        None => "--hook".to_string(),
+    }
 }
 
 /// Handles Cursor `beforeShellExecution` JSON (`command`) and prints
@@ -324,6 +377,16 @@ pub fn rewrite_command(cmd: &str) -> Option<String> {
 /// Same as [`rewrite_command`], with `env_prefix` (`"KEY=VAL "`) in front of each `tkr` call.
 /// Before the whole chain, the variables would only reach its first command.
 fn rewrite_command_with_env(cmd: &str, env_prefix: &str) -> Option<String> {
+    rewrite_command_inner(cmd, env_prefix, "")
+}
+
+/// Same as [`rewrite_command`], injecting `tkr_flags` (`"--hook --session ..."`) after `tkr`
+/// instead of a POSIX `KEY=VAL` prefix (safe for Windows PowerShell).
+fn rewrite_command_with_tkr_flags(cmd: &str, tkr_flags: &str) -> Option<String> {
+    rewrite_command_inner(cmd, "", tkr_flags)
+}
+
+fn rewrite_command_inner(cmd: &str, env_prefix: &str, tkr_flags: &str) -> Option<String> {
     let trimmed = cmd.trim();
     if trimmed.is_empty() {
         return None;
@@ -331,14 +394,18 @@ fn rewrite_command_with_env(cmd: &str, env_prefix: &str) -> Option<String> {
 
     let segments = lexer::split_rewrite_chains(trimmed)?;
     if segments.len() == 1 {
-        return rewrite_single_command(segments[0].0).map(|r| format!("{env_prefix}{r}"));
+        let (seg, _, rewritable) = segments[0];
+        if !rewritable {
+            return None;
+        }
+        return rewrite_single_command(seg, tkr_flags).map(|r| format!("{env_prefix}{r}"));
     }
 
     let mut out = String::with_capacity(trimmed.len() + 16);
     let mut changed = false;
-    for (seg, sep) in segments {
+    for (seg, sep, rewritable) in segments {
         let seg_trimmed = seg.trim();
-        if seg_trimmed.is_empty() {
+        if seg_trimmed.is_empty() || !rewritable {
             out.push_str(seg);
             out.push_str(sep);
             continue;
@@ -346,7 +413,7 @@ fn rewrite_command_with_env(cmd: &str, env_prefix: &str) -> Option<String> {
         let leading = &seg[..seg.len() - seg.trim_start().len()];
         let trailing = &seg[seg.trim_end().len()..];
         out.push_str(leading);
-        if let Some(rewritten) = rewrite_single_command(seg_trimmed) {
+        if let Some(rewritten) = rewrite_single_command(seg_trimmed, tkr_flags) {
             out.push_str(env_prefix);
             out.push_str(&rewritten);
             changed = true;
@@ -362,7 +429,7 @@ fn rewrite_command_with_env(cmd: &str, env_prefix: &str) -> Option<String> {
 
 /// Rewrites a single shell command (no unquoted chaining operators) to `tkr ...`
 /// when it matches an allowlisted read-only/compactable tool invocation.
-fn rewrite_single_command(trimmed: &str) -> Option<String> {
+fn rewrite_single_command(trimmed: &str, tkr_flags: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
@@ -385,7 +452,13 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         }
     }
     let env_tokens = &tokens[..env_end];
-    let cmd_tokens = &tokens[env_end..];
+    // Strip harmless fd-merge tokens (`2>&1`, `1>&2`) before tool allowlist/bypass checks;
+    // the original text (including `2>&1`) is preserved verbatim in the rewritten command.
+    let cmd_tokens: Vec<String> = tokens[env_end..]
+        .iter()
+        .filter(|t| !matches!(t.as_str(), "2>&1" | "1>&2"))
+        .cloned()
+        .collect();
     let first = cmd_tokens.first()?.as_str();
 
     // Never touch commands already prefixed with `tkr` (including path/Windows `.exe` forms).
@@ -426,6 +499,12 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         return None;
     }
 
+    let tkr_head = if tkr_flags.is_empty() {
+        "tkr".to_string()
+    } else {
+        format!("tkr {tkr_flags}")
+    };
+
     if env_end > 0 {
         let mut prefix_end = 0usize;
         let mut rem = trimmed;
@@ -444,7 +523,7 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         } else {
             after_env
         };
-        return Some(format!("{env_prefix} tkr {rest}"));
+        return Some(format!("{env_prefix} {tkr_head} {rest}"));
     }
 
     let rest = if first_name.eq_ignore_ascii_case("rtk") {
@@ -463,5 +542,5 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
     } else {
         trimmed
     };
-    Some(format!("tkr {}", rest))
+    Some(format!("{tkr_head} {rest}"))
 }

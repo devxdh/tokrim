@@ -4,17 +4,21 @@
 //! (`$(...)` / backticks), redirects, and shell wrappers (`sh -c`, `bash -c`) so
 //! quoted strings like `git commit -m "fix && status"` are never split on operators.
 
-/// Splits `cmd` on unquoted `&&` and `;` operators into `(segment, separator)` pairs.
+/// Splits `cmd` on unquoted `&&`, `;`, and newline (`\n` / `\r\n`) operators into
+/// `(segment, separator, rewritable)` triples.
 ///
-/// Returns `None` if any unsafe shell construct is present:
-/// - unquoted pipes (`|`, `||`), redirects (`>`, `<`), background (`&`), newlines,
-///   subshells (`(`, `)`), or backticks
-/// - command substitution (`$(...)` or backticks) even inside double quotes
-/// - unclosed quotes or trailing unescaped backslash
-pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str)>> {
+/// - Harmless fd-merges (`2>&1`, `1>&2`) keep a segment rewritable.
+/// - Single pipes (`|`) or file redirects (`>`, `<`, `>>`) mark only **that** segment
+///   non-rewritable so clean sibling segments in an `&&`/`;` chain still benefit.
+/// - Returns `None` if any unsafe whole-command shell construct is present:
+///   - `||` fallback operators, heredocs (`<<`), background (`&`), subshells (`(`, `)`),
+///     command substitution (`$(...)` or backticks), line continuation (`\\\n`),
+///     unclosed quotes, or shell control-flow blocks (`if`/`for`/`while`/`case`/`{`).
+pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str, bool)>> {
     let bytes = cmd.as_bytes();
-    let mut parts = Vec::new();
+    let mut parts: Vec<(&str, &str, bool)> = Vec::new();
     let mut seg_start = 0usize;
+    let mut seg_rewritable = true;
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
@@ -51,25 +55,62 @@ pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str)>> {
 
         match b {
             b'\\' => {
-                // Reject line continuation (`\\\n`) on the rewrite path so wrapped commands defer safely.
-                if bytes.get(idx + 1) == Some(&b'\n') {
+                // Reject line continuation (`\\\n` / `\\\r\n`) so wrapped commands defer safely.
+                if bytes.get(idx + 1) == Some(&b'\n')
+                    || (bytes.get(idx + 1) == Some(&b'\r') && bytes.get(idx + 2) == Some(&b'\n'))
+                {
                     return None;
                 }
                 escaped = true;
             }
             b'\'' => in_single = true,
             b'"' => in_double = true,
-            b'|' | b'>' | b'<' | b'\n' | b'\r' | b'(' | b')' | b'`' => return None,
+            b'(' | b')' | b'`' | b'{' | b'}' => return None,
             b'$' if bytes.get(idx + 1) == Some(&b'(') => return None,
+            b'<' => {
+                // Reject heredocs (`<<`) across the whole command; single `<` only skips this segment.
+                if bytes.get(idx + 1) == Some(&b'<') {
+                    return None;
+                }
+                seg_rewritable = false;
+            }
+            b'>' => {
+                if is_harmless_fd_merge(bytes, idx) {
+                    idx += 3;
+                    continue;
+                }
+                seg_rewritable = false;
+            }
+            b'|' => {
+                // Keep `||` fallback chains untouched as a whole; single pipe only skips this segment.
+                if bytes.get(idx + 1) == Some(&b'|') {
+                    return None;
+                }
+                seg_rewritable = false;
+            }
             b';' => {
-                parts.push((&cmd[seg_start..idx], ";"));
+                parts.push((&cmd[seg_start..idx], ";", seg_rewritable));
                 seg_start = idx + 1;
+                seg_rewritable = true;
+            }
+            b'\r' if bytes.get(idx + 1) == Some(&b'\n') => {
+                parts.push((&cmd[seg_start..idx], "\r\n", seg_rewritable));
+                idx += 2;
+                seg_start = idx;
+                seg_rewritable = true;
+                continue;
+            }
+            b'\n' => {
+                parts.push((&cmd[seg_start..idx], "\n", seg_rewritable));
+                seg_start = idx + 1;
+                seg_rewritable = true;
             }
             b'&' => {
                 if bytes.get(idx + 1) == Some(&b'&') {
-                    parts.push((&cmd[seg_start..idx], "&&"));
+                    parts.push((&cmd[seg_start..idx], "&&", seg_rewritable));
                     idx += 2;
                     seg_start = idx;
+                    seg_rewritable = true;
                     continue;
                 }
                 return None;
@@ -83,8 +124,62 @@ pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str)>> {
         return None;
     }
 
-    parts.push((&cmd[seg_start..], ""));
+    parts.push((&cmd[seg_start..], "", seg_rewritable));
+
+    // Reject multi-segment shell control-flow blocks (`if`/`for`/`while`/`case`/`function`).
+    if parts.len() > 1
+        && parts
+            .iter()
+            .any(|(seg, _, _)| has_shell_control_keyword(seg))
+    {
+        return None;
+    }
+
     Some(parts)
+}
+
+/// Returns true when `bytes[idx]` (`>`) is part of a standalone `2>&1` or `1>&2` fd-merge.
+fn is_harmless_fd_merge(bytes: &[u8], idx: usize) -> bool {
+    if idx == 0 || idx + 2 >= bytes.len() {
+        return false;
+    }
+    let src_fd = bytes[idx - 1];
+    let amp = bytes[idx + 1];
+    let dst_fd = bytes[idx + 2];
+    if amp != b'&' || !matches!((src_fd, dst_fd), (b'2', b'1') | (b'1', b'2')) {
+        return false;
+    }
+    let before_ok = idx == 1
+        || bytes[idx - 2].is_ascii_whitespace()
+        || matches!(bytes[idx - 2], b';' | b'&' | b'\n' | b'\r');
+    let after_ok = idx + 3 == bytes.len()
+        || bytes[idx + 3].is_ascii_whitespace()
+        || matches!(bytes[idx + 3], b';' | b'&' | b'\n' | b'\r');
+    before_ok && after_ok
+}
+
+fn has_shell_control_keyword(seg: &str) -> bool {
+    let trimmed = seg.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return trimmed.starts_with('#');
+    }
+    let first = trimmed.split_whitespace().next().unwrap_or("");
+    matches!(
+        first,
+        "if" | "then"
+            | "else"
+            | "elif"
+            | "fi"
+            | "for"
+            | "while"
+            | "until"
+            | "do"
+            | "done"
+            | "case"
+            | "esac"
+            | "function"
+            | "select"
+    )
 }
 
 /// Returns true if `cmd` contains a backslash-newline line continuation outside single quotes.

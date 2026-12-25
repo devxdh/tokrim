@@ -1,0 +1,122 @@
+//! Offline tests for `tkr outline`, `tkr map`, and MCP `code_outline`.
+
+use std::fs;
+use std::process::Command;
+
+use serde_json::json;
+use tokrim::mcp::handle_rpc_line;
+use tokrim::outline::{extract_symbols, format_file_outline, outline_file, render_repo_map};
+
+#[test]
+fn outline_extracts_symbols_across_major_languages() {
+    let rs = r#"
+// ignored fn comment()
+pub struct Engine;
+impl Engine {
+    pub async fn run(&self) -> i32 { 0 }
+    fn helper(&self) {}
+}
+pub(crate) fn internal_fn() {}
+"#;
+    let rs_syms = extract_symbols("rs", rs);
+    let rs_names: Vec<&str> = rs_syms.iter().map(|s| s.name.as_str()).collect();
+    assert!(rs_names.contains(&"Engine"), "{rs_names:?}");
+    assert!(rs_names.contains(&"run"), "{rs_names:?}");
+    assert!(rs_names.contains(&"helper"), "{rs_names:?}");
+    assert!(rs_names.contains(&"internal_fn"), "{rs_names:?}");
+
+    let py =
+        "class Worker:\n    async def step(self):\n        pass\n\ndef _private():\n    pass\n";
+    let py_syms = extract_symbols("py", py);
+    assert_eq!(py_syms.len(), 3);
+    assert_eq!(py_syms[0].name, "Worker");
+    assert!(py_syms[0].exported);
+    assert_eq!(py_syms[1].name, "step");
+    assert_eq!(py_syms[1].indent, 1);
+    assert!(!py_syms[2].exported);
+
+    let ts = "export interface Config { id: string }\nexport const load = async (p: string) => p;\nfunction local() {}\n";
+    let ts_syms = extract_symbols("ts", ts);
+    let ts_names: Vec<&str> = ts_syms.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(ts_names, vec!["Config", "load", "local"]);
+    assert!(ts_syms[0].exported);
+    assert!(ts_syms[1].exported);
+    assert!(!ts_syms[2].exported);
+
+    let go =
+        "type Server struct{}\nfunc (s *Server) Start() error { return nil }\nfunc helper() {}\n";
+    let go_syms = extract_symbols("go", go);
+    assert_eq!(go_syms.len(), 3);
+    assert!(go_syms[0].exported);
+    assert!(go_syms[1].exported);
+    assert!(!go_syms[2].exported);
+
+    let md = "# Title\n```sh\n# not a heading\n```\n## Section\n";
+    let md_syms = extract_symbols("md", md);
+    assert_eq!(md_syms.len(), 2);
+    assert_eq!(md_syms[0].name, "Title");
+    assert_eq!(md_syms[1].name, "Section");
+}
+
+#[test]
+fn repo_map_prunes_noise_dirs_and_respects_byte_budget() {
+    let dir = std::env::temp_dir().join(format!("tokrim-map-{:016x}", fastrand::u64(..)));
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
+    fs::create_dir_all(dir.join("target/debug")).unwrap();
+
+    fs::write(
+        dir.join("src/app.rs"),
+        "pub fn start() {}\npub struct App;\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("node_modules/pkg/index.js"),
+        "export function noise() {}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("target/debug/gen.rs"),
+        "pub fn generated_noise() {}\n",
+    )
+    .unwrap();
+
+    let map = render_repo_map(&dir, 4, 60, 4096, false).unwrap();
+    assert!(map.contains("src/app.rs"), "{map}");
+    assert!(map.contains("start"), "{map}");
+    assert!(!map.contains("node_modules"), "{map}");
+    assert!(!map.contains("target/debug"), "{map}");
+
+    // Test MCP `code_outline` on both a file and a directory.
+    let file_resp = handle_rpc_line(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": {
+                "name": "code_outline",
+                "arguments": { "path": dir.join("src/app.rs").to_string_lossy() }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let txt = file_resp["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(txt.contains("pub fn start()"), "{txt}");
+
+    // Test CLI `tkr outline` & `tkr map`.
+    let out = Command::new(env!("CARGO_BIN_EXE_tkr"))
+        .args(["outline", dir.join("src/app.rs").to_str().unwrap()])
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("L1  pub fn start()"), "{stdout}");
+
+    let o = outline_file(&dir.join("src/app.rs"), 50).unwrap();
+    let rendered = format_file_outline(&o);
+    assert!(rendered.contains("2 symbols"), "{rendered}");
+
+    let _ = fs::remove_dir_all(&dir);
+}

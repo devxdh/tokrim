@@ -21,8 +21,12 @@ fn claude_hook_installs_and_removes_both_pre_and_post_tool_use() {
     assert_eq!(val["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
     assert_eq!(val["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
     assert_eq!(
+        val["hooks"]["PreToolUse"][0]["matcher"].as_str(),
+        Some("Bash|PowerShell")
+    );
+    assert_eq!(
         val["hooks"]["PostToolUse"][0]["matcher"].as_str(),
-        Some("Bash|mcp__.*|WebFetch")
+        Some("Bash|PowerShell|mcp__.*|WebFetch")
     );
 
     // Second apply is idempotent.
@@ -129,4 +133,16 @@ fn ls_recursive_prunes_noise_directories_and_keeps_source_files() {
     assert!(out.contains("main.rs"), "got:\n{out}");
     assert!(!out.contains("foo.o"), "got:\n{out}");
     assert!(out.contains("(hid target("), "got:\n{out}");
+}
+
+#[test]
+fn tiny_test_runner_output_passes_through_verbatim() {
+    use tokrim::router::Pipeline;
+    use tokrim::transformer::apply_pipeline_with_pointer;
+
+    let raw = b"    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s\n";
+    let args = vec!["check".to_string(), "--locked".to_string()];
+    let out = apply_pipeline_with_pointer(Pipeline::Cargo, "cargo", &args, raw.to_vec());
+    assert_eq!(out.bytes, raw);
+    assert!(!out.spilled);
 }

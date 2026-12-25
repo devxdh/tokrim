@@ -684,5 +684,18 @@ fn json_cap_trims_heaviest_array_by_bytes_and_reports_paths() {
     assert!(s_report.output.len() <= 2100);
     let s_parsed: Value = serde_json::from_slice(&s_report.output).unwrap();
     assert_eq!(s_parsed.as_array().unwrap().len(), 1);
-    assert_eq!(s_report.format_summary().unwrap(), "truncated $ 2->1");
+    assert_eq!(
+        s_report.format_summary().unwrap(),
+        "truncated $ 2->1 [keys: blobs]"
+    );
+
+    // 3. Object root with truncated array of objects includes `_tkr_schema`.
+    let items: Vec<Value> = (0..50)
+        .map(|i| json!({"id": i, "title": format!("Issue #{i} {}", "x".repeat(40)), "state": "open"}))
+        .collect();
+    let mut root_obj = json!({"items": items});
+    let r_report = cap_json_value_with_report(&mut root_obj, 1024).unwrap();
+    let r_parsed: Value = serde_json::from_slice(&r_report.output).unwrap();
+    assert_eq!(r_parsed["_tkr_truncated"], json!(true));
+    assert!(r_parsed["_tkr_schema"][".items"].is_array());
 }

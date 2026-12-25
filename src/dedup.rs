@@ -17,7 +17,17 @@ use std::io::{self, Write};
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+static CLI_SESSION_ID: OnceLock<String> = OnceLock::new();
+
+/// Sets a process-wide session identifier passed via `tkr --session <id>`.
+pub fn set_cli_session_id(session_id: String) {
+    if !session_id.is_empty() {
+        let _ = CLI_SESSION_ID.set(session_id);
+    }
+}
 
 use crate::router::Pipeline;
 use crate::spill;
@@ -60,9 +70,14 @@ impl DedupConfig {
         if toggle.as_deref() == Some("0") {
             return None;
         }
-        let session = std::env::var("TOKRIM_SESSION_ID")
-            .or_else(|_| std::env::var("CLAUDE_SESSION_ID"))
-            .ok()
+        let session = CLI_SESSION_ID
+            .get()
+            .cloned()
+            .or_else(|| {
+                std::env::var("TOKRIM_SESSION_ID")
+                    .or_else(|_| std::env::var("CLAUDE_SESSION_ID"))
+                    .ok()
+            })
             .filter(|s| !s.is_empty());
         let session_id = match (toggle.as_deref(), session) {
             (_, Some(id)) => id,

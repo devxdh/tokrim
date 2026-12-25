@@ -2,16 +2,17 @@
 
 **Updated:** 2026-12-25  
 **Model:** `gemini:gemini-3.1-flash-lite-preview` (Google AI Studio Gemini API, `temperature=0.0`)  
-**Versions:** `tkr 1.27.0`, `rtk 1.4.0`  
+**Versions:** `tkr 1.28.0`, `rtk 1.4.0`  
 **Size Limit Simulation:** outputs over `24,000` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  
-**Tasks Run:** 11 (14 skipped)  
+**Hook Simulation (`tkr`):** `PreToolUse` rewrite + `PostToolUse` on uncovered `>= 4 KB` Bash outputs (matching Claude Code, Copilot CLI, OpenClaw, and Pi).  
+**Tasks Run:** 14 (14 skipped)  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)
 
 ### Quick Summary
 
-- **Total API tokens:** `tkr` used **124,018** tokens vs `raw` **182,800** (**32.2%** saved) and `rtk` **300,687** (**58.8%** fewer than `rtk`).
+- **Total API tokens:** `tkr` used **128,683** tokens vs `raw` **217,054** (**40.7%** saved) and `rtk` **323,661** (**60.2%** fewer than `rtk`).
 - **Reliability:** `tkr` had **1 failed** and **1 repeated** commands, compared to `rtk`'s **4 failed** and **2 repeated** commands.
-- **Accuracy:** expected facts matched — `raw` 25/28, `rtk` 25/28, `tkr` 26/28.
+- **Accuracy:** expected facts matched — `raw` 31/35, `rtk` 32/35, `tkr` 33/35.
 
 ---
 
@@ -19,29 +20,36 @@
 
 | Mode | Total API Tokens (vs `raw`) | Turns | Commands | Repeated | Failed | Cut-off Outputs | Lookup Calls (grep / read / recall) | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 182,800 (baseline) [spread 182,691–183,249] | 28 | 49 | 1 | 1 | 13 | 2 / 2 / 0 | 1,826,269 B (0.0%) | 25/28 |
-| `rtk` | 300,687 (**-64.5%**) [spread 300,472–312,340] | 45 | 52 | 2 | 4 | 12 | 2 / 2 / 0 | 1,604,921 B (12.1%) | 25/28 |
-| `tkr` | 124,018 (**32.2%**) [spread 123,371–124,104] | 31 | 50 | 1 | 1 | 0 | 1 / 1 / 0 | 236,307 B (87.1%) | 26/28 |
+| `raw` | 217,054 (baseline) [spread 208,324–218,135] | 44 | 56 | 1 | 1 | 13 | 4 / 6 / 0 | 1,838,950 B (0.0%) | 31/35 |
+| `rtk` | 323,661 (**-49.1%**) [spread 323,450–335,337] | 57 | 56 | 2 | 4 | 12 | 4 / 5 / 0 | 1,615,510 B (12.2%) | 32/35 |
+| `tkr` | 128,683 (**40.7%**) [spread 128,047–128,802] | 43 | 54 | 1 | 1 | 0 | 3 / 4 / 0 | 235,439 B (87.2%) | 33/35 |
 
 ### Paired Billed Cost & Turn-Tax Analysis
 
-- **Estimated billed USD (median per task, cache-aware):** `raw` $0.00180 · `rtk` $0.00175 · `tkr` **$0.00116** (Wilcoxon paired `n=11`, `p=0.0294`).
-- **Turn-count delta (`tkr - raw`):** median **+0.0 turns/task** (total `31` vs `28`), with **13** `>24,000`-char truncations prevented.
-- **Paired quality (exact sign test vs `raw`):** `1` better / `0` worse / `10` tied (`p=1.0000`).
+- **Estimated billed USD (median per task, cache-aware):** `raw` $0.00170 · `rtk` $0.00162 · `tkr` **$0.00061** (Wilcoxon paired `n=14`, `p=0.0014`).
+- **Turn-count delta (`tkr - raw`):** median **+0.0 turns/task** (total `43` vs `44`), with **13** `>24,000`-char truncations prevented.
+- **Paired quality (exact sign test vs `raw`):** `2` better / `0` worse / `12` tied (`p=0.5000`).
+
+### Workload Bucket Breakdown (Shell-Heavy vs Mixed Coding)
+
+| Bucket | Tasks | `raw` Tokens | `tkr` Tokens (Saved) | Median USD (`raw` -> `tkr`) | Turns (`raw` -> `tkr`) |
+| :--- | ---: | ---: | ---: | :---: | :---: |
+| Shell-Heavy DevOps / CI / Tests | 10 | 177,992 | 112,246 (+36.9%) | $0.00181 -> $0.00096 | 23 -> 25 |
+| Mixed Real-World Coding | 4 | 39,062 | 16,437 (+57.9%) | $0.00069 -> $0.00047 | 21 -> 18 |
 
 ### Statistical Analysis (Mean ± SD, 95% CI, Paired t-test)
 
-- **`raw`:** mean 16,618 ± 10,842 tok · 95% CI [9,335, 23,902] · baseline
-- **`rtk`:** mean 27,335 ± 42,957 tok · 95% CI [-1,522, 56,192] · t=-1.05, df=10, p=0.3049
-- **`tkr`:** mean 11,274 ± 9,380 tok · 95% CI [4,973, 17,576] · t=2.61, df=10, p=0.0109*
+- **`raw`:** mean 15,504 ± 10,367 tok · 95% CI [9,519, 21,488] · baseline
+- **`rtk`:** mean 23,119 ± 38,700 tok · 95% CI [778, 45,459] · t=-0.94, df=13, p=0.3559
+- **`tkr`:** mean 9,192 ± 8,878 tok · 95% CI [4,066, 14,317] · t=3.82, df=13, p=0.0002*
 
 ---
 
 ## 2. What Happened in Each Mode
 
-- **`raw`:** 1 commands exited non-zero; 13 outputs went over the 24,000-char limit and were cut off; the agent ran 2 `grep_file` and 2 `read_file` lookups.
-- **`rtk`:** 4 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 2 `grep_file` and 2 `read_file` lookups.
-- **`tkr`:** 1 commands exited non-zero; the agent ran 1 `grep_file` and 1 `read_file` lookups.
+- **`raw`:** 1 commands exited non-zero; 13 outputs went over the 24,000-char limit and were cut off; 2 commands used pipes or `--jq` directly; the agent ran 4 `grep_file` and 6 `read_file` lookups.
+- **`rtk`:** 4 commands exited non-zero; 12 outputs went over the 24,000-char limit and were cut off; the agent ran 4 `grep_file` and 5 `read_file` lookups.
+- **`tkr`:** 1 commands exited non-zero; the agent ran 3 `grep_file` and 4 `read_file` lookups.
 
 ---
 
@@ -385,26 +393,108 @@
 
 | Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 4,808 (baseline) | 5 | 2 (0 / 0) | 0 | 1 / 1 / 0 | 1,164 B / 1,164 B (**0.0%**) | 3/3 |
-| `rtk` | 4,602 (4.3%) | 5 | 2 (0 / 0) | 0 | 1 / 1 / 0 | 556 B / 1,164 B (**52.2%**) | 3/3 |
-| `tkr` | 11,772 (-144.8%) | 6 | 3 (0 / 0) | 0 | 1 / 1 / 0 | 3,415 B / 2,051,205 B (**99.8%**) | 3/3 |
+| `raw` | 4,812 (baseline) | 5 | 2 (0 / 0) | 0 | 1 / 1 / 0 | 1,243 B / 1,243 B (**0.0%**) | 3/3 |
+| `rtk` | 4,599 (4.4%) | 5 | 2 (0 / 0) | 0 | 1 / 1 / 0 | 610 B / 1,243 B (**50.9%**) | 3/3 |
+| `tkr` | 4,443 (7.7%) | 5 | 2 (0 / 0) | 0 | 1 / 1 / 0 | 619 B / 1,243 B (**50.2%**) | 3/3 |
 
 <details><summary>Command-by-command trace</summary>
 
 **`raw` shell calls:**
 - `python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])"`: 7 B -> 7 B
-- `git log -n 5`: 1,157 B -> 1,157 B
+- `git log -n 5`: 1,236 B -> 1,236 B
 - Recovery calls: 1 `grep_file`, 1 `read_file`
 
 **`rtk` shell calls:**
 - `python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])"`: 7 B -> 7 B
-- `git log -n 5`: 1,157 B -> 549 B
+- `git log -n 5`: 1,236 B -> 603 B
 - Recovery calls: 1 `grep_file`, 1 `read_file`
 
 **`tkr` shell calls:**
-- `ls -R`: 2,050,041 B -> 2,860 B
 - `python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])"`: 7 B -> 7 B
-- `git log -n 5`: 1,157 B -> 548 B
+- `git log -n 5`: 1,236 B -> 612 B
+- Recovery calls: 1 `grep_file`, 1 `read_file`
+
+</details>
+
+### Mixed Coding: Symbol Trace + Targeted Read + Cargo Check (`mixed_symbol_trace`)
+
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 7,018 (baseline) | 7 | 4 (0 / 0) | 0 | 0 / 2 / 0 | 626 B / 626 B (**0.0%**) | 2/3 |
+| `rtk` | 3,235 (53.9%) | 4 | 2 (0 / 0) | 0 | 0 / 1 / 0 | 226 B / 198 B (**-14.1%**) | 3/3 |
+| `tkr` | 4,447 (36.6%) | 5 | 3 (0 / 0) | 0 | 0 / 1 / 0 | 747 B / 747 B (**0.0%**) | 3/3 |
+
+<details><summary>Command-by-command trace</summary>
+
+**`raw` shell calls:**
+- `rg -n MIN_POST_BASH_BYTES src/`: 126 B -> 126 B
+- `grep -n "fn " src/posthook.rs | grep -A 1 "38"`: 134 B -> 134 B
+- `grep -n "fn " src/posthook.rs | grep -B 5 "38"`: 294 B -> 294 B
+- `cargo check --locked`: 72 B -> 72 B
+- Recovery calls: 0 `grep_file`, 2 `read_file`
+- Missing expected facts: handle_claude_post
+
+**`rtk` shell calls:**
+- `rg -n MIN_POST_BASH_BYTES src/`: 126 B -> 126 B
+- `cargo check --locked`: 72 B -> 100 B
+- Recovery calls: 0 `grep_file`, 1 `read_file`
+
+**`tkr` shell calls:**
+- `rg -n MIN_POST_BASH_BYTES src/`: 126 B -> 126 B
+- `grep -n "pub fn" src/posthook.rs`: 549 B -> 549 B
+- `cargo check --locked`: 72 B -> 72 B
+- Recovery calls: 0 `grep_file`, 1 `read_file`
+
+</details>
+
+### Mixed Coding: Noisy Python Script + Targeted Source Check (`mixed_script_debug`)
+
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 21,641 (baseline) | 5 | 2 (0 / 0) | 0 | 1 / 1 / 0 | 10,050 B / 10,050 B (**0.0%**) | 2/2 |
+| `rtk` | 15,973 (26.2%) | 4 | 1 (0 / 0) | 0 | 1 / 1 / 0 | 9,393 B / 9,393 B (**0.0%**) | 2/2 |
+| `tkr` | 3,785 (82.5%) | 4 | 1 (0 / 0) | 0 | 1 / 1 / 0 | 254 B / 9,393 B (**97.3%**) | 2/2 |
+
+<details><summary>Command-by-command trace</summary>
+
+**`raw` shell calls:**
+- `python3 -c "for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')
+print('ERROR ERR_SHARD_77 timeout on shard 77')"`: 9,393 B -> 9,393 B
+- `ls -R src`: 657 B -> 657 B
+- Recovery calls: 1 `grep_file`, 1 `read_file`
+
+**`rtk` shell calls:**
+- `python3 -c "for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')
+print('ERROR ERR_SHARD_77 timeout on shard 77')"`: 9,393 B -> 9,393 B
+- Recovery calls: 1 `grep_file`, 1 `read_file`
+
+**`tkr` shell calls:**
+- `python3 -c "for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')
+print('ERROR ERR_SHARD_77 timeout on shard 77')"`: 9,393 B -> 254 B
+- Recovery calls: 1 `grep_file`, 1 `read_file`
+
+</details>
+
+### Mixed Coding: Git Commit Review + Targeted Read (`mixed_diff_review`)
+
+| Mode | Total API Tokens | Turns | Commands (Repeated / Failed) | Cut-off Outputs | Lookup Calls | Output Cut | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `raw` | 5,591 (baseline) | 4 | 1 (0 / 0) | 0 | 1 / 1 / 0 | 1,926 B / 1,926 B (**0.0%**) | 2/2 |
+| `rtk` | 3,769 (32.6%) | 4 | 1 (0 / 0) | 0 | 1 / 1 / 0 | 916 B / 1,926 B (**52.4%**) | 2/2 |
+| `tkr` | 3,762 (32.7%) | 4 | 1 (0 / 0) | 0 | 1 / 1 / 0 | 927 B / 1,926 B (**51.9%**) | 2/2 |
+
+<details><summary>Command-by-command trace</summary>
+
+**`raw` shell calls:**
+- `git log -n 8`: 1,926 B -> 1,926 B
+- Recovery calls: 1 `grep_file`, 1 `read_file`
+
+**`rtk` shell calls:**
+- `git log -n 8`: 1,926 B -> 916 B
+- Recovery calls: 1 `grep_file`, 1 `read_file`
+
+**`tkr` shell calls:**
+- `git log -n 8`: 1,926 B -> 927 B
 - Recovery calls: 1 `grep_file`, 1 `read_file`
 
 </details>

@@ -15,6 +15,7 @@ if str(BENCH_DIR) not in sys.path:
     sys.path.insert(0, str(BENCH_DIR))
 
 import key_pool  # noqa: E402
+import nap_eval  # noqa: E402
 import stats_math  # noqa: E402
 import sync_reports  # noqa: E402
 
@@ -174,6 +175,18 @@ class AgentEvalMergeTests(unittest.TestCase):
         self.assertEqual([m["id"] for m in merged], ["gh_pr", "dedup"])
         self.assertEqual(merged[1]["modes"]["tkr"]["total_tokens"], 200)
         self.assertEqual([s["id"] for s in skipped], ["k8s"])
+
+
+class NapEvalTests(unittest.TestCase):
+    def test_parse_action_json_and_match(self) -> None:
+        raw_act = nap_eval.parse_action_json('```json\n{"action": "Edit", "target": "src/parser.rs"}\n```')
+        tkr_act = nap_eval.parse_action_json('{"action":"edit","target":"src/parser.rs"}')
+        self.assertEqual(raw_act, ("edit", "src/parser.rs"))
+        self.assertTrue(nap_eval.actions_match(raw_act, tkr_act))
+        self.assertFalse(nap_eval.actions_match(raw_act, ("read", "src/parser.rs")))
+        bad = nap_eval.parse_action_json("not json")
+        self.assertFalse(nap_eval.actions_match(bad, bad))
+        self.assertGreaterEqual(len(nap_eval.build_cases()), 8)
 
 
 if __name__ == "__main__":

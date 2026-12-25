@@ -80,6 +80,8 @@ fn discover_replay_measures_delivered_savings_and_truncation_rescues() {
     assert_eq!(rp.truncations_prevented, 1);
     assert_eq!(rp.grew_count, 0);
     assert!(rp.delivered_after_chars < rp.delivered_raw_chars);
+    assert!(rp.weighted_after_chars < rp.weighted_raw_chars);
+    assert_eq!(rp.large_read_results, 0);
 
     let _ = fs::remove_dir_all(&dir);
 }

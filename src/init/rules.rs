@@ -7,16 +7,14 @@ use std::path::{Path, PathBuf};
 use super::hooks;
 
 pub(super) const RULE_BLOCK: &str = "\
-- **TKR for GitHub, GitLab, Kubernetes, Docker, Git, Pytest, Cargo, JS/TS Tools & HTTP:** Prefix `gh` (`pr`, `issue`, `run`, `workflow`, `release`, `repo`, `search`, `cache`, `label`, `status`, `gist list`, `api`), `glab` (`mr`, `issue`, `ci`, `release`, `repo`, `label`, `api`), `kubectl` (`get`, `describe`, `logs`, `events`, `top`, `explain`, `rollout`, `api-resources`), `docker` (`ps`, `images`, `logs`, `inspect`, `compose logs/ps`, `info`, `stats --no-stream`), `git` (`diff`, `show`, `log`, `status`, `branch`, `stash list/show`), `pytest`, `ruff` (`check`, `format --check`), `mypy`, `pip`/`pip3` (`list`, `install`), `uv` (`sync`, `pip list/install/check`), `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`), `go` (`test`, `build`, `vet`, `doc`), `golangci-lint`, `terraform`/`tofu` (`plan`, `validate`, `show`, `output`), `aws`/`gcloud`/`az` (read-only JSON), `mvn`/`gradle` (`test`, `compile`, `check`, `build`, `assemble*`, `lint*`, `test*UnitTest`), `ctest`, `make`, `ninja`, `vitest`, `jest`, `playwright test`, `bun` (`test`, `run`, `build`, `audit`, `outdated`, `install`), `bunx`, `node --test`, `tsc`, `eslint`, `oxlint`, `biome`, `prettier --check`, `oxfmt --check`, `npm`/`pnpm`/`yarn` (`test`, `run`, `audit`, `outdated`, `install`), `npx`, `vite build`, `esbuild`, `next` (`build`, `lint`, `info`), `rg`, `grep`, `find`, `ls`, `tree`, `curl`, and `wget` with `tkr` instead of `rtk` or bare commands (`tkr gh ...`, `tkr cargo ...`, `tkr npm test`, `tkr npx tsc --noEmit`, `tkr oxlint`, `tkr vite build`, `tkr curl ...`). Skip `tkr` when you already filter with `--jq`, `--template`, `-o jsonpath`, or pipes (`| jq`, `| grep`), and never chain `rtk` and `tkr` together.\n\
-- **Read Web & API Output via `stdout`:** When fetching a web page or JSON API to read it, run `tkr curl -sL <url>` or `tkr wget -qO- <url>` directly to `stdout` — do **not** redirect `> file.html` (which bypasses `tkr` compaction and forces extra `grep` turns).\n\
-- **TKR Pipe for Scripts:** When a Python/Node script or command prints large raw JSON, HTML, diffs, or logs, pipe it through `| tkr pipe`.\n\
-- **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, **always `grep` or read that `.raw` file first**. Only run a new or follow-up command if the information is confirmed absent from the `.raw` file.\n";
+- **TKR Wrapper:** Prefix read-only CLI calls (`tkr gh`, `tkr glab`, `tkr git`, `tkr cargo`, `tkr go`, `tkr pytest`, `tkr kubectl`, `tkr docker`, JS/TS tests & linters, `tkr curl`, `tkr wget`) with `tkr` instead of bare commands or `rtk`. Skip when already filtering (`--jq`, `| grep`, `> file`).\n\
+- **Large Scripts:** Pipe verbose script output through `| tkr pipe`; fetch web/API text via `tkr curl -sL <url>` to `stdout`.\n\
+- **Raw-First Recovery:** Never re-run a command for uncompacted output—always `grep` or bounded-read the `.raw` path in `[tkr: ... | raw: ...]` first.\n";
 
 /// Compact, 100% static rule block used when a native hook or plugin already rewrites
 /// commands automatically. Stays byte-identical across runs to preserve LLM prompt caches.
 pub const SLIM_RULE_BLOCK: &str = "\
-- **TKR Auto-Hook Active:** Supported commands and large script outputs are compacted automatically. Prefer targeted test flags over repeating full suites, and trust `[tkr: unchanged ...]` notices instead of re-running.\n\
-- **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints a `raw: /path/to/file.raw` pointer and a detail is missing, **always `grep` or bounded-read that `.raw` file first**.\n";
+- **TKR Auto-Hook Active:** Noisy outputs are compacted automatically. Trust `[tkr: unchanged ...]` notices, and if a detail is missing, `grep` or read the `raw: /path/to/file.raw` file before re-running.\n";
 
 pub(super) const HEADER: &str = "## Token-Saving CLI & Web Rules\n";
 

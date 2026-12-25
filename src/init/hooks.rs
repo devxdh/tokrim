@@ -117,12 +117,22 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
                 Ok(post)
             }
         }
-        AgentTarget::Cursor => remove_hook_from_array(
-            &home.join(".cursor").join("hooks.json"),
-            &["hooks", "beforeShellExecution"],
-            "cursor",
-            dry_run,
-        ),
+        AgentTarget::Cursor => {
+            let path = home.join(".cursor").join("hooks.json");
+            let pre = remove_hook_from_array(
+                &path,
+                &["hooks", "beforeShellExecution"],
+                "cursor",
+                dry_run,
+            )?;
+            let post =
+                remove_hook_from_array(&path, &["hooks", "postToolUse"], "post-cursor", dry_run)?;
+            if matches!(pre, InitOutcome::Removed(_) | InitOutcome::WouldModify(_)) {
+                Ok(pre)
+            } else {
+                Ok(post)
+            }
+        }
         AgentTarget::Codex => remove_hook_from_array(
             &home.join(".codex").join("hooks.json"),
             &["PreToolUse"],
@@ -366,13 +376,15 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         json!({})
     };
 
-    let has_pre = root
+    let has_pre_current = root
         .get("hooks")
         .and_then(|h| h.get("PreToolUse"))
         .and_then(Value::as_array)
         .is_some_and(|arr| {
-            arr.iter()
-                .any(|entry| has_hook_command(&entry.to_string(), "claude"))
+            arr.iter().any(|entry| {
+                has_hook_command(&entry.to_string(), "claude")
+                    && entry.get("matcher").and_then(Value::as_str) == Some("Bash|PowerShell")
+            })
         });
     let has_post_current = root
         .get("hooks")
@@ -381,11 +393,12 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .is_some_and(|arr| {
             arr.iter().any(|entry| {
                 has_hook_command(&entry.to_string(), "post")
-                    && entry.get("matcher").and_then(Value::as_str) == Some("Bash|mcp__.*|WebFetch")
+                    && entry.get("matcher").and_then(Value::as_str)
+                        == Some("Bash|PowerShell|mcp__.*|WebFetch")
             })
         });
 
-    if has_pre && has_post_current {
+    if has_pre_current && has_post_current {
         return Ok(InitOutcome::AlreadyPresent(settings_path));
     }
     if dry_run {
@@ -404,7 +417,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .as_object_mut()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "hooks must be an object"))?;
 
-    if !has_pre {
+    if !has_pre_current {
         let pre_arr = hooks_obj
             .entry("PreToolUse")
             .or_insert_with(|| json!([]))
@@ -412,14 +425,28 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "PreToolUse must be an array")
             })?;
-        let hook_cmd = resolve_tkr_hook_command("claude");
-        pre_arr.push(json!({
-            "matcher": "Bash",
-            "hooks": [{
-                "type": "command",
-                "command": hook_cmd
-            }]
-        }));
+        let mut upgraded = false;
+        for entry in pre_arr.iter_mut() {
+            if has_hook_command(&entry.to_string(), "claude")
+                && let Some(obj) = entry.as_object_mut()
+            {
+                obj.insert(
+                    "matcher".to_string(),
+                    Value::String("Bash|PowerShell".to_string()),
+                );
+                upgraded = true;
+            }
+        }
+        if !upgraded {
+            let hook_cmd = resolve_tkr_hook_command("claude");
+            pre_arr.push(json!({
+                "matcher": "Bash|PowerShell",
+                "hooks": [{
+                    "type": "command",
+                    "command": hook_cmd
+                }]
+            }));
+        }
     }
 
     if !has_post_current {
@@ -430,7 +457,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "PostToolUse must be an array")
             })?;
-        // Upgrade any older `mcp__.*|WebFetch` tokrim post hook entry in-place.
+        // Upgrade any older tokrim post hook matcher in-place.
         let mut upgraded = false;
         for entry in post_arr.iter_mut() {
             if has_hook_command(&entry.to_string(), "post")
@@ -438,7 +465,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             {
                 obj.insert(
                     "matcher".to_string(),
-                    Value::String("Bash|mcp__.*|WebFetch".to_string()),
+                    Value::String("Bash|PowerShell|mcp__.*|WebFetch".to_string()),
                 );
                 upgraded = true;
             }
@@ -446,7 +473,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         if !upgraded {
             let post_cmd = resolve_tkr_hook_command("post");
             post_arr.push(json!({
-                "matcher": "Bash|mcp__.*|WebFetch",
+                "matcher": "Bash|PowerShell|mcp__.*|WebFetch",
                 "hooks": [{
                     "type": "command",
                     "command": post_cmd
@@ -481,7 +508,7 @@ fn apply_hook_cursor(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         json!({ "version": 1 })
     };
 
-    let already = root
+    let has_pre = root
         .get("hooks")
         .and_then(|h| h.get("beforeShellExecution"))
         .and_then(Value::as_array)
@@ -489,8 +516,16 @@ fn apply_hook_cursor(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             arr.iter()
                 .any(|entry| has_hook_command(&entry.to_string(), "cursor"))
         });
+    let has_post = root
+        .get("hooks")
+        .and_then(|h| h.get("postToolUse"))
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter()
+                .any(|entry| has_hook_command(&entry.to_string(), "post-cursor"))
+        });
 
-    if already {
+    if has_pre && has_post {
         return Ok(InitOutcome::AlreadyPresent(hooks_path));
     }
     if dry_run {
@@ -509,21 +544,36 @@ fn apply_hook_cursor(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "hooks must be an object"))?;
-    let arr = hooks_obj
-        .entry("beforeShellExecution")
-        .or_insert_with(|| json!([]))
-        .as_array_mut()
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "beforeShellExecution must be an array",
-            )
-        })?;
-
-    arr.push(json!({
-        "command": resolve_tkr_hook_command("cursor"),
-        "timeout": 5
-    }));
+    if !has_pre {
+        let arr = hooks_obj
+            .entry("beforeShellExecution")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "beforeShellExecution must be an array",
+                )
+            })?;
+        arr.push(json!({
+            "command": resolve_tkr_hook_command("cursor"),
+            "timeout": 5
+        }));
+    }
+    if !has_post {
+        let post_arr = hooks_obj
+            .entry("postToolUse")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "postToolUse must be an array")
+            })?;
+        post_arr.push(json!({
+            "matcher": "mcp__.*",
+            "command": resolve_tkr_hook_command("post-cursor"),
+            "timeout": 5
+        }));
+    }
 
     fs::create_dir_all(&cursor_dir)?;
     fs::write(&hooks_path, serde_json::to_string_pretty(&root)? + "\n")?;
@@ -666,7 +716,7 @@ fn render_pi_extension(tkr_bin: &str) -> String {
     let escaped_bin = tkr_bin.replace('\\', "\\\\").replace('"', "\\\"");
     format!(
         r#"// Auto-generated by `tkr init --pi --hook`.
-// Delegates bash command rewriting to `tkr rewrite` and fails open on any error.
+// Delegates bash command rewriting to `tkr rewrite` and post-tool compaction to `tkr hook post-pi`.
 import {{ execFileSync }} from "node:child_process";
 
 const TKR_BIN = "{escaped_bin}";
@@ -685,6 +735,23 @@ function rewriteCommand(cmd: string): string | null {{
   }}
 }}
 
+function compactResult(toolName: string, command: string, text: string): string | null {{
+  try {{
+    const payload = JSON.stringify({{ toolName, input: {{ command }}, text }});
+    const out = execFileSync(TKR_BIN, ["hook", "post-pi"], {{
+      input: payload,
+      encoding: "utf8",
+      timeout: 5000,
+      stdio: ["pipe", "pipe", "ignore"],
+    }}).trim();
+    if (!out) return null;
+    const parsed = JSON.parse(out);
+    return typeof parsed?.text === "string" ? parsed.text : null;
+  }} catch {{
+    return null;
+  }}
+}}
+
 export default function (pi: any) {{
   pi.on("tool_call", async (event: any) => {{
     if ((event?.toolName ?? event?.tool) !== "bash" || typeof event?.input?.command !== "string") {{
@@ -693,6 +760,31 @@ export default function (pi: any) {{
     const rewritten = rewriteCommand(event.input.command);
     if (rewritten) {{
       event.input.command = rewritten;
+    }}
+  }});
+
+  pi.on("tool_result", async (event: any) => {{
+    const toolName = String(event?.toolName ?? event?.tool ?? "");
+    if (!toolName || !Array.isArray(event?.content)) {{
+      return;
+    }}
+    if (toolName === "read" || toolName === "edit" || toolName === "write") {{
+      return;
+    }}
+    const cmd = typeof event?.input?.command === "string" ? event.input.command : "";
+    let changed = false;
+    const nextContent = event.content.map((block: any) => {{
+      if (block?.type === "text" && typeof block.text === "string" && block.text.length >= 1024) {{
+        const updated = compactResult(toolName, cmd, block.text);
+        if (updated) {{
+          changed = true;
+          return {{ ...block, text: updated }};
+        }}
+      }}
+      return block;
+    }});
+    if (changed) {{
+      return {{ content: nextContent }};
     }}
   }});
 }}
@@ -795,15 +887,23 @@ fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
 
 fn apply_hook_copilot(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
     let hooks_path = home.join(".copilot").join("hooks").join("tokrim.json");
-    let cmd = resolve_tkr_hook_command("copilot");
+    let pre_cmd = resolve_tkr_hook_command("copilot");
+    let post_cmd = resolve_tkr_hook_command("post-copilot");
     let desired = serde_json::to_string_pretty(&json!({
         "version": 1,
         "hooks": {
             "preToolUse": [{
                 "matcher": "bash",
                 "type": "command",
-                "bash": cmd,
-                "powershell": cmd,
+                "bash": pre_cmd,
+                "powershell": pre_cmd,
+                "timeoutSec": 5
+            }],
+            "postToolUse": [{
+                "matcher": "bash|mcp__.*",
+                "type": "command",
+                "bash": post_cmd,
+                "powershell": post_cmd,
                 "timeoutSec": 5
             }]
         }
@@ -836,7 +936,7 @@ fn render_openclaw_plugin(tkr_bin: &str) -> String {
     let escaped_bin = tkr_bin.replace('\\', "\\\\").replace('"', "\\\"");
     format!(
         r#"// Auto-generated by `tkr init --openclaw --hook`.
-// Intercepts `exec` tool calls via OpenClaw's typed `before_tool_call` plugin hook.
+// Intercepts `exec` via `before_tool_call` and compacts oversized results via synchronous `tool_result_persist`.
 import {{ execFileSync }} from "node:child_process";
 
 const TKR_BIN = "{escaped_bin}";
@@ -849,6 +949,23 @@ function rewriteCommand(cmd: string): string | null {{
       stdio: ["ignore", "pipe", "ignore"],
     }}).trim();
     return out.length > 0 ? out : null;
+  }} catch {{
+    return null;
+  }}
+}}
+
+function compactResult(toolName: string, command: string, result: string): string | null {{
+  try {{
+    const payload = JSON.stringify({{ toolName, params: {{ command }}, result }});
+    const out = execFileSync(TKR_BIN, ["hook", "post-openclaw"], {{
+      input: payload,
+      encoding: "utf8",
+      timeout: 5000,
+      stdio: ["pipe", "pipe", "ignore"],
+    }}).trim();
+    if (!out) return null;
+    const parsed = JSON.parse(out);
+    return typeof parsed?.result === "string" ? parsed.result : null;
   }} catch {{
     return null;
   }}
@@ -873,6 +990,19 @@ export default function register(api: any) {{
     }},
     {{ matcher: ["exec"], priority: 10 }},
   );
+
+  // OpenClaw `tool_result_persist` MUST be synchronous (never async).
+  api.on("tool_result_persist", (event: any) => {{
+    const toolName = String(event?.toolName ?? "");
+    if (!toolName || typeof event?.result !== "string" || event.result.length < 1024) {{
+      return;
+    }}
+    const cmd = typeof event?.params?.command === "string" ? event.params.command : "";
+    const updated = compactResult(toolName, cmd, event.result);
+    if (updated) {{
+      return {{ result: updated }};
+    }}
+  }});
 }}
 "#
     )

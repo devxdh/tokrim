@@ -19,6 +19,7 @@ use tokrim::filters;
 use tokrim::hook;
 use tokrim::init;
 use tokrim::mcp;
+use tokrim::outline;
 use tokrim::recall;
 use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
@@ -28,11 +29,42 @@ use tokrim::ui;
 use tokrim::update;
 
 fn main() {
-    let argv: Vec<String> = std::env::args().collect();
+    let raw_argv: Vec<String> = std::env::args().collect();
 
-    if let Some((tool, args)) = router::parse_shim_invocation(&argv) {
+    if let Some((tool, args)) = router::parse_shim_invocation(&raw_argv) {
         exit(run_proxy(tool, &args));
     }
+
+    // Peel optional leading cross-platform hook flags (`tkr --hook [--session <id>] <cmd...>`).
+    let mut argv = Vec::with_capacity(raw_argv.len());
+    if let Some(prog) = raw_argv.first() {
+        argv.push(prog.clone());
+    }
+    let mut arg_idx = 1usize;
+    while arg_idx < raw_argv.len() {
+        match raw_argv[arg_idx].as_str() {
+            "--hook" => {
+                runner::set_hook_mode(true);
+                arg_idx += 1;
+            }
+            "--session" => {
+                if let Some(sid) = raw_argv.get(arg_idx + 1) {
+                    dedup::set_cli_session_id(sid.clone());
+                    arg_idx += 2;
+                } else {
+                    break;
+                }
+            }
+            s if s.starts_with("--session=") => {
+                if let Some(sid) = s.strip_prefix("--session=") {
+                    dedup::set_cli_session_id(sid.to_string());
+                }
+                arg_idx += 1;
+            }
+            _ => break,
+        }
+    }
+    argv.extend_from_slice(&raw_argv[arg_idx..]);
 
     if let Some(first_arg) = argv.get(1).map(String::as_str) {
         match first_arg {
@@ -48,6 +80,8 @@ fn main() {
             "mcp" => exit(mcp::run_mcp(&argv[2..])),
             "audit" => exit(audit::run_audit(&argv[2..])),
             "discover" => exit(discover::run_discover(&argv[2..])),
+            "outline" => exit(outline::run_outline(&argv[2..])),
+            "map" => exit(outline::run_map(&argv[2..])),
             "filter" => exit(filters::run_filter_cmd(&argv[2..])),
             "trust" => exit(filters::run_trust_cmd(&argv[2..])),
             "doctor" => {
@@ -106,6 +140,8 @@ fn main() {
             candidates.extend_from_slice(&[
                 "audit",
                 "discover",
+                "outline",
+                "map",
                 "filter",
                 "trust",
                 "pipe",
@@ -634,7 +670,10 @@ fn print_help() {
            rg/grep      Wrap ripgrep and grep (file-grouped, caps minified lines)\n  \
            find/ls/tree Wrap find, ls -l, and tree (hides noise dirs, compacts rows)\n  \
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
+           outline      Extract symbol declarations with line numbers for targeted reads\n  \
+           map          Print a bounded, noise-pruned repository symbol map\n  \
            recall       Search or slice spilled .raw recovery files\n  \
+           discover     Scan local session logs & replay 24 KB-capped savings ($0)\n  \
            init         Add tkr rules & hooks for AI coding agents\n  \
            mcp          Run stdio MCP server or `tkr mcp init` for hook-less clients\n  \
            audit        Test tkr on your local repo with safe read-only commands\n  \
@@ -643,8 +682,10 @@ fn print_help() {
            stats        Show cumulative bytes and tokens saved\n  \
            completions  Generate shell completion scripts\n\n\
          Options:\n  \
-           -h, --help     Print help\n  \
-           -V, --version  Print version",
+           --hook           Bypass regular-file stdout check (for non-POSIX hooks like PowerShell)\n  \
+           --session <id>   Bind session ID for repeat-run dedup\n  \
+           -h, --help       Print help\n  \
+           -V, --version    Print version",
         env!("CARGO_PKG_VERSION")
     );
 }

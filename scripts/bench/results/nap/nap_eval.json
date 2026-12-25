@@ -1,0 +1,134 @@
+{
+  "updated": "2026-12-25",
+  "model": "gemini-3.1-flash-lite-preview",
+  "cases": [
+    {
+      "id": "cargo_pass_next_action",
+      "raw_bytes": 1253,
+      "tkr_bytes": 336,
+      "raw_prompt_tokens": 546,
+      "tkr_prompt_tokens": 184,
+      "raw_action": [
+        "commit",
+        "none"
+      ],
+      "tkr_action": [
+        "commit",
+        "none"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "cargo_fail_next_action",
+      "raw_bytes": 1051,
+      "tkr_bytes": 463,
+      "raw_prompt_tokens": 464,
+      "tkr_prompt_tokens": 212,
+      "raw_action": [
+        "edit",
+        "src/parser.rs"
+      ],
+      "tkr_action": [
+        "edit",
+        "src/parser.rs"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "logs_stacktrace_next_action",
+      "raw_bytes": 1580,
+      "tkr_bytes": 275,
+      "raw_prompt_tokens": 722,
+      "tkr_prompt_tokens": 162,
+      "raw_action": [
+        "read",
+        "src/auth.ts"
+      ],
+      "tkr_action": [
+        "read",
+        "src/auth.ts"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "diff_lockfile_next_action",
+      "raw_bytes": 3179,
+      "tkr_bytes": 182,
+      "raw_prompt_tokens": 2256,
+      "tkr_prompt_tokens": 138,
+      "raw_action": [
+        "answer",
+        "timeout_secs=30"
+      ],
+      "tkr_action": [
+        "answer",
+        "timeout_secs=30"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "json_api_next_action",
+      "raw_bytes": 6232,
+      "tkr_bytes": 5774,
+      "raw_prompt_tokens": 2537,
+      "tkr_prompt_tokens": 2127,
+      "raw_action": [
+        "answer",
+        "3"
+      ],
+      "tkr_action": [
+        "answer",
+        "3"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "kubectl_pods_next_action",
+      "raw_bytes": 1122,
+      "tkr_bytes": 1122,
+      "raw_prompt_tokens": 334,
+      "tkr_prompt_tokens": 334,
+      "raw_action": [
+        "logs",
+        "payments-worker-7c9f"
+      ],
+      "tkr_action": [
+        "logs",
+        "payments-worker-7c9f"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "pytest_fail_next_action",
+      "raw_bytes": 1388,
+      "tkr_bytes": 607,
+      "raw_prompt_tokens": 564,
+      "tkr_prompt_tokens": 208,
+      "raw_action": [
+        "fix",
+        "test_rate_limit"
+      ],
+      "tkr_action": [
+        "fix",
+        "test_rate_limit"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "git_status_next_action",
+      "raw_bytes": 379,
+      "tkr_bytes": 379,
+      "raw_prompt_tokens": 162,
+      "tkr_prompt_tokens": 162,
+      "raw_action": [
+        "diff",
+        "src/auth.rs"
+      ],
+      "tkr_action": [
+        "diff",
+        "src/auth.rs"
+      ],
+      "nap_preserved": true
+    }
+  ]
+}

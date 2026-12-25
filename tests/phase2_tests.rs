@@ -157,3 +157,103 @@ fn posthook_dedups_repeated_uncovered_bash_in_same_session() {
     let second = posthook::handle_claude_post(&payload).expect("second run dedups");
     assert!(second.contains("unchanged"), "got: {second}");
 }
+
+#[test]
+fn secret_redactor_masks_tokens_and_pem_keys_without_false_positives() {
+    use tokrim::transformer::redact::redact_secrets_always;
+
+    let sample = concat!(
+        "ghp_1234567890abcdefghijklmnop\n",
+        "sk-ant-api03-abcdefghijklmnopqrstuvwx\n",
+        "AKIAIOSFODNN7EXAMPLE\n",
+        "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.abc\n",
+        "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAtest\n-----END RSA PRIVATE KEY-----\n",
+        "UTF-8 café — normal sha 41a6265deadbeef0123456789abcdef\n"
+    );
+    let out = redact_secrets_always(sample);
+    assert!(out.contains("[REDACTED:GITHUB_TOKEN]"), "{out}");
+    assert!(out.contains("[REDACTED:API_KEY]"), "{out}");
+    assert!(out.contains("[REDACTED:AWS_KEY]"), "{out}");
+    assert!(
+        out.contains("Authorization: Bearer [REDACTED:BEARER_TOKEN]"),
+        "{out}"
+    );
+    assert!(out.contains("[REDACTED:PRIVATE_KEY]"), "{out}");
+    assert!(!out.contains("ghp_1234"));
+    assert!(!out.contains("MIIEowIBAAKCAQEA"));
+    assert!(out.contains("café — normal sha 41a6265deadbeef0123456789abcdef"));
+
+    // Clean text returns Cow::Borrowed (zero allocations).
+    let clean = "fn main() { println!(\"hello world\"); }";
+    assert!(matches!(
+        redact_secrets_always(clean),
+        std::borrow::Cow::Borrowed(_)
+    ));
+}
+
+#[test]
+fn multi_harness_posthook_adapters_emit_exact_contracts() {
+    let noisy_log = "INFO repeating progress line\n".repeat(300);
+    let noisy_mcp = json!({
+        "items": (0..40).map(|i| json!({"id": i, "empty": null, "notes": ""})).collect::<Vec<_>>()
+    })
+    .to_string();
+
+    // Copilot CLI: modifiedResult.textResultForLlm
+    let copilot_in = json!({
+        "toolName": "bash",
+        "toolArgs": "{\"command\":\"python3 bench.py\"}",
+        "toolResult": { "textResultForLlm": noisy_log }
+    });
+    let copilot_out: serde_json::Value =
+        serde_json::from_str(&posthook::handle_copilot_post(&copilot_in, false).unwrap()).unwrap();
+    assert_eq!(copilot_out["modifiedResult"]["resultType"], "success");
+    assert!(
+        copilot_out["modifiedResult"]["textResultForLlm"]
+            .as_str()
+            .unwrap()
+            .len()
+            < noisy_log.len()
+    );
+
+    // Cursor: MCP-only updated_mcp_tool_output (ignores Bash)
+    let cursor_mcp = json!({ "tool_name": "mcp__github__list_issues", "tool_output": noisy_mcp });
+    let cursor_out: serde_json::Value =
+        serde_json::from_str(&posthook::handle_cursor_post(&cursor_mcp, false).unwrap()).unwrap();
+    assert!(cursor_out["updated_mcp_tool_output"].as_str().is_some());
+    let cursor_bash = json!({ "tool_name": "Bash", "tool_output": noisy_log });
+    assert!(posthook::handle_cursor_post(&cursor_bash, false).is_none());
+
+    // OpenClaw: synchronous tool_result_persist -> {"result": ...}
+    let openclaw_in = json!({
+        "toolName": "exec",
+        "params": { "command": "python3 job.py" },
+        "result": noisy_log
+    });
+    let openclaw_out: serde_json::Value =
+        serde_json::from_str(&posthook::handle_openclaw_post(&openclaw_in, false).unwrap())
+            .unwrap();
+    assert!(openclaw_out["result"].as_str().unwrap().len() < noisy_log.len());
+
+    // Pi: tool_result -> {"text": ...}; never touches read/edit/write
+    let pi_in = json!({
+        "toolName": "bash",
+        "input": { "command": "python3 job.py" },
+        "text": noisy_log
+    });
+    let pi_out: serde_json::Value =
+        serde_json::from_str(&posthook::handle_pi_post(&pi_in, false).unwrap()).unwrap();
+    assert!(pi_out["text"].as_str().unwrap().len() < noisy_log.len());
+    let pi_read = json!({ "toolName": "read", "text": noisy_log });
+    assert!(posthook::handle_pi_post(&pi_read, false).is_none());
+
+    // Small Bash output with a leaked secret is redacted even below the 4 KB floor.
+    let secret_bash = json!({
+        "tool_name": "Bash",
+        "tool_input": { "command": "env" },
+        "tool_response": "TOKEN=ghp_abcdefghijklmnopqrstuvwxyz123456\n"
+    });
+    let redacted_out = posthook::handle_claude_post(&secret_bash).expect("redacts leaked token");
+    assert!(redacted_out.contains("[REDACTED:GITHUB_TOKEN]"));
+    assert!(!redacted_out.contains("ghp_abcd"));
+}

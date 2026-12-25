@@ -37,15 +37,16 @@ No account. No proxy server. No extra AI calls. No telemetry. Pure MIT.
 We tested `tkr` head-to-head against both bare commands (`raw`) and `rtk` on real tasks and real command output:
 
 <!-- BEGIN:TKR_README_AGENT_EVAL -->
-| 11 real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |
+| 14 real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 182,800 (baseline) | 0.0% | 13 | 1 | 25/28 |
-| `rtk` | 300,687 (64.5% worse) | 12.4% | 12 | 2 | 25/28 |
-| **`tkr`** | **124,018 (32.2% saved)** | **93.9%** | **0** | **1** | **26/28** |
+| `raw` (no tool) | 217,054 (baseline) | 0.0% | 13 | 1 | 31/35 |
+| `rtk` | 323,661 (49.1% worse) | 12.3% | 12 | 2 | 32/35 |
+| **`tkr`** | **128,683 (40.7% saved)** | **87.2%** | **0** | **1** | **33/35** |
 
-- **58.8% fewer total API tokens than `rtk`** on the same 11 tasks, with **93.9% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
+- **60.2% fewer total API tokens than `rtk`** on the same 14 tasks, with **87.2% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
 <!-- END:TKR_README_AGENT_EVAL -->
 - **Latest head-to-head (`rtk 1.4.0` vs `tkr 1.7.0`, 36 identical commands):** `tkr` cut **77.9%** vs `rtk` **36.2%** (**65.3% smaller output**) and kept **52/55 facts** vs `rtk` **49/55**. [Read the report](./reports/agents/GEMINI_HELIUM_TEST.md) or [inspect the raw log](./reports/agents/GEMINI_HELIUM_LOG.md).
+- **Next-Action Preservation (CoACT NAP gate):** [Read `reports/nap_eval.md`](./reports/nap_eval.md) (verifies `tkr` compaction preserves the exact immediate next action vs `raw` at `temperature=0.0`).
 - **Full command-output report:** [Open `REPORT.md`](./REPORT.md) or [jump to the full table](#full-benchmark-and-switching-from-rtk).
 
 ---
@@ -95,16 +96,16 @@ Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`
 
 | Agent | Flag | Setup |
 | :--- | :--- | :--- |
-| **Antigravity (`agy`)** | `--agy` | native plugin + auto-rewrite hook |
-| **Claude Code** | `--claude` | `CLAUDE.md` + `PreToolUse` (`Bash`) and `PostToolUse` (`Bash`, `mcp__.*`, `WebFetch`) hooks |
-| **Cursor** | `--cursor` | `tokrim.mdc` + `beforeShellExecution` hook |
+| **Antigravity (`agy`)** | `--agy` | native plugin + auto-rewrite hook (`conversationId` dedup) |
+| **Claude Code** | `--claude` | `CLAUDE.md` + `PreToolUse` (`Bash\|PowerShell`) and `PostToolUse` (`Bash\|PowerShell\|mcp__.*\|WebFetch`) hooks |
+| **Cursor** | `--cursor` | `tokrim.mdc` + `beforeShellExecution` + `postToolUse` (`mcp__.*`) hooks |
 | **OpenAI Codex CLI** | `--codex` | `AGENTS.md` + `PreToolUse` hook (run `/hooks` once in Codex) |
 | **Gemini CLI** | `--gemini-cli` | `GEMINI.md` + `BeforeTool` hook (`~/.gemini/settings.json`) |
-| **GitHub Copilot CLI** | `--copilot` | `copilot-instructions.md` + `preToolUse` hook (`~/.copilot/hooks/tokrim.json`) |
-| **OpenClaw** | `--openclaw` | `AGENTS.md` + native plugin (`~/.openclaw/extensions/tokrim`) |
+| **GitHub Copilot CLI** | `--copilot` | `copilot-instructions.md` + `preToolUse` + `postToolUse` hooks (`~/.copilot/hooks/tokrim.json`) |
+| **OpenClaw** | `--openclaw` | `AGENTS.md` + native plugin (`before_tool_call` + synchronous `tool_result_persist`) |
 | **Cline CLI** | `--cline` | `AGENTS.md` + `PreToolUse` hint hook (`~/.cline/hooks/PreToolUse`) + MCP |
 | **OpenCode** | `--opencode` | `AGENTS.md` + native TS plugin |
-| **Pi** | `--pi` | `~/.pi/agent/AGENTS.md` + native TS extension (`/reload` in Pi) |
+| **Pi** | `--pi` | `~/.pi/agent/AGENTS.md` + native TS extension (`tool_call` + `tool_result`, `/reload` in Pi) |
 | **Windsurf** | `--windsurf` | `~/.codeium/windsurf/memories/global_rules.md` |
 
 Using **Aider**, **Cline**, **Groq CLI**, or another project-based tool? Run `tkr init --project` inside your repo to write rules to `./AGENTS.md`.
@@ -122,7 +123,9 @@ tkr init --remove            # cleanly remove tkr rules
 tkr completions --install    # turn on Tab completion (bash, zsh, fish, PowerShell)
 tkr doctor                   # check PATH, hooks, completions, and high recall-rate warnings
 tkr doctor --fix             # repair stale rules, rtk exclusions, and completions
-tkr discover --replay        # replay your past local sessions offline ($0, 24 KB delivered cap)
+tkr discover --replay        # replay your past local sessions offline ($0, 24 KB delivered + resend-weighted cap)
+tkr outline <file...>        # extract symbol declarations with exact line numbers for targeted reads
+tkr map [dir]                # print a bounded (<= 4 KB) noise-pruned repository symbol map
 tkr update                   # upgrade tkr and refresh saved rules and completions
 ```
 
@@ -136,7 +139,7 @@ Using **Claude Desktop**, **Zed**, **Cline**, or **Windsurf** (clients without `
 tkr mcp init      # auto-detects and configures hook-less MCP clients (Claude Desktop, Zed, Cline, Windsurf)
 ```
 
-`tkr mcp` is a small built-in local server with 3 read-only tools: `run_compact` (allowlisted commands only, no shell), `recall_raw` (reads only from `.raw` backup files), and `stats`. Agents that already support hooks (Claude Code, Codex, Cursor, OpenCode, Pi, Antigravity) are skipped by default because hooks do not add extra tool text to every message.
+`tkr mcp` is a small built-in local server with 4 read-only tools: `run_compact` (allowlisted commands only, no shell), `recall_raw` (reads only from `.raw` backup files), `code_outline` (symbol outlines / bounded repo maps for targeted reads), and `stats`. Agents that already support hooks (Claude Code, Codex, Cursor, OpenCode, Pi, Antigravity) are skipped by default because hooks do not add extra tool text to every message.
 
 ```bash
 tkr mcp init --dry-run            # preview config changes
