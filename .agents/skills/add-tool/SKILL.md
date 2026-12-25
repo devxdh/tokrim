@@ -22,9 +22,10 @@ Before editing any file, inspect both the real upstream CLI and the local `tkr` 
    - Check exit codes on failure, ANSI escape sequences, `\r` spinner/progress overwrites, and multi-byte UTF-8 characters.
    - Check which flags make output mutating, interactive, streaming (`-f`, `--follow`, `--watch`, `--ui`), or machine-parsed (`--json`, `--jq`, `--template`, `--format`, `-o yaml`, `--reporter=json/junit`, `--test-reporter=tap`).
 2. **Check if the tool or subcommand is already partially routed:**
-   - Read `src/router.rs` (`TargetTool`, `should_bypass`, `select_pipeline`).
-   - Read `src/router/tools.rs` (existing flag parsers and allowlists).
+   - Read `src/router.rs` (`PRIMARY_BINARIES` (49 tools) / `ALL_COMMAND_NAMES` (52 commands), `TargetTool`, `should_bypass`, `select_pipeline`).
+   - Read `src/router/tools.rs` and `src/router/tools/{fs,infra,js}.rs` (existing flag parsers and allowlists).
    - Check existing transformers in `src/transformer/` before inventing a new one.
+   - **Anti-overfitting rule:** Prefer universal pipeline improvements (e.g., two-regime JSON capping, outlier sampling, fence-safe HTML cleanup) over narrow hacks tailored to a single subcommand.
 
 ---
 
@@ -105,14 +106,17 @@ Avoid these bugs specifically:
 
 No fake CLI mock shell scripts (`AGENTS.md` §4). Test offline logic against real captured output; gate live network/CLI tests behind `#[ignore]`.
 
-### 1. Offline Tests
-- **`tests/router_and_cli_tests.rs`:**
+### 1. Offline Tests (`tests/offline/`)
+Offline tests compile as a single binary (`cargo test --test offline`) organized by layer:
+- **`tests/offline/cli/router_and_cli.rs` or `tests/offline/cli/lang_routing.rs`:**
   - Assert `!should_bypass(...)` for every allowlisted subcommand, alias, and leading flag form.
   - Assert `should_bypass(...)` for mutating, streaming, machine-readable, `--help`, and `--version` forms.
   - Assert `select_pipeline(...)` returns the expected `Pipeline`.
   - Assert `tokrim::hook::rewrite_command(...)` returns `Some("tkr ...")` for allowlisted commands and `None` for bypassed commands.
-- **`tests/transformer_text_tests.rs` or `tests/transformer_structured_tests.rs`:**
-  - Assert `res.compacted` is `true` and noise lines are removed.
+- **`tests/offline/hooks/rewrite_fuzz.rs`:**
+  - Add representative safe and unsafe command forms so `/bin/sh -n` and hook-envelope parity cover the new tool.
+- **`tests/offline/transformers/{text,structured,lang}.rs`:**
+  - Assert `res.compacted` is `true` and noise lines are removed (respecting the hook output floor / `TOKRIM_MIN_BYTES`).
   - Assert every decision-critical detail is preserved (errors, diffs, captured `stdout`, locations, resource/branch names).
   - Include a multi-byte UTF-8 regression test near any byte-scanning boundary.
 
@@ -144,9 +148,8 @@ No fake CLI mock shell scripts (`AGENTS.md` §4). Test offline logic against rea
 2. **Do not bump `Cargo.toml` manually:** `release-please` owns versions, `Cargo.lock` bumps, `CHANGELOG.md`, and tags on `main`.
 3. **Run all verification commands before committing:**
    ```bash
-   cargo fmt --all -- --config fn_params_layout=Tall --check
-   cargo clippy --all-targets --locked -- -D warnings
-   cargo test --locked
+   make check
+   RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
    cargo build --release --locked
    ```
 4. **Use a Conventional Commit PR title** (lowercase subject, e.g. `feat(<tool>): ...`), enforced by `.github/workflows/lint-pr-title.yml`.

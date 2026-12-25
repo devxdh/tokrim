@@ -15,10 +15,11 @@ Gemini, Claude Code, Codex, Cursor, OpenCode, etc.).
 
 ---
 
-## Two Benchmark Modes (Keep Them Separate)
+## Three Benchmark Modes (Keep Them Separate)
 
-- **Mode A — API Token Eval (`make eval`):** Runs `scripts/bench/agent_eval.py` against real LLM APIs and records exact provider `usageMetadata` tokens (including `cached_tokens`), turns, retries, and `Output Cut`.
-- **Mode B — Interactive Host 3-Pass Benchmark (this guide):** Runs `raw` vs `rtk` vs `tkr` directly inside Antigravity / Claude Code / Codex / Cursor / OpenCode. Measures exact `stdout + stderr` byte cuts, estimated tokens (`bytes / 4`), fact recall, and how each model reads/recovers from compacted output. Never present `bytes / 4` estimates as provider API billing tokens.
+- **Mode A — Automated Unconstrained Eval (`make prompt-eval`):** Compares `raw` vs steelmanned `prompt_only` vs `tkr` across 12 tasks (zero pipe/redirect bans, 0 extra prompt tokens for `tkr`), reporting cache-aware est. USD, median task USD, turns, and Wilcoxon `p` in `reports/prompt_vs_tkr.md`.
+- **Mode B — Multi-Turn API Token Eval (`make eval`):** Runs `scripts/bench/agent_eval.py` (`raw` vs `rtk` vs `tkr`) against real LLM APIs and records exact provider `usageMetadata` tokens, turns, retries, and `Output Cut`.
+- **Mode C — Interactive Host 3-Pass Benchmark (this guide):** Runs `raw` vs `rtk` vs `tkr` directly inside Antigravity / Claude Code / Codex / Cursor / OpenCode. Measures exact `stdout + stderr` byte cuts, estimated tokens (`bytes / 4`), fact recall, and how each model reads/recovers from compacted output. Never present `bytes / 4` estimates as provider API billing tokens.
 
 ---
 

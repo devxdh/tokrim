@@ -67,14 +67,15 @@ src/
     search.rs               # `rg`/`grep` file-grouped search compactor (caps minified lines)
     fs.rs                   # `find`, `ls -l` (POSIX/ISO dates, octal+special bits), and `tree` compactor
 tests/
-  router_and_cli_tests.rs           # Core router allowlists, `tkr pipe`, CLI flags, and hook rewriting
-  lang_routing_tests.rs             # Language/ecosystem allowlist, bypass, and hook rewriting tests
-  transformer_text_tests.rs         # Markdown, logs, diff, list, describe, and git transformers
-  transformer_lang_tests.rs         # Pytest, pytool, cargo, go, jstest, jsdiag, and jspkg transformers
-  transformer_structured_tests.rs   # JSON and HTML transformers
-  spill_and_init_tests.rs           # Spill persistence, stats, init, hooks, and runner checks
+  offline/                          # Single compiled offline integration test binary (`cargo test --test offline`)
+    main.rs / common.rs             # Unified test entry point and shared `s`/`temp_dir`/`fixture` helpers
+    cli/                            # Router allowlists, language routing, CLI flags, UI/completions
+    hooks/                          # Harness hooks, PostToolUse & recall, lexer/permissions, rewrite fuzz, output floor
+    transformers/                   # Text, structured (JSON/HTML), and language/build transformers
+    safety/                         # Spill persistence, init/doctor, declarative TOML filters
+    tools/                          # MCP server, audit, discover, outline/map
   live_integration_tests.rs         # `#[ignore]` live network/CLI integration tests
-  fixtures/                         # Captured real-world `gh` and `curl` payloads
+  fixtures/                         # Captured real-world `gh`, `curl`, and CLI payloads
 install.sh / install.ps1    # SHA-256 verified installers for Linux/macOS and Windows
 ```
 
@@ -122,7 +123,7 @@ install.sh / install.ps1    # SHA-256 verified installers for Linux/macOS and Wi
 - **Offline tests (`cargo test --locked`):** Must run with no network access and no GitHub token, using real captured payloads in `tests/fixtures/`.
 - **Live integration tests (`cargo test -- --ignored`):** Marked `#[ignore = "requires live gh auth and network"]` and run the compiled `tkr` binary against real `gh` and `curl` endpoints.
 - **No fake binary mocks:** Do not create fake `gh` or `curl` shell scripts in tests; test offline logic directly against fixtures and test real CLI behavior in `--ignored` tests.
-- **Regression tests:** Every bug fix (UTF-8 boundary panics, new bot Markdown patterns, router edge cases) must include a regression test in the matching suite (`tests/router_and_cli_tests.rs`, `tests/transformer_text_tests.rs`, `tests/transformer_structured_tests.rs`, or `tests/spill_and_init_tests.rs`).
+- **Regression tests:** Every bug fix (UTF-8 boundary panics, new bot Markdown patterns, router/hook edge cases) must include a regression test in the matching module under `tests/offline/` (`cli/`, `hooks/`, `transformers/`, `safety/`, or `tools/`).
 
 ---
 
@@ -134,7 +135,7 @@ Every new CLI tool or subcommand added to `tkr` **must** follow these rules:
 2. **Never Break Context or Force Re-Runs:** Compaction must preserve decision-critical data (error messages, failing check rows/URLs, source diffs, branch names, resource names/statuses). Never summarize away fields an agent will immediately have to fetch again.
 3. **Reuse Existing Pipelines First:** Route new tools/subcommands to existing pipelines (`Json`, `Html`, `Logs`, `Diff`, `List`, `Describe`, `Markdown`) in `src/router.rs` before adding new transformers.
 4. **Always Guarantee Complete `.raw` Spill:** Whenever output is compacted or capped, the uncompacted raw `stdout` must be preserved in `.raw` (via `spill.rs`) with the `[tkr: compacted ... | raw: <path>]` pointer (on `stderr` for JSON, `stdout` for text) so nothing is ever permanently lost.
-5. **Update All Integration Surfaces Together:** When adding a new `TargetTool`, update `src/router.rs`, `src/router/tools.rs`, `src/hook.rs` (`rewrite_command`), `src/init.rs` (`RULE_BLOCK`), `README.md`, and add tests in `tests/router_and_cli_tests.rs` and `tests/transformer_*.rs`.
+5. **Update All Integration Surfaces Together:** When adding a new `TargetTool`, update `src/router.rs`, `src/router/tools*.rs`, `src/hook.rs` (`rewrite_command`), `src/init.rs` (`RULE_BLOCK`), `README.md`, and add tests under `tests/offline/cli/`, `tests/offline/hooks/`, and `tests/offline/transformers/`.
 
 ---
 
@@ -150,7 +151,7 @@ Every new CLI tool or subcommand added to `tkr` **must** follow these rules:
 
 ## 7. Documentation & Release Hygiene
 
-- **Benchmark & `agent_eval` sync:** Whenever deterministic benchmarks (`scripts/bench/run.py`) or `agent_eval` (`scripts/bench/agent_eval.py`) are re-run afresh, sync all affected surfaces in the same change (`REPORT.md`, `reports/*.md`, `reports/agent_eval.md`, `README.md`, and `scripts/bench/results/*.json`) so headline totals, per-tool rows, and accuracy counts never drift or go stale.
+- **Benchmark & report sync:** Whenever any benchmark suite runs (`make bench`, `make eval`, `make prompt-eval`, or `make nap`), `scripts/bench/sync_reports.py` deterministically updates all marker blocks in `REPORT.md` and `README.md` from committed JSON under `scripts/bench/results/`. Never hand-edit `<!-- BEGIN:TKR_* -->` blocks; verify with `make verify-reports`.
 - **Code comments:** Add concise Rustdoc (`///`) on public functions and types. Reserve inline comments for non-obvious *why* (e.g., `// Why:` explaining `memchr` UTF-8 safety, `std::mem::take` over key cloning, or `alwaysApply: true` for Cursor).
 - **Installers (`install.sh`, `install.ps1`):** Must remain binary-only by default (never silently edit user agent configs unless `tkr init` or `TOKRIM_INIT=1` is explicitly requested), and must verify `SHA256SUMS.txt` before extracting. Run `bash -n install.sh` after any shell script edit.
 - **Releases:** Automated via `release-please` (see `.github/workflows/release-please.yml` and `release-please-config.json`), authenticated with `secrets.RELEASE_PLEASE_TOKEN` so Release PRs trigger CI checks automatically without manual approval and created `v*` tags trigger `.github/workflows/release.yml` once via `on: push: tags: ["v*"]` (no duplicate `workflow_call` publish job). Final squash-and-merge stays manual (no auto-merge). Merge PRs with Conventional Commit titles (`feat:`, `fix:`, `perf:` trigger bumps; `docs:`, `test:`, `chore:`, `ci:`, `refactor:` do not). Manual `v*` tag pushes also trigger `.github/workflows/release.yml`.

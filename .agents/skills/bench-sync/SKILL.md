@@ -1,13 +1,13 @@
 ---
 name: bench-sync
-description: Run deterministic tool benchmarks and sync modular HTML marker blocks in REPORT.md without hand-editing benchmark tables. Use when updating benchmark numbers, adding a target to scripts/bench/targets.json, or running per-tool agent_eval suites.
+description: Run deterministic tool benchmarks, prompt-only evals, NAP gates, and agent_eval, then sync HTML marker blocks in REPORT.md and README.md without hand-editing tables.
 ---
 
 # Benchmark & Report Sync Workflow
 
-Use the committed JSON files as the single source of truth. Never hand-edit numbers inside `<!-- BEGIN:TKR_* -->` ... `<!-- END:TKR_* -->` blocks.
+Use committed JSON files under `scripts/bench/results/` as the single source of truth across all four suites. Never hand-edit numbers inside `<!-- BEGIN:TKR_* -->` ... `<!-- END:TKR_* -->` blocks.
 
-## Deterministic output benchmarks (`run.py`)
+## 1. Deterministic output benchmarks (`run.py`)
 
 ```bash
 # Single tool
@@ -17,20 +17,34 @@ make bench TOOL=gh
 make bench
 ```
 
-Results are saved under `scripts/bench/results/<tool>.json`, and `scripts/bench/sync_reports.py` updates the marked tables in `REPORT.md`.
+Saves `scripts/bench/results/<tool>.json` and `reports/<tool>.md`, then auto-runs `scripts/bench/sync_reports.py`.
 
-## End-to-end agentic eval (`agent_eval.py`)
+## 2. Unconstrained `raw` vs `prompt_only` vs `tkr` eval (`prompt_baseline_eval.py`)
 
-Set one or more keys in `.env` (`GEMINI_API_KEY`, `GEMINI_API_KEY2`, `GEMINI_API_KEY3`, ... or `GEMINI_API_KEYS=k1,k2,k3`). Never commit `.env` or paste keys into reports.
+Requires one or more API keys in `.env` (`GEMINI_API_KEY`, `GEMINI_API_KEY2`, ...). Zero artificial pipe/redirect bans, 0 extra prompt tokens for `tkr`, cache-aware Sonnet 4 USD + Wilcoxon `p`.
 
 ```bash
-# Single tool group (fresh run, rotates all keys on 429)
-make eval TOOL=git
+# Selective tasks (merges into results.json in canonical order)
+make prompt-eval TOOL=unknown_json_needle,web_docs_api RUNS=3 PARALLEL=1
 
-# Run raw, rtk, and tkr simultaneously (best with 3+ Gemini keys)
-make eval TOOL=git PARALLEL=1
+# Full 12-task suite (including 4 holdouts)
+make prompt-eval RUNS=3 PARALLEL=1
+```
 
-# Multiple runs per task for median/min-max spread
+Saves `scripts/bench/results/prompt_eval/results.json` and `reports/prompt_vs_tkr.md`, then auto-runs `sync_reports.py`.
+
+## 3. CoACT Next-Action Preservation gate (`nap_eval.py`)
+
+```bash
+make nap
+```
+
+Verifies exact next-action preservation vs `raw` at `temperature=0.0` across 20 scenarios. Saves `scripts/bench/results/nap/nap_eval.json` and `reports/nap_eval.md`, then auto-runs `sync_reports.py`.
+
+## 4. Multi-turn `raw` vs `rtk` vs `tkr` eval (`agent_eval.py`)
+
+```bash
+# Single tool group (fresh run, rotates keys on 429)
 make eval TOOL=git RUNS=3 PARALLEL=1
 
 # Resume from saved checkpoints after an interruption
@@ -39,9 +53,11 @@ make eval-resume PARALLEL=1
 
 Per-tool JSON is saved to `scripts/bench/results/agent_eval/<tool>.json` (survives `cargo clean`).
 
-`make sync-reports` updates both **`REPORT.md`** (`TKR_AGENT_EVAL_TABLE`, `TKR_BENCH_TABLE`, `TKR_TOOL_LINKS`) and **`README.md`** (`TKR_README_AGENT_EVAL`, `TKR_README_BENCH_TABLE`), including **Output Cut** percentages and cross-links.
+## 5. Sync & CI verification
 
-## Verify before opening a PR
+`make sync-reports` deterministically updates all marker blocks in **`REPORT.md`** (`TKR_REPORT_OVERVIEW`, `TKR_PROMPT_EVAL_SUMMARY`, `TKR_AGENT_EVAL_TABLE`, `TKR_NAP_SUMMARY`, `TKR_BENCH_TABLE`, `TKR_TOOL_LINKS`) and **`README.md`** (`TKR_README_AGENT_EVAL`, `TKR_README_PROMPT_AND_NAP`, `TKR_README_BENCH_TABLE`).
+
+`make verify-reports` (`sync_reports.py --check`) is **fail-closed**: it exits `1` if any required marker block is missing or stale.
 
 ```bash
 make test-bench
@@ -51,5 +67,5 @@ make verify-reports
 ## Honesty & Turn-Tax Rules
 
 - Never hand-edit `<!-- BEGIN:TKR_* -->` blocks or equate command byte cuts with API bill savings.
-- Check paired **median billed USD**, **turn delta (`tkr - raw <= 0`)**, **Wilcoxon `p`**, **exact sign test `p`**, and **`>24 KB` truncations prevented** in `reports/agent_eval.md`.
-- Run `tkr discover --replay` on local transcripts ($0 cost) to verify `grew == 0` and measure the honest 24 KB delivered ceiling before making public claims.
+- Always inspect **est. billed USD** (cache-aware, 5× output weight), **median task USD**, **turn delta (`tkr - raw <= 0`)**, **Wilcoxon `p`**, and **fact accuracy**.
+- Run `tkr discover --replay` on local transcripts ($0 cost) to verify `Outputs grown: 0` before publishing claims.
