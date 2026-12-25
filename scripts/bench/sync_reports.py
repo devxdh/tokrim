@@ -313,12 +313,14 @@ def render_report_overview(
     tools: list[dict[str, Any]],
 ) -> str:
     rows: list[str] = [
-        "| Benchmark Suite | Scope | Headline `tkr` Result | Full Details |",
-        "| :--- | :--- | :--- | :--- |",
+        "| Benchmark | Scope | Cost & Token Cut | Accuracy | Report |",
+        "| :--- | :--- | :--- | :--- | :--- |",
     ]
     if prompt_eval:
         ps = _prompt_eval_stats(prompt_eval)
         a = ps["agg"]
+        tok_vs_raw = pct_str(a["raw"]["tokens"], a["tkr"]["tokens"])
+        tok_vs_pr = pct_str(a["prompt_only"]["tokens"], a["tkr"]["tokens"])
         usd_vs_raw = (
             f"{(a['raw']['usd'] - a['tkr']['usd']) * 100.0 / a['raw']['usd']:.1f}%"
             if a["raw"]["usd"] > 0
@@ -330,24 +332,30 @@ def render_report_overview(
             else "0.0%"
         )
         rows.append(
-            f"| **vs. prompting the agent (`raw` / `prompt_only` / `tkr`)** | {ps['tasks_n']} tasks ({ps['runs_per_mode']} runs each) "
-            f"| **{usd_vs_raw}** lower est. cost vs `raw`, **{usd_vs_prompt}** lower vs `prompt_only` (`p={ps['wilcoxon_p']:.4f}`) "
-            f"| [`reports/prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |"
+            f"| **vs. prompting the agent** (`raw` / `prompt_only` / `tkr`) "
+            f"| {ps['tasks_n']} tasks ({ps['runs_per_mode']} runs each) "
+            f"| **{usd_vs_raw}** lower est. cost vs `raw`, **{usd_vs_prompt}** vs `prompt_only` ({tok_vs_raw} / {tok_vs_pr} fewer tokens, `p={ps['wilcoxon_p']:.4f}`) "
+            f"| **{a['tkr']['facts_passed']}/{a['tkr']['facts_total']}** facts ({a['raw']['facts_passed']}/{a['raw']['facts_total']} `raw`) "
+            f"| [`prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |"
         )
     if eval_tasks:
         ae = _agent_eval_stats(eval_tasks)
         a = ae["agg"]
         rows.append(
-            f"| **vs. `rtk` on coding tasks (`raw` / `rtk` / `tkr`)** | {ae['tasks_n']} tasks (Gemini API) "
-            f"| **{pct_str(a['raw']['tokens'], a['tkr']['tokens'])}** fewer tokens vs `raw`, **{pct_str(a['rtk']['tokens'], a['tkr']['tokens'])}** fewer than `rtk`, {a['tkr']['spills']} cut-offs "
-            f"| [`reports/agent_eval.md`](./reports/agent_eval.md) |"
+            f"| **vs. `rtk` on coding tasks** (`raw` / `rtk` / `tkr`) "
+            f"| {ae['tasks_n']} tasks (Gemini API) "
+            f"| **{pct_str(a['raw']['tokens'], a['tkr']['tokens'])}** fewer tokens vs `raw`, **{pct_str(a['rtk']['tokens'], a['tkr']['tokens'])}** fewer than `rtk` ({pct_str(a['tkr']['iso_raw'], a['tkr']['iso_out'])} output cut, {a['tkr']['spills']} cut-offs) "
+            f"| **{a['tkr']['facts_passed']}/{a['tkr']['facts_total']}** facts ({a['rtk']['facts_passed']}/{a['rtk']['facts_total']} `rtk`) "
+            f"| [`agent_eval.md`](./reports/agent_eval.md) |"
         )
     if nap_eval:
         ns = _nap_stats(nap_eval)
         rows.append(
-            f"| **Same-action check (accuracy)** | {ns['total']} scenarios (`temp=0.0`) "
-            f"| **{ns['passed']}/{ns['total']} ({ns['pct']:.1f}%)** exact match, **{pct_str(ns['raw_tokens'], ns['tkr_tokens'])}** fewer prompt tokens "
-            f"| [`reports/nap_eval.md`](./reports/nap_eval.md) |"
+            f"| **Same-action check** (`raw` vs `tkr`) "
+            f"| {ns['total']} outputs (`temp=0.0`) "
+            f"| **{pct_str(ns['raw_tokens'], ns['tkr_tokens'])}** fewer prompt tokens ({pct_str(ns['raw_bytes'], ns['tkr_bytes'])} smaller output) "
+            f"| **{ns['passed']}/{ns['total']} ({ns['pct']:.0f}%)** exact match "
+            f"| [`nap_eval.md`](./reports/nap_eval.md) |"
         )
     if tools:
         tot_n = tot_raw = tot_rtk = tot_tkr = 0
@@ -358,9 +366,11 @@ def render_report_overview(
             tot_rtk += rtk_b
             tot_tkr += tkr_b
         rows.append(
-            f"| **Single-command output cuts** | {tot_n} commands ({len(tools)} tools) "
-            f"| **{pct_str(tot_raw, tot_tkr)}** smaller output vs {pct_str(tot_raw, tot_rtk)} `rtk` "
-            f"| [Breakdown below](#command-output-cuts) |"
+            f"| **Single-command output cuts** (`raw` / `rtk` / `tkr`) "
+            f"| {tot_n} commands ({len(tools)} tools) "
+            f"| **{pct_str(tot_raw, tot_tkr)}** smaller output (vs {pct_str(tot_raw, tot_rtk)} `rtk`) "
+            f"| See per-tool reports "
+            f"| [`REPORT.md`](./REPORT.md#command-output-cuts) |"
         )
     return "\n".join(rows)
 
@@ -668,8 +678,9 @@ def sync_all(check_only: bool = False) -> int:
     prompt_eval = load_prompt_eval_results()
     nap_eval = load_nap_eval_results()
 
+    overview_table = render_report_overview(prompt_eval, eval_tasks, nap_eval, tools)
     report_updates: dict[str, str] = {
-        "TKR_REPORT_OVERVIEW": render_report_overview(prompt_eval, eval_tasks, nap_eval, tools),
+        "TKR_REPORT_OVERVIEW": overview_table,
         "TKR_PROMPT_EVAL_SUMMARY": render_prompt_eval_summary(prompt_eval),
         "TKR_AGENT_EVAL_TABLE": render_agent_eval_table(eval_tasks),
         "TKR_NAP_SUMMARY": render_nap_summary(nap_eval),
@@ -677,8 +688,7 @@ def sync_all(check_only: bool = False) -> int:
         "TKR_TOOL_LINKS": render_tool_links(tools),
     }
     readme_updates: dict[str, str] = {
-        "TKR_README_AGENT_EVAL": render_readme_agent_eval(eval_tasks),
-        "TKR_README_PROMPT_AND_NAP": render_readme_prompt_and_nap(prompt_eval, nap_eval),
+        "TKR_README_BENCH_SUMMARY": overview_table,
         "TKR_README_BENCH_TABLE": render_readme_bench_table(tools),
     }
 

@@ -34,23 +34,19 @@ Runs locally on your machine. No account, no proxy server, no extra AI calls, an
 
 ## Benchmarks
 
-We tested `tkr` against bare commands (`raw`), prompt-only filtering, and `rtk` on real tasks and real command output:
+We tested `tkr` against bare commands (`raw`), telling the agent to filter output itself (`prompt_only`), and `rtk` across multi-turn coding tasks, accuracy checks, and single commands:
 
-<!-- BEGIN:TKR_README_AGENT_EVAL -->
-| 14 real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 217,054 (baseline) | 0.0% | 13 | 1 | 31/35 |
-| `rtk` | 323,661 (49.1% worse) | 12.3% | 12 | 2 | 32/35 |
-| **`tkr`** | **128,683 (40.7% saved)** | **87.2%** | **0** | **1** | **33/35** |
+<!-- BEGIN:TKR_README_BENCH_SUMMARY -->
+| Benchmark | Scope | Cost & Token Cut | Accuracy | Report |
+| :--- | :--- | :--- | :--- | :--- |
+| **vs. prompting the agent** (`raw` / `prompt_only` / `tkr`) | 12 tasks (3 runs each) | **61.3%** lower est. cost vs `raw`, **46.5%** vs `prompt_only` (80.4% / 68.1% fewer tokens, `p=0.0059`) | **32/33** facts (28/33 `raw`) | [`prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |
+| **vs. `rtk` on coding tasks** (`raw` / `rtk` / `tkr`) | 14 tasks (Gemini API) | **40.7%** fewer tokens vs `raw`, **60.2%** fewer than `rtk` (87.2% output cut, 0 cut-offs) | **33/35** facts (32/35 `rtk`) | [`agent_eval.md`](./reports/agent_eval.md) |
+| **Same-action check** (`raw` vs `tkr`) | 20 outputs (`temp=0.0`) | **55.8%** fewer prompt tokens (48.6% smaller output) | **20/20 (100%)** exact match | [`nap_eval.md`](./reports/nap_eval.md) |
+| **Single-command output cuts** (`raw` / `rtk` / `tkr`) | 83 commands (15 tools) | **90.9%** smaller output (vs 4.8% `rtk`) | See per-tool reports | [`REPORT.md`](./REPORT.md#command-output-cuts) |
+<!-- END:TKR_README_BENCH_SUMMARY -->
 
-- **60.2% fewer total API tokens than `rtk`** on the same 14 tasks, with **87.2% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
-<!-- END:TKR_README_AGENT_EVAL -->
-- **Latest head-to-head (`rtk 1.4.0` vs `tkr 1.7.0`, 36 identical commands):** `tkr` cut **77.9%** vs `rtk` **36.2%** (**65.3% smaller output**) and kept **52/55 facts** vs `rtk` **49/55**. [Read the report](./reports/agents/GEMINI_HELIUM_TEST.md) or [inspect the raw log](./reports/agents/GEMINI_HELIUM_LOG.md).
-<!-- BEGIN:TKR_README_PROMPT_AND_NAP -->
-- **Prompting the agent vs. `tkr` (12 tasks, 3 runs each):** Compared bare commands (`raw`), telling the agent to filter output itself with `jq`/`grep`/`head` (`prompt_only`), and `tkr` with no extra prompt instructions. `tkr` lowered est. cost by **61.3% vs `raw`** and **46.5% vs `prompt_only`** (median `$0.0083` vs `$0.0100` per task, `p=0.0059`, 32/33 vs 28/33 facts). [Full results](./reports/prompt_vs_tkr.md).
-- **Same-action check (20/20 = 100%):** Across 20 real outputs, the model picked the exact same next step from `tkr` output as from raw output while reading **55.8% fewer prompt tokens**. [Full results](./reports/nap_eval.md).
-<!-- END:TKR_README_PROMPT_AND_NAP -->
-- **Full command-output report:** [Open `REPORT.md`](./REPORT.md) or [jump to the full table](#full-benchmark-and-switching-from-rtk).
+- **Interactive 36-command check (`rtk 1.4.0` vs `tkr 1.7.0`):** `tkr` cut **77.9%** vs `rtk` **36.2%** (**65.3% smaller output**) and kept **52/55 facts** vs `rtk` **49/55**. [Read the report](./reports/agents/GEMINI_HELIUM_TEST.md) or [raw log](./reports/agents/GEMINI_HELIUM_LOG.md).
+- **Full tables & methodology:** [Open `REPORT.md`](./REPORT.md) or [jump to the 83-command breakdown](#full-benchmark-and-switching-from-rtk).
 
 ---
 

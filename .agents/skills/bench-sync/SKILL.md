@@ -55,7 +55,7 @@ Per-tool JSON is saved to `scripts/bench/results/agent_eval/<tool>.json` (surviv
 
 ## 5. Sync & CI verification
 
-`make sync-reports` deterministically updates all marker blocks in **`REPORT.md`** (`TKR_REPORT_OVERVIEW`, `TKR_PROMPT_EVAL_SUMMARY`, `TKR_AGENT_EVAL_TABLE`, `TKR_NAP_SUMMARY`, `TKR_BENCH_TABLE`, `TKR_TOOL_LINKS`) and **`README.md`** (`TKR_README_AGENT_EVAL`, `TKR_README_PROMPT_AND_NAP`, `TKR_README_BENCH_TABLE`).
+`make sync-reports` deterministically updates all marker blocks in **`REPORT.md`** (`TKR_REPORT_OVERVIEW`, `TKR_PROMPT_EVAL_SUMMARY`, `TKR_AGENT_EVAL_TABLE`, `TKR_NAP_SUMMARY`, `TKR_BENCH_TABLE`, `TKR_TOOL_LINKS`) and **`README.md`** (`TKR_README_BENCH_SUMMARY`, `TKR_README_BENCH_TABLE`).
 
 `make verify-reports` (`sync_reports.py --check`) is **fail-closed**: it exits `1` if any required marker block is missing or stale.
 

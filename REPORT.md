@@ -12,12 +12,12 @@ This page is updated automatically from the saved JSON results in [`scripts/benc
 ## Summary
 
 <!-- BEGIN:TKR_REPORT_OVERVIEW -->
-| Benchmark Suite | Scope | Headline `tkr` Result | Full Details |
-| :--- | :--- | :--- | :--- |
-| **vs. prompting the agent (`raw` / `prompt_only` / `tkr`)** | 12 tasks (3 runs each) | **61.3%** lower est. cost vs `raw`, **46.5%** lower vs `prompt_only` (`p=0.0059`) | [`reports/prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |
-| **vs. `rtk` on coding tasks (`raw` / `rtk` / `tkr`)** | 14 tasks (Gemini API) | **40.7%** fewer tokens vs `raw`, **60.2%** fewer than `rtk`, 0 cut-offs | [`reports/agent_eval.md`](./reports/agent_eval.md) |
-| **Same-action check (accuracy)** | 20 scenarios (`temp=0.0`) | **20/20 (100.0%)** exact match, **55.8%** fewer prompt tokens | [`reports/nap_eval.md`](./reports/nap_eval.md) |
-| **Single-command output cuts** | 83 commands (15 tools) | **90.9%** smaller output vs 4.8% `rtk` | [Breakdown below](#command-output-cuts) |
+| Benchmark | Scope | Cost & Token Cut | Accuracy | Report |
+| :--- | :--- | :--- | :--- | :--- |
+| **vs. prompting the agent** (`raw` / `prompt_only` / `tkr`) | 12 tasks (3 runs each) | **61.3%** lower est. cost vs `raw`, **46.5%** vs `prompt_only` (80.4% / 68.1% fewer tokens, `p=0.0059`) | **32/33** facts (28/33 `raw`) | [`prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |
+| **vs. `rtk` on coding tasks** (`raw` / `rtk` / `tkr`) | 14 tasks (Gemini API) | **40.7%** fewer tokens vs `raw`, **60.2%** fewer than `rtk` (87.2% output cut, 0 cut-offs) | **33/35** facts (32/35 `rtk`) | [`agent_eval.md`](./reports/agent_eval.md) |
+| **Same-action check** (`raw` vs `tkr`) | 20 outputs (`temp=0.0`) | **55.8%** fewer prompt tokens (48.6% smaller output) | **20/20 (100%)** exact match | [`nap_eval.md`](./reports/nap_eval.md) |
+| **Single-command output cuts** (`raw` / `rtk` / `tkr`) | 83 commands (15 tools) | **90.9%** smaller output (vs 4.8% `rtk`) | See per-tool reports | [`REPORT.md`](./REPORT.md#command-output-cuts) |
 <!-- END:TKR_REPORT_OVERVIEW -->
 
 ---
