@@ -279,10 +279,11 @@ fn handle_post_bash(
     if raw_text.len() < MIN_POST_BASH_BYTES {
         return did_redact.then(|| redacted.into_owned());
     }
-    // Respect explicit user filter pipes (`| grep`, `| jq`, `| head`) unless the
-    // output is still genuinely huge (>= 16 KB), so PostToolUse never strips a
-    // carefully filtered snippet and forces an extra turn.
-    if cmd.contains('|') && raw_text.len() < 16_384 {
+    // Tier-B confidence guard: under 16 KB, never disturb commands that carry explicit
+    // user/agent output filters (`|`, `--jq`, `--format`, `--template`, `jsonpath`) or
+    // multi-line compound scripts (`\n`), where heuristic compaction can drop one subcommand's
+    // snippet and force an extra turn.
+    if raw_text.len() < 16_384 && is_filtered_or_compound_cmd(cmd) {
         return did_redact.then(|| redacted.into_owned());
     }
     // Never double-compact commands already wrapped by `tkr` or containing a `tkr` pointer.
@@ -346,8 +347,20 @@ fn handle_post_bash(
 
     let saved = raw_text.len().saturating_sub(final_text.len());
     let pct = (saved * 100).checked_div(raw_text.len()).unwrap_or(0);
-    // Strict minimum-ROI gate: never perturb Bash output unless compaction materially pays off.
-    if saved < MIN_POST_BASH_SAVED_BYTES || pct < MIN_POST_BASH_SAVED_PCT {
+    // Confidence-tiered minimum-ROI gate: for heuristic Logs compaction under 16 KB,
+    // require strong noise reduction (>= 50% and >= 4 KB saved) so heterogeneous outputs
+    // stay verbatim unless compaction genuinely pays off.
+    let min_saved = if matches!(pipeline, Pipeline::Logs) && raw_text.len() < 16_384 {
+        4_096
+    } else {
+        MIN_POST_BASH_SAVED_BYTES
+    };
+    let min_pct = if matches!(pipeline, Pipeline::Logs) && raw_text.len() < 16_384 {
+        50
+    } else {
+        MIN_POST_BASH_SAVED_PCT
+    };
+    if saved < min_saved || pct < min_pct {
         return did_redact.then(|| redacted.into_owned());
     }
 
@@ -389,6 +402,15 @@ fn is_protected_file_tool(tool_name: &str) -> bool {
             | "NotebookEdit"
             | "apply_patch"
     )
+}
+
+fn is_filtered_or_compound_cmd(cmd: &str) -> bool {
+    cmd.contains('|')
+        || cmd.contains('\n')
+        || cmd.contains("--jq")
+        || cmd.contains("--format")
+        || cmd.contains("--template")
+        || cmd.contains("jsonpath")
 }
 
 fn already_tkr_wrapped(cmd: &str, raw_text: &str) -> bool {

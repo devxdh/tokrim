@@ -220,7 +220,9 @@ pub fn compact_with_options(input: &str, strip_bot_footers: bool) -> String {
     collapse_blank_lines(&out)
 }
 
-/// Removes inline HTML comments, `<svg>`, `<picture>`, layout tags, and bot noise images from one line.
+/// Removes inline HTML comments, `<svg>`, `<picture>`, layout tags, embedded HTML
+/// formatting wrappers (e.g. `<p>`, `<li>`, `<em>`, `<a href="...">`), and bot noise
+/// images from one line outside fenced code blocks.
 fn strip_inline_bloat(line: &str) -> Cow<'_, str> {
     if !line.contains('<') && !line.contains("![") {
         return Cow::Borrowed(line);
@@ -233,7 +235,141 @@ fn strip_inline_bloat(line: &str) -> Cow<'_, str> {
             s = s.replace(tag, "");
         }
     }
+    if s.contains('<') {
+        s = normalize_embedded_html_inline(&s);
+    }
     Cow::Owned(strip_markdown_noise_images(&s))
+}
+
+/// Normalizes common embedded HTML formatting tags (`<p>`, `<ul>`, `<li>`, `<blockquote>`,
+/// `<h1>`..`<h4>`, `<em>`, `<strong>`, `<code>`, `<a href="...">label</a>`) inside Markdown
+/// lines without ever touching non-HTML angle brackets such as `Vec<String>` or `a < b`.
+fn normalize_embedded_html_inline(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut pos = 0usize;
+
+    while let Some(rel_lt) = memchr::memchr(b'<', &bytes[pos..]) {
+        let lt = pos + rel_lt;
+        let Some(rel_gt) = memchr::memchr(b'>', &bytes[lt + 1..]) else {
+            break;
+        };
+        let gt = lt + 1 + rel_gt;
+        let tag_inner = input[lt + 1..gt].trim();
+        let (is_close, name_and_attrs) = match tag_inner.strip_prefix('/') {
+            Some(rest) => (true, rest.trim_start()),
+            None => (false, tag_inner),
+        };
+        let name_end = name_and_attrs
+            .bytes()
+            .position(|b| b.is_ascii_whitespace() || b == b'/')
+            .unwrap_or(name_and_attrs.len());
+        let tag_name = &name_and_attrs[..name_end];
+        let tag_lower = tag_name.to_ascii_lowercase();
+
+        // Handle `<a href="...">text</a>` cleanly so anchor URLs don't clutter prose while
+        // preserving genuinely informative external links.
+        if !is_close
+            && tag_lower == "a"
+            && let Some(close_rel) = find_ascii_icase(&input[gt + 1..], b"</a>")
+        {
+            let inner_raw = &input[gt + 1..gt + 1 + close_rel];
+            // Only rewrite simple single-line anchors without nested `<a`.
+            if !contains_ascii_icase(inner_raw, b"<a") {
+                out.push_str(&input[pos..lt]);
+                let label = normalize_embedded_html_inline(inner_raw);
+                let label_trim = label.trim();
+                let href = extract_html_href(name_and_attrs);
+                if label_trim.is_empty() {
+                    if let Some(h) = href {
+                        out.push_str(&h);
+                    }
+                } else if let Some(h) = href {
+                    if is_redundant_inline_href(&h, label_trim) {
+                        out.push_str(label_trim);
+                    } else {
+                        out.push('[');
+                        out.push_str(label_trim);
+                        out.push_str("](");
+                        out.push_str(&h);
+                        out.push(')');
+                    }
+                } else {
+                    out.push_str(label_trim);
+                }
+                pos = gt + 1 + close_rel + "</a>".len();
+                continue;
+            }
+        }
+
+        let replacement: Option<&str> = match (is_close, tag_lower.as_str()) {
+            (false, "li") => Some("- "),
+            (false, "h1") => Some("# "),
+            (false, "h2") => Some("## "),
+            (false, "h3") => Some("### "),
+            (false, "h4") => Some("#### "),
+            (_, "code") => Some("`"),
+            (
+                _,
+                "p" | "ul" | "ol" | "li" | "blockquote" | "em" | "i" | "strong" | "b" | "h1" | "h2"
+                | "h3" | "h4" | "div" | "span" | "hr" | "del" | "sup" | "sub",
+            ) => Some(""),
+            _ => None,
+        };
+
+        if let Some(rep) = replacement {
+            out.push_str(&input[pos..lt]);
+            out.push_str(rep);
+            pos = gt + 1;
+        } else {
+            // Unknown or non-HTML angle bracket (e.g. `Vec<String>`, `<summary>`, `<details>`):
+            // preserve untouched and advance past `<`.
+            out.push_str(&input[pos..lt + 1]);
+            pos = lt + 1;
+        }
+    }
+
+    out.push_str(&input[pos..]);
+    out
+}
+
+/// Extracts an ASCII `href="..."` or `href='...'` attribute value from an `<a ...>` tag.
+fn extract_html_href(tag_content: &str) -> Option<String> {
+    let lower = tag_content.to_ascii_lowercase();
+    let idx = lower.find("href=")?;
+    let rest = tag_content[idx + 5..].trim_start();
+    let mut chars = rest.chars();
+    let quote = chars.next()?;
+    if quote == '"' || quote == '\'' {
+        let after_q = &rest[quote.len_utf8()..];
+        let end = after_q.find(quote)?;
+        Some(after_q[..end].to_string())
+    } else {
+        let end = rest
+            .bytes()
+            .position(|b| b.is_ascii_whitespace() || b == b'>')
+            .unwrap_or(rest.len());
+        Some(rest[..end].to_string())
+    }
+}
+
+/// Returns true when an inline HTML link URL adds no decision value beyond its anchor text
+/// (e.g. identical URL text, GitHub commit/compare/redirect boilerplate where the issue `#N`
+/// or short SHA is already shown in the label).
+fn is_redundant_inline_href(href: &str, label: &str) -> bool {
+    href == label
+        || href.starts_with('#')
+        || href.contains("redirect.github.com/")
+        || (href.contains("/commit/") && label.trim_matches('`').len() >= 7)
+        || href.contains("/compare/")
+}
+
+/// Case-insensitive ASCII substring search returning byte offset in `haystack`.
+fn find_ascii_icase(haystack: &str, needle_lower: &[u8]) -> Option<usize> {
+    haystack
+        .as_bytes()
+        .windows(needle_lower.len())
+        .position(|w| w.eq_ignore_ascii_case(needle_lower))
 }
 
 /// Case-insensitively removes every span from `start_pat` through `end_pat` (both lowercase).

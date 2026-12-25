@@ -14,7 +14,7 @@ pub(super) const RULE_BLOCK: &str = "\
 /// Compact, 100% static rule block used when a native hook or plugin already rewrites
 /// commands automatically. Stays byte-identical across runs to preserve LLM prompt caches.
 pub const SLIM_RULE_BLOCK: &str = "\
-- **TKR Auto-Hook Active:** Noisy outputs are compacted automatically. Trust `[tkr: unchanged ...]` notices, and if a detail is missing, `grep` or read the `raw: /path/to/file.raw` file before re-running.\n";
+- **TKR Auto-Hook Active:** Outputs auto-compact; grep/read `raw:` files instead of re-running.\n";
 
 pub(super) const HEADER: &str = "## Token-Saving CLI & Web Rules\n";
 

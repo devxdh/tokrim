@@ -157,8 +157,8 @@ fn posthook_dedups_repeated_uncovered_bash_in_same_session() {
     let second = posthook::handle_claude_post(&payload).expect("second run dedups");
     assert!(second.contains("unchanged"), "got: {second}");
 
-    // Explicit user filter pipes (`| grep`, `| jq`) under 16 KB pass through untouched so
-    // PostToolUse never strips a carefully filtered snippet and causes an extra turn.
+    // Explicit user filter pipes (`| grep`, `| jq`) or multi-line compound scripts under 16 KB
+    // pass through untouched so PostToolUse never strips a snippet and causes an extra turn.
     let piped_payload = json!({
         "session_id": sid,
         "cwd": "/tmp",
@@ -167,6 +167,15 @@ fn posthook_dedups_repeated_uncovered_bash_in_same_session() {
         "tool_response": "matched line\n".repeat(400),
     });
     assert!(posthook::handle_claude_post(&piped_payload).is_none());
+
+    let multiline_payload = json!({
+        "session_id": sid,
+        "cwd": "/tmp",
+        "tool_name": "Bash",
+        "tool_input": { "command": "cat a.txt\ncat b.txt" },
+        "tool_response": "INFO step ok\n".repeat(450),
+    });
+    assert!(posthook::handle_claude_post(&multiline_payload).is_none());
 }
 
 #[test]

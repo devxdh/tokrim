@@ -149,17 +149,33 @@ pub fn cap_json_value(val: &mut Value, max_bytes: usize) -> serde_json::Result<V
 
 /// Same as [`cap_json_value`], also recording which JSON paths were trimmed and their
 /// `(original_len, kept_len)` counts for `stderr` spill metadata.
+///
+/// Uses a two-regime budget: complete JSON fits up to `max_bytes` (default 20 KB) untouched;
+/// once truncation becomes unavoidable on large budgets (`>= 12 KB`), switches to a tight
+/// `6 KB` high-signal budget so incomplete dumps never bloat every subsequent turn.
 pub fn cap_json_value_with_report(
     val: &mut Value,
     max_bytes: usize,
 ) -> serde_json::Result<JsonCapReport> {
     let mut out = serde_json::to_vec(val)?;
+    if out.len() <= max_bytes {
+        return Ok(JsonCapReport {
+            output: out,
+            truncated: Vec::new(),
+            truncated_schemas: Vec::new(),
+        });
+    }
+    let effective_cap = if max_bytes >= 12_288 {
+        6_144
+    } else {
+        max_bytes
+    };
     let mut truncated: Vec<(String, usize, usize)> = Vec::new();
     let mut truncated_schemas: Vec<(String, Vec<String>)> = Vec::new();
-    while out.len() > max_bytes {
-        let excess = out.len().saturating_sub(max_bytes);
+    while out.len() > effective_cap {
+        let excess = out.len().saturating_sub(effective_cap);
         // Reserve room for `_tkr_truncated:true` so adding the marker doesn't trigger an extra pass.
-        let reserve = if matches!(val, Value::Object(_)) && max_bytes > 32 {
+        let reserve = if matches!(val, Value::Object(_)) && effective_cap > 32 {
             24
         } else {
             0
@@ -180,10 +196,10 @@ pub fn cap_json_value_with_report(
     }
     if !truncated.is_empty()
         && let Value::Object(map) = val
-        && max_bytes > 32
+        && effective_cap > 32
     {
         map.insert("_tkr_truncated".to_string(), Value::Bool(true));
-        if !truncated_schemas.is_empty() && max_bytes >= 512 {
+        if !truncated_schemas.is_empty() && effective_cap >= 512 {
             let mut schema_obj = serde_json::Map::new();
             for (path, keys) in truncated_schemas.iter().take(3) {
                 let label = if path.is_empty() { "$" } else { path.as_str() };
@@ -195,7 +211,7 @@ pub fn cap_json_value_with_report(
             map.insert("_tkr_schema".to_string(), Value::Object(schema_obj));
         }
         let marked = serde_json::to_vec(map)?;
-        if marked.len() <= max_bytes {
+        if marked.len() <= effective_cap {
             return Ok(JsonCapReport {
                 output: marked,
                 truncated,
@@ -204,7 +220,7 @@ pub fn cap_json_value_with_report(
         }
         map.remove("_tkr_schema");
         let marked_min = serde_json::to_vec(map)?;
-        if marked_min.len() <= max_bytes {
+        if marked_min.len() <= effective_cap {
             return Ok(JsonCapReport {
                 output: marked_min,
                 truncated,
@@ -283,8 +299,194 @@ fn shrink_heaviest_array(
         orig_len / 2
     };
     let keep = prop_keep.max(1).min(orig_len - 1);
-    arr.truncate(keep);
-    Some((path_label, orig_len, keep, sample_keys))
+    retain_high_signal_items(arr, keep);
+    Some((path_label, orig_len, arr.len(), sample_keys))
+}
+
+/// Retains `keep` items from `arr`, prioritizing statistical outlier objects (items whose
+/// categorical/boolean/rare-presence fields deviate from the array's majority) while
+/// preserving original array order and always keeping index `0` for schema context.
+///
+/// Purely domain-agnostic: uses value-frequency surprisal with zero hardcoded field names.
+fn retain_high_signal_items(arr: &mut Vec<Value>, keep: usize) {
+    let n = arr.len();
+    if keep >= n {
+        return;
+    }
+    if keep <= 1 || n <= 2 {
+        arr.truncate(keep);
+        return;
+    }
+    let sample_check = n.min(10);
+    let obj_count = arr[..sample_check].iter().filter(|v| v.is_object()).count();
+    if obj_count * 2 < sample_check {
+        arr.truncate(keep);
+        return;
+    }
+
+    let scan_n = n.min(1_000);
+    let mut item_obs: Vec<Vec<(String, String)>> = Vec::with_capacity(scan_n);
+    let mut path_present: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    let mut path_val_freq: std::collections::HashMap<
+        String,
+        std::collections::HashMap<String, usize>,
+    > = std::collections::HashMap::new();
+
+    for item in &arr[..scan_n] {
+        let mut obs_set: std::collections::HashSet<(String, String)> =
+            std::collections::HashSet::new();
+        collect_item_observations(item, "", 0, &mut obs_set);
+        let obs: Vec<(String, String)> = obs_set.into_iter().collect();
+        let mut seen_paths: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for (p, v) in &obs {
+            if seen_paths.insert(p.as_str()) {
+                *path_present.entry(p.clone()).or_insert(0) += 1;
+            }
+            *path_val_freq
+                .entry(p.clone())
+                .or_default()
+                .entry(v.clone())
+                .or_insert(0) += 1;
+        }
+        item_obs.push(obs);
+    }
+
+    // Compute per-path modal values (low-cardinality fields where >=70% share one value)
+    // and rare-presence paths (fields present in <=15% of items, e.g. non-null error objects).
+    let mut modal_val: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    let mut rare_paths: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for (p, &present) in &path_present {
+        if present >= 1 && present * 100 <= scan_n * 15 && scan_n >= 4 {
+            rare_paths.insert(p.as_str());
+            continue;
+        }
+        if present < 3 {
+            continue;
+        }
+        if let Some(freqs) = path_val_freq.get(p)
+            && freqs.len() >= 2
+            && freqs.len() <= 8
+            && let Some((top_val, &top_cnt)) = freqs.iter().max_by_key(|(_, c)| **c)
+            && top_cnt * 10 >= present * 7
+        {
+            modal_val.insert(p.as_str(), top_val.as_str());
+        }
+    }
+
+    if modal_val.is_empty() && rare_paths.is_empty() {
+        arr.truncate(keep);
+        return;
+    }
+
+    let mut scores: Vec<(usize, usize)> = Vec::new(); // (score, idx)
+    for (idx, obs) in item_obs.iter().enumerate().skip(1) {
+        let mut score = 0usize;
+        for (p, v) in obs {
+            if rare_paths.contains(p.as_str()) {
+                score += 3;
+            } else if let Some(&mode) = modal_val.get(p.as_str())
+                && v.as_str() != mode
+            {
+                score += 2;
+            }
+        }
+        if score > 0 {
+            scores.push((score, idx));
+        }
+    }
+
+    if scores.is_empty() {
+        arr.truncate(keep);
+        return;
+    }
+
+    // Always keep index 0; fill up to `keep - 1` slots with highest-scoring outliers, then head.
+    scores.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let mut selected: Vec<usize> = Vec::with_capacity(keep);
+    selected.push(0);
+    let max_outliers = if keep >= 3 { keep - 1 } else { 1 };
+    for (_, idx) in scores.into_iter().take(max_outliers) {
+        if selected.len() >= keep {
+            break;
+        }
+        selected.push(idx);
+    }
+    for idx in 1..n {
+        if selected.len() >= keep {
+            break;
+        }
+        if !selected.contains(&idx) {
+            selected.push(idx);
+        }
+    }
+    selected.sort_unstable();
+
+    let mut sel_iter = selected.into_iter().peekable();
+    let mut cur = 0usize;
+    arr.retain(|_| {
+        let keep_this = sel_iter.peek() == Some(&cur);
+        if keep_this {
+            sel_iter.next();
+        }
+        cur += 1;
+        keep_this
+    });
+}
+
+/// Collects unique `(path, value_sig)` leaf observations from an array item up to depth 3
+/// (capped at 64 unique observations per item) for domain-agnostic statistical outlier scoring.
+fn collect_item_observations(
+    val: &Value,
+    prefix: &str,
+    depth: usize,
+    out: &mut std::collections::HashSet<(String, String)>,
+) {
+    if depth > 3 || out.len() >= 64 {
+        return;
+    }
+    if let Value::Object(map) = val {
+        for (k, v) in map {
+            if out.len() >= 64 {
+                break;
+            }
+            let next_prefix = if prefix.is_empty() {
+                k.clone()
+            } else {
+                format!("{prefix}.{k}")
+            };
+            match v {
+                Value::Bool(b) => {
+                    out.insert((next_prefix, format!("b:{b}")));
+                }
+                Value::String(s) if s.len() <= 32 => {
+                    out.insert((next_prefix, format!("s:{}", s.to_ascii_lowercase())));
+                }
+                Value::Number(num) => {
+                    if let Some(u) = num.as_u64()
+                        && u <= 999
+                    {
+                        out.insert((next_prefix, format!("n:{u}")));
+                    }
+                }
+                Value::Object(_) => {
+                    collect_item_observations(v, &next_prefix, depth + 1, out);
+                }
+                Value::Array(inner) if depth < 2 => {
+                    let star_prefix = format!("{next_prefix}.*");
+                    for elem in inner.iter().take(200) {
+                        if out.len() >= 64 {
+                            break;
+                        }
+                        if elem.is_object() {
+                            collect_item_observations(elem, &star_prefix, depth + 1, out);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

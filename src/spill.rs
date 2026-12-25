@@ -165,7 +165,15 @@ pub fn maybe_spill_with_hint(
     }
 
     let mut out = if tier2 && cfg.cap_utf8_on_overflow {
-        error_focused_cap_utf8(compacted, cfg.max_output_bytes)
+        // Two-regime text overflow cap: when compacted text already exceeds a large inline
+        // budget (>= 12 KB), emit a tight 6 KB error-focused slice + `.raw` path instead of
+        // carrying 20 KB of incomplete text across every subsequent turn.
+        let cap_budget = if cfg.max_output_bytes >= 12_288 {
+            6_144
+        } else {
+            cfg.max_output_bytes
+        };
+        error_focused_cap_utf8(compacted, cap_budget)
     } else {
         compacted.to_vec()
     };
@@ -186,7 +194,7 @@ pub fn maybe_spill_with_hint(
         } else {
             let drop_summary = format_drop_summary(raw, &out);
             format!(
-                "[tkr: compacted {} -> {} ({}% saved{}) | raw: {}]",
+                "[tkr: compacted {} -> {} ({}% saved{}) | raw: {} | grep/read raw if missing]",
                 fmt_bytes(raw.len()),
                 fmt_bytes(out.len()),
                 pct,
@@ -201,7 +209,7 @@ pub fn maybe_spill_with_hint(
             String::new()
         };
         format!(
-            "[tkr: compacted {} -> {} ({}% saved{}) | raw: {}]",
+            "[tkr: compacted {} -> {} ({}% saved{}) | raw: {} | grep/read raw if missing]",
             fmt_bytes(raw.len()),
             fmt_bytes(out.len()),
             pct,
