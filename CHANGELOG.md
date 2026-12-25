@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.30.0](https://github.com/devxdh/tokrim/compare/v1.29.0...v1.30.0) (2026-12-25)
+
+
+### Features
+
+* ship static musl Linux builds, fix Codex hooks, add two-regime outlier compaction and prompt-only eval ([#165](https://github.com/devxdh/tokrim/issues/165)) ([dc1037b](https://github.com/devxdh/tokrim/commit/dc1037b6cb237d8647e79080b7bdd82e18bb4fee))
+
 ## [1.29.0](https://github.com/devxdh/tokrim/compare/v1.28.0...v1.29.0) (2026-12-25)
 
 
