@@ -103,7 +103,13 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
                 | AgentTarget::Cline
                 | AgentTarget::OpenCode
                 | AgentTarget::Pi => match apply_hook(h, target, true) {
-                    Ok(InitOutcome::AlreadyPresent(_)) => Some("ok".to_string()),
+                    Ok(InitOutcome::AlreadyPresent(_)) => {
+                        if super::hooks::is_hook_installed(h, target) {
+                            Some("ok".to_string())
+                        } else {
+                            Some("off".to_string())
+                        }
+                    }
                     Ok(_) => Some("off".to_string()),
                     Err(e) => {
                         warnings.push(format!("{}: hook config error ({})", target.name(), e));

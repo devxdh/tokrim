@@ -1171,7 +1171,10 @@ fn hook_cursor_codex_and_rewrite_cli() {
     assert!(out.status.success());
     let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(val["permission"], "allow");
-    assert_eq!(val["updated_input"]["command"], "tkr git status");
+    assert_eq!(
+        val["updated_input"]["command"],
+        "TOKRIM_HOOK=1 tkr git status"
+    );
 
     // Cursor pass-through on non-allowlisted command
     let mut child = Command::new(bin)
@@ -1229,7 +1232,10 @@ fn hook_cursor_codex_and_rewrite_cli() {
     assert!(out.status.success());
     let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(val["permissionDecision"], "allow");
-    assert_eq!(val["updatedInput"]["command"], "tkr cargo test --locked");
+    assert_eq!(
+        val["updatedInput"]["command"],
+        "TOKRIM_HOOK=1 tkr cargo test --locked"
+    );
 
     // Codex pass-through returns empty JSON object
     let mut child = Command::new(bin)

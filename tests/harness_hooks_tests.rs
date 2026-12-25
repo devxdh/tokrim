@@ -48,7 +48,7 @@ fn gemini_cli_hook_rewrites_and_installs_cleanly() {
     assert_eq!(val["decision"], "allow");
     assert_eq!(
         val["hookSpecificOutput"]["tool_input"]["command"],
-        "tkr git status"
+        "TOKRIM_HOOK=1 tkr git status"
     );
 
     let (code_bad, bad_out) = run_hook_bin("gemini", "not json");
@@ -85,7 +85,10 @@ fn copilot_hook_parses_stringified_tool_args_and_installs() {
     assert_eq!(code, 0);
     let val: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(val["permissionDecision"], "allow");
-    assert_eq!(val["modifiedArgs"]["command"], "tkr cargo test --locked");
+    assert_eq!(
+        val["modifiedArgs"]["command"],
+        "TOKRIM_HOOK=1 tkr cargo test --locked"
+    );
 
     let home = temp_home("copilot");
     assert!(matches!(
@@ -109,6 +112,11 @@ fn openclaw_plugin_installs_manifest_and_removes_cleanly() {
     assert!(matches!(
         apply_hook(&home, AgentTarget::OpenClaw, false).unwrap(),
         InitOutcome::Created(_)
+    ));
+    // Hook-only plugin installs must still be detected by `tkr init --upgrade-existing`.
+    assert!(tokrim::init::is_target_tokrim_configured(
+        &home,
+        AgentTarget::OpenClaw
     ));
     let plugin_dir = home.join(".openclaw/extensions/tokrim");
     assert!(plugin_dir.join("openclaw.plugin.json").is_file());
@@ -154,6 +162,11 @@ fn cline_hook_suggests_tkr_and_respects_user_scripts() {
     assert!(matches!(
         remove_hook(&home, AgentTarget::Cline, false).unwrap(),
         InitOutcome::AlreadyPresent(_)
+    ));
+    // A user-owned Cline hook script must not be mistaken for a tokrim install.
+    assert!(!tokrim::init::is_target_tokrim_configured(
+        &home,
+        AgentTarget::Cline
     ));
     assert!(hook_path.exists());
     let _ = fs::remove_dir_all(&home);

@@ -672,6 +672,9 @@ pub fn is_target_tokrim_configured(home: &Path, target: AgentTarget) -> bool {
     if target == AgentTarget::Pi && home.join(hooks::PI_EXTENSION_REL_PATH).exists() {
         return true;
     }
+    if hooks::is_hook_installed(home, target) {
+        return true;
+    }
     fs::read_to_string(home.join(target.rel_path()))
         .map(|c| find_tagged_block(&c, TOKRIM_TAG).is_some())
         .unwrap_or(false)

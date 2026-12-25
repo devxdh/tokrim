@@ -171,6 +171,13 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
 
 /// Returns true when the given agent already has a `tokrim` hook or plugin installed.
 pub(crate) fn is_hook_installed(home: &Path, target: AgentTarget) -> bool {
+    // A user-owned `~/.cline/hooks/PreToolUse` script causes `apply_hook(..., true)`
+    // to return `AlreadyPresent` so we never overwrite it; require our marker here
+    // so `tkr doctor` and `tkr init` never report a foreign script as `tokrim`.
+    if target == AgentTarget::Cline {
+        return fs::read_to_string(home.join(CLINE_HOOK_REL_PATH))
+            .is_ok_and(|c| c.contains(CLINE_HOOK_MARKER));
+    }
     matches!(
         target,
         AgentTarget::Agy
@@ -180,7 +187,6 @@ pub(crate) fn is_hook_installed(home: &Path, target: AgentTarget) -> bool {
             | AgentTarget::GeminiCli
             | AgentTarget::Copilot
             | AgentTarget::OpenClaw
-            | AgentTarget::Cline
             | AgentTarget::OpenCode
             | AgentTarget::Pi
     ) && apply_hook(home, target, true)

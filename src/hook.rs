@@ -102,7 +102,7 @@ fn handle_antigravity(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
+        && let Some(rewritten) = rewrite_command_with_env(original, &format!("{HOOK_ENV}=1 "))
     {
         let out = json!({
             "decision": "allow",
@@ -176,7 +176,7 @@ fn handle_cursor(val: &Value) {
     let cmd = val.get("command").and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
+        && let Some(rewritten) = rewrite_command_with_env(original, &format!("{HOOK_ENV}=1 "))
     {
         let out = json!({
             "permission": "allow",
@@ -199,7 +199,7 @@ fn handle_codex(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
+        && let Some(rewritten) = rewrite_command_with_env(original, &format!("{HOOK_ENV}=1 "))
     {
         let out = json!({
             "permissionDecision": "allow",
@@ -222,7 +222,7 @@ fn handle_gemini(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
+        && let Some(rewritten) = rewrite_command_with_env(original, &format!("{HOOK_ENV}=1 "))
     {
         let out = json!({
             "decision": "allow",
@@ -252,7 +252,7 @@ fn handle_copilot(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
+        && let Some(rewritten) = rewrite_command_with_env(original, &format!("{HOOK_ENV}=1 "))
     {
         let mut modified = parsed_args
             .and_then(|v| v.as_object().cloned())
