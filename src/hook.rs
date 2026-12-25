@@ -49,6 +49,26 @@ pub fn run_hook(args: &[String]) -> i32 {
                 println!("{out}");
             }
         }
+        "post-copilot" => {
+            if let Some(out) = crate::posthook::handle_copilot_post(&val, true) {
+                println!("{out}");
+            }
+        }
+        "post-cursor" => {
+            if let Some(out) = crate::posthook::handle_cursor_post(&val, true) {
+                println!("{out}");
+            }
+        }
+        "post-openclaw" => {
+            if let Some(out) = crate::posthook::handle_openclaw_post(&val, true) {
+                println!("{out}");
+            }
+        }
+        "post-pi" => {
+            if let Some(out) = crate::posthook::handle_pi_post(&val, true) {
+                println!("{out}");
+            }
+        }
         "cursor" => handle_cursor(&val),
         "codex" => handle_codex(&val),
         "gemini" => handle_gemini(&val),
@@ -56,7 +76,7 @@ pub fn run_hook(args: &[String]) -> i32 {
         "cline" => handle_cline(&val),
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, claude, post, cursor, codex, gemini, copilot, or cline)",
+                "tkr hook: unknown target '{}' (expected antigravity, claude, post, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
                 other
             );
             return 2;

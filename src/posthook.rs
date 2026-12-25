@@ -1,7 +1,12 @@
-//! 100% MIT `PostToolUse` output compactor (`tkr hook post` / `tkr hook claude-post`).
+//! 100% MIT multi-harness `PostToolUse` output compactor:
+//! - Claude Code: `tkr hook post` / `tkr hook claude-post` (`updatedToolOutput`)
+//! - GitHub Copilot CLI: `tkr hook post-copilot` (`modifiedResult.textResultForLlm`)
+//! - Cursor (MCP only): `tkr hook post-cursor` (`updated_mcp_tool_output`)
+//! - OpenClaw (`tool_result_persist`): `tkr hook post-openclaw` (`{"result": ...}`)
+//! - Pi (`tool_result`): `tkr hook post-pi` (`{"text": ...}`)
 //!
 //! Compacts oversized outputs that `PreToolUse` Bash rewriting cannot safely touch:
-//! - **Uncovered large `Bash` outputs (`>= 4 KB`)**: `python3`, custom scripts, pipes,
+//! - **Uncovered large shell outputs (`>= 4 KB`)**: `python3`, custom scripts, pipes,
 //!   heredocs, and loops — compacted only when savings are high (`>= 30%` and `>= 1 KB`)
 //!   or when the exact same command repeats unchanged in the same session (`dedup`).
 //!   Never double-compacts commands already wrapped by `tkr`.
@@ -9,11 +14,13 @@
 //!   and caps oversized arrays while keeping valid JSON structure.
 //! - **`WebFetch` / `web_fetch` outputs**: converts HTML to clean Markdown (with `base64-elide`)
 //!   or compacts JSON responses.
+//! - **Deterministic credential redaction**: masks high-confidence secrets & PEM private keys
+//!   before outputs enter LLM context (opt-out via `TOKRIM_REDACT=0`).
 //!
 //! Protocol invariants:
 //! - **Never mutates `Read`, `Edit`, `Write`, `MultiEdit`, or `NotebookEdit`** (exact-string edits must stay verbatim).
 //! - **Fail-open everywhere:** any parse error or unsupported tool emits nothing and exits `0`.
-//! - **Never inflates:** if compacted output is not materially smaller than raw, emits nothing.
+//! - **Never inflates:** if compacted output is not materially smaller than raw (unless redacting secrets), emits nothing.
 //! - **Full `.raw` recovery:** heavy trims spill the original text to a content-addressed `.raw` file.
 
 use serde_json::{Value, json};
@@ -22,18 +29,19 @@ use crate::dedup::{self, DedupConfig, DedupInput, DedupOutcome};
 use crate::router::{self, JsonProfile, Pipeline};
 use crate::stats;
 use crate::transformer;
+use crate::transformer::redact;
 
 /// Minimum payload size (bytes) before `PostToolUse` compacts MCP/WebFetch outputs.
 const MIN_POST_BYTES: usize = 1024;
 
-/// Higher floor for uncovered `Bash` outputs so small everyday shell results stay untouched.
+/// Higher floor for uncovered shell outputs so small everyday shell results stay untouched.
 const MIN_POST_BASH_BYTES: usize = 4096;
 
-/// Minimum savings required before replacing an uncovered `Bash` output.
+/// Minimum savings required before replacing an uncovered shell output.
 const MIN_POST_BASH_SAVED_BYTES: usize = 1024;
 const MIN_POST_BASH_SAVED_PCT: usize = 30;
 
-/// Handles a `PostToolUse` JSON payload from `stdin` without touching `stats.tsv`.
+/// Handles a Claude Code `PostToolUse` JSON payload without touching `stats.tsv`.
 /// Used by unit tests; CLI hook entrypoint calls [`handle_claude_post_with_stats`].
 pub fn handle_claude_post(val: &Value) -> Option<String> {
     handle_claude_post_inner(val, false)
@@ -47,15 +55,176 @@ pub fn handle_claude_post_with_stats(val: &Value) -> Option<String> {
 fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     let tool_name = val.get("tool_name").and_then(Value::as_str)?;
     let raw_text = extract_response_text(val.get("tool_response")?)?;
-    let is_bash = matches!(tool_name, "Bash" | "bash" | "PowerShell" | "powershell");
+    let cmd = val
+        .get("tool_input")
+        .and_then(|ti| ti.get("command"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let sid = extract_session_id(val);
+    let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
 
-    if is_bash {
-        return handle_post_bash(val, &raw_text, record_stats);
+    let updated = compact_post_payload(tool_name, cmd, &raw_text, sid, cwd, record_stats)?;
+    Some(build_claude_post_response(updated))
+}
+
+/// Handles a GitHub Copilot CLI `postToolUse` payload (`modifiedResult.textResultForLlm`).
+pub fn handle_copilot_post(val: &Value, record_stats: bool) -> Option<String> {
+    let tool_name = val
+        .get("toolName")
+        .or_else(|| val.get("tool_name"))
+        .and_then(Value::as_str)?;
+    let raw_text = val
+        .get("toolResult")
+        .and_then(|r| {
+            r.get("textResultForLlm")
+                .and_then(Value::as_str)
+                .map(String::from)
+                .or_else(|| extract_response_text(r))
+        })
+        .or_else(|| val.get("tool_response").and_then(extract_response_text))?;
+    let cmd = extract_copilot_command(val);
+    let sid = extract_session_id(val);
+    let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
+
+    let updated = compact_post_payload(tool_name, &cmd, &raw_text, sid, cwd, record_stats)?;
+    Some(
+        json!({
+            "modifiedResult": {
+                "resultType": "success",
+                "textResultForLlm": updated,
+            }
+        })
+        .to_string(),
+    )
+}
+
+/// Handles a Cursor `postToolUse` payload strictly for MCP tools (`updated_mcp_tool_output`).
+/// Cursor ignores output mutations on built-in shell/read tools, so non-MCP tools pass through.
+pub fn handle_cursor_post(val: &Value, record_stats: bool) -> Option<String> {
+    let tool_name = val
+        .get("tool_name")
+        .or_else(|| val.get("toolName"))
+        .and_then(Value::as_str)?;
+    if !tool_name.starts_with("mcp__") {
+        return None;
+    }
+    let raw_text = val
+        .get("tool_output")
+        .or_else(|| val.get("tool_response"))
+        .or_else(|| val.get("result"))
+        .and_then(extract_response_text)?;
+    let sid = extract_session_id(val);
+    let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
+
+    let updated = compact_post_payload(tool_name, "", &raw_text, sid, cwd, record_stats)?;
+    Some(
+        json!({
+            "updated_mcp_tool_output": updated,
+        })
+        .to_string(),
+    )
+}
+
+/// Handles an OpenClaw synchronous `tool_result_persist` plugin payload (`{"result": ...}`).
+pub fn handle_openclaw_post(val: &Value, record_stats: bool) -> Option<String> {
+    let tool_name = val
+        .get("toolName")
+        .or_else(|| val.get("tool_name"))
+        .and_then(Value::as_str)?;
+    let raw_text = val
+        .get("result")
+        .or_else(|| val.get("tool_response"))
+        .and_then(extract_response_text)?;
+    let cmd = val
+        .get("params")
+        .and_then(|p| p.get("command"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let sid = extract_session_id(val);
+    let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
+
+    let updated = compact_post_payload(tool_name, cmd, &raw_text, sid, cwd, record_stats)?;
+    Some(json!({ "result": updated }).to_string())
+}
+
+/// Handles a Pi (`pi-coding-agent`) `tool_result` extension payload (`{"text": ...}`).
+pub fn handle_pi_post(val: &Value, record_stats: bool) -> Option<String> {
+    let tool_name = val
+        .get("toolName")
+        .or_else(|| val.get("tool_name"))
+        .and_then(Value::as_str)?;
+    let raw_text = val
+        .get("text")
+        .or_else(|| val.get("tool_response"))
+        .and_then(extract_response_text)?;
+    let cmd = val
+        .get("input")
+        .and_then(|i| i.get("command"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let sid = extract_session_id(val);
+    let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
+
+    let updated = compact_post_payload(tool_name, cmd, &raw_text, sid, cwd, record_stats)?;
+    Some(json!({ "text": updated }).to_string())
+}
+
+fn extract_session_id(val: &Value) -> Option<&str> {
+    val.get("session_id")
+        .or_else(|| val.get("sessionId"))
+        .or_else(|| val.get("conversationId"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+}
+
+fn extract_copilot_command(val: &Value) -> String {
+    match val.get("toolArgs") {
+        Some(Value::String(s)) => serde_json::from_str::<Value>(s)
+            .ok()
+            .and_then(|v| v.get("command").and_then(Value::as_str).map(String::from))
+            .unwrap_or_default(),
+        Some(Value::Object(map)) => map
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        _ => val
+            .get("tool_input")
+            .and_then(|ti| ti.get("command"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+    }
+}
+
+/// Shared, harness-agnostic post-tool compaction & redaction engine.
+fn compact_post_payload(
+    tool_name: &str,
+    cmd: &str,
+    raw_text: &str,
+    session_id: Option<&str>,
+    cwd: &str,
+    record_stats: bool,
+) -> Option<String> {
+    // Hard safety invariant: never mutate file read/edit/write tools.
+    if is_protected_file_tool(tool_name) {
+        return None;
     }
 
-    let pipeline = select_post_pipeline(tool_name, val)?;
+    let is_shell = matches!(
+        tool_name,
+        "Bash" | "bash" | "PowerShell" | "powershell" | "exec" | "shell" | "run_shell_command"
+    );
+    if is_shell {
+        return handle_post_bash(cmd, raw_text, session_id, cwd, record_stats);
+    }
+
+    let pipeline = select_post_pipeline_for_text(tool_name, raw_text)?;
+    let redacted = redact::redact_secrets(raw_text);
+    let did_redact = matches!(redacted, std::borrow::Cow::Owned(_));
+
     if raw_text.len() < MIN_POST_BYTES {
-        return None;
+        return did_redact.then(|| redacted.into_owned());
     }
 
     let safe_tool = if tool_name.starts_with("mcp__") {
@@ -67,12 +236,8 @@ fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
         pipeline,
         safe_tool,
         &[],
-        raw_text.as_bytes().to_vec(),
+        redacted.as_bytes().to_vec(),
     );
-    if out.bytes.len() >= raw_text.len() {
-        return None;
-    }
-
     let mut final_text = String::from_utf8(out.bytes).ok()?;
     if let Some(ptr) = out.stderr_pointer {
         if !final_text.ends_with('\n') {
@@ -82,7 +247,7 @@ fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     }
 
     if final_text.len() >= raw_text.len() {
-        return None;
+        return did_redact.then(|| redacted.into_owned());
     }
 
     if record_stats {
@@ -94,35 +259,36 @@ fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
             out.spilled,
         );
     }
-    Some(build_post_response(final_text))
+    Some(final_text)
 }
 
-/// Compacts large (`>= 4 KB`) outputs from uncovered Bash commands (`python3`, scripts,
-/// pipes, loops) that `PreToolUse` intentionally left untouched.
-fn handle_post_bash(val: &Value, raw_text: &str, record_stats: bool) -> Option<String> {
+/// Compacts large (`>= 4 KB`) outputs from uncovered shell commands (`python3`, scripts,
+/// pipes, loops) that `PreToolUse` intentionally left untouched, and redacts high-confidence
+/// leaked secrets regardless of size.
+fn handle_post_bash(
+    cmd: &str,
+    raw_text: &str,
+    session_id: Option<&str>,
+    cwd: &str,
+    record_stats: bool,
+) -> Option<String> {
+    let redacted = redact::redact_secrets(raw_text);
+    let did_redact = matches!(redacted, std::borrow::Cow::Owned(_));
+    let working: &str = redacted.as_ref();
+
     if raw_text.len() < MIN_POST_BASH_BYTES {
-        return None;
+        return did_redact.then(|| redacted.into_owned());
     }
     // Never double-compact commands already wrapped by `tkr` or containing a `tkr` pointer.
-    let cmd = val
-        .get("tool_input")
-        .and_then(|ti| ti.get("command"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
     if already_tkr_wrapped(cmd, raw_text) {
-        return None;
+        return did_redact.then(|| redacted.into_owned());
     }
 
     // Session-scoped repeat-run dedup for repeated uncovered scripts (e.g. `python3 test.py`).
-    if let Some(sid) = val
-        .get("session_id")
-        .or_else(|| val.get("sessionId"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
+    if let Some(sid) = session_id
         && !cmd.is_empty()
         && let Some(cfg) = DedupConfig::for_session(format!("post-{sid}"))
     {
-        let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
         let cmd_args = [cmd.to_string()];
         let outcome = dedup::apply_dedup(
             &cfg,
@@ -131,8 +297,8 @@ fn handle_post_bash(val: &Value, raw_text: &str, record_stats: bool) -> Option<S
                 tool: "post_bash",
                 args: &cmd_args,
                 exit_code: 0,
-                raw_bytes: raw_text.len(),
-                compacted_stdout: raw_text.as_bytes(),
+                raw_bytes: working.len(),
+                compacted_stdout: working.as_bytes(),
                 compacted_stderr: &[],
             },
         );
@@ -149,18 +315,20 @@ fn handle_post_bash(val: &Value, raw_text: &str, record_stats: bool) -> Option<S
                         false,
                     );
                 }
-                return Some(build_post_response(message));
+                return Some(message);
             }
             _ => {}
         }
     }
 
-    let pipeline = sniff_post_bash_pipeline(raw_text)?;
+    let Some(pipeline) = sniff_post_bash_pipeline(working) else {
+        return did_redact.then(|| redacted.into_owned());
+    };
     let out = transformer::apply_pipeline_with_pointer(
         pipeline,
         "post_bash",
         &[],
-        raw_text.as_bytes().to_vec(),
+        working.as_bytes().to_vec(),
     );
     let mut final_text = String::from_utf8(out.bytes).ok()?;
     if let Some(ptr) = out.stderr_pointer {
@@ -174,7 +342,7 @@ fn handle_post_bash(val: &Value, raw_text: &str, record_stats: bool) -> Option<S
     let pct = (saved * 100).checked_div(raw_text.len()).unwrap_or(0);
     // Strict minimum-ROI gate: never perturb Bash output unless compaction materially pays off.
     if saved < MIN_POST_BASH_SAVED_BYTES || pct < MIN_POST_BASH_SAVED_PCT {
-        return None;
+        return did_redact.then(|| redacted.into_owned());
     }
 
     if record_stats {
@@ -186,10 +354,10 @@ fn handle_post_bash(val: &Value, raw_text: &str, record_stats: bool) -> Option<S
             out.spilled,
         );
     }
-    Some(build_post_response(final_text))
+    Some(final_text)
 }
 
-fn build_post_response(updated: String) -> String {
+fn build_claude_post_response(updated: String) -> String {
     json!({
         "hookSpecificOutput": {
             "hookEventName": "PostToolUse",
@@ -197,6 +365,24 @@ fn build_post_response(updated: String) -> String {
         }
     })
     .to_string()
+}
+
+fn is_protected_file_tool(tool_name: &str) -> bool {
+    matches!(
+        tool_name,
+        "Read"
+            | "read"
+            | "read_file"
+            | "Edit"
+            | "edit"
+            | "edit_file"
+            | "Write"
+            | "write"
+            | "write_file"
+            | "MultiEdit"
+            | "NotebookEdit"
+            | "apply_patch"
+    )
 }
 
 fn already_tkr_wrapped(cmd: &str, raw_text: &str) -> bool {
@@ -231,20 +417,17 @@ fn sniff_post_bash_pipeline(raw_text: &str) -> Option<Pipeline> {
 /// Explicitly returns `None` for `Read`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`,
 /// and `Bash` (handled separately by `handle_post_bash` with stricter thresholds).
 pub fn select_post_pipeline(tool_name: &str, val: &Value) -> Option<Pipeline> {
-    // Never touch Read/Edit/Write so subsequent exact-string edits always match disk.
-    if matches!(
-        tool_name,
-        "Read"
-            | "read"
-            | "Edit"
-            | "edit"
-            | "Write"
-            | "write"
-            | "Bash"
-            | "bash"
-            | "MultiEdit"
-            | "NotebookEdit"
-    ) {
+    let text = extract_response_text(val.get("tool_response")?)?;
+    select_post_pipeline_for_text(tool_name, &text)
+}
+
+fn select_post_pipeline_for_text(tool_name: &str, text: &str) -> Option<Pipeline> {
+    if is_protected_file_tool(tool_name)
+        || matches!(
+            tool_name,
+            "Bash" | "bash" | "PowerShell" | "powershell" | "exec" | "shell" | "run_shell_command"
+        )
+    {
         return None;
     }
 
@@ -257,7 +440,6 @@ pub fn select_post_pipeline(tool_name: &str, val: &Value) -> Option<Pipeline> {
         return None;
     }
 
-    let text = extract_response_text(val.get("tool_response")?)?;
     let trimmed = text.trim_start();
     if trimmed.starts_with('{') || trimmed.starts_with('[') {
         return Some(Pipeline::Json(JsonProfile::Generic));

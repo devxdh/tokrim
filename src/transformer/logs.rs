@@ -13,12 +13,13 @@ pub struct LogsTransformer;
 
 impl Transformer for LogsTransformer {
     fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult {
-        let Ok(text) = std::str::from_utf8(input) else {
+        let Ok(raw_text) = std::str::from_utf8(input) else {
             return TransformResult {
                 output: input.to_vec(),
                 compacted: false,
             };
         };
+        let text = super::redact::redact_secrets(raw_text);
 
         let mut out = String::with_capacity(text.len());
         let mut prev_line: Option<String> = None;
