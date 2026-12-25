@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.1](https://github.com/devxdh/tokrim/compare/v1.27.0...v1.27.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **hook:** compact claude code output captured in a file ([#151](https://github.com/devxdh/tokrim/issues/151)) ([13af99d](https://github.com/devxdh/tokrim/commit/13af99d71d735bf050d933bdefb1fe1cd2a6ee0f))
+
 ## [1.27.0](https://github.com/devxdh/tokrim/compare/v1.26.0...v1.27.0) (2026-12-24)
 
 
