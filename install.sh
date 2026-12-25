@@ -30,12 +30,12 @@ detect_target() {
   case "$os" in
     Linux)
       case "$arch" in
-        x86_64|amd64) echo "x86_64-unknown-linux-gnu" ;;
+        x86_64|amd64) echo "x86_64-unknown-linux-musl" ;;
         aarch64|arm64)
           if is_android_termux; then
             echo "aarch64-linux-android"
           else
-            echo "aarch64-unknown-linux-gnu"
+            echo "aarch64-unknown-linux-musl"
           fi
           ;;
         *) echo "Unsupported Linux architecture: $arch" >&2; exit 1 ;;
@@ -97,7 +97,17 @@ main() {
   trap 'rm -rf "$tmp_dir"' EXIT
 
   echo "Downloading ${archive_name}..."
-  curl -fsSL "${base_url}/${archive_name}" -o "${tmp_dir}/${archive_name}"
+  if ! curl -fsSL "${base_url}/${archive_name}" -o "${tmp_dir}/${archive_name}"; then
+    # Fallback for pinned older releases (< v1.30) that only published `-linux-gnu`.
+    if [[ "$target" == *-linux-musl ]]; then
+      target="${target%-musl}-gnu"
+      archive_name="${BIN_NAME}-${target}.tar.gz"
+      echo "Falling back to ${archive_name}..."
+      curl -fsSL "${base_url}/${archive_name}" -o "${tmp_dir}/${archive_name}"
+    else
+      exit 1
+    fi
+  fi
   curl -fsSL "${base_url}/SHA256SUMS.txt" -o "${tmp_dir}/SHA256SUMS.txt"
 
   echo "Verifying SHA-256 checksum..."
