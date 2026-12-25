@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.30.1](https://github.com/devxdh/tokrim/compare/v1.30.0...v1.30.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **hook:** stop auto-approving claude code commands with no allow rule ([#164](https://github.com/devxdh/tokrim/issues/164)) ([de45f18](https://github.com/devxdh/tokrim/commit/de45f185211c2dbab34edbeaa4512afdf61d738f))
+
 ## [1.30.0](https://github.com/devxdh/tokrim/compare/v1.29.0...v1.30.0) (2026-12-25)
 
 
