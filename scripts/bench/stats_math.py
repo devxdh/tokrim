@@ -74,3 +74,104 @@ def paired_t_stat(a: list[float], b: list[float]) -> tuple[float, int, float]:
     z = abs(t_val) * (1.0 - 1.0 / (4.0 * max(df, 1)))
     p_val = math.erfc(z / math.sqrt(2.0))
     return t_val, df, max(0.0, min(1.0, p_val))
+
+
+def median(values: list[float]) -> float:
+    """Returns the median of `values` (`0.0` when empty)."""
+    if not values:
+        return 0.0
+    s = sorted(values)
+    mid = len(s) // 2
+    if len(s) % 2 == 1:
+        return s[mid]
+    return (s[mid - 1] + s[mid]) / 2.0
+
+
+def wilcoxon_signed_rank(a: list[float], b: list[float]) -> tuple[float, int, float]:
+    """Paired Wilcoxon signed-rank test `(W, n_nonzero, approx_two_tailed_p)`.
+
+    Handles tied absolute differences via midranks and drops exact zero differences,
+    matching the non-parametric protocol used for skewed agent cost distributions.
+    """
+    if len(a) != len(b):
+        return 0.0, 0, 1.0
+    diffs = [x - y for x, y in zip(a, b) if x != y]
+    n = len(diffs)
+    if n == 0:
+        return 0.0, 0, 1.0
+
+    # Assign midranks to |diff| while preserving sign.
+    indexed = sorted(enumerate(diffs), key=lambda p: abs(p[1]))
+    ranks = [0.0] * n
+    tie_correction = 0.0
+    i = 0
+    while i < n:
+        j = i
+        val = abs(indexed[i][1])
+        while j + 1 < n and abs(indexed[j + 1][1]) == val:
+            j += 1
+        avg_rank = (i + j + 2) / 2.0  # 1-indexed midrank
+        for k in range(i, j + 1):
+            ranks[indexed[k][0]] = avg_rank
+        t = j - i + 1
+        if t > 1:
+            tie_correction += t * (t * t - 1)
+        i = j + 1
+
+    w_pos = sum(r for d, r in zip(diffs, ranks) if d > 0)
+    w_neg = sum(r for d, r in zip(diffs, ranks) if d < 0)
+    w = min(w_pos, w_neg)
+    if n < 5:
+        # Normal approximation is unreliable for very small n.
+        return w, n, 1.0
+    mean_w = n * (n + 1) / 4.0
+    var_w = (n * (n + 1) * (2 * n + 1) - 0.5 * tie_correction) / 24.0
+    if var_w <= 0.0:
+        return w, n, 1.0
+    # Continuity-corrected z statistic.
+    z = (abs(w - mean_w) - 0.5) / math.sqrt(var_w)
+    if z < 0.0:
+        return w, n, 1.0
+    p_val = math.erfc(z / math.sqrt(2.0))
+    return w, n, max(0.0, min(1.0, p_val))
+
+
+def exact_sign_test(wins: int, losses: int) -> float:
+    """Exact two-tailed binomial sign test p-value for paired pass/fail non-ties."""
+    n = wins + losses
+    if n == 0:
+        return 1.0
+    k = min(wins, losses)
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2 ** n)
+    return min(1.0, 2.0 * tail)
+
+
+# Approximate per-1M-token prices (USD): (uncached_input, cache_write, cache_read, output).
+MODEL_BILLING_RATES: dict[str, tuple[float, float, float, float]] = {
+    "claude-sonnet": (3.00, 3.75, 0.30, 15.00),
+    "claude-opus": (15.00, 18.75, 1.50, 75.00),
+    "claude-haiku": (0.80, 1.00, 0.08, 4.00),
+    "gemini-flash": (0.10, 0.10, 0.025, 0.40),
+    "gemini-pro": (1.25, 1.25, 0.3125, 10.00),
+}
+
+
+def estimate_billed_usd(
+    uncached_input: int,
+    cache_write: int,
+    cache_read: int,
+    output_tokens: int,
+    model_key: str = "claude-sonnet",
+    long_context_multiplier: float = 1.0,
+) -> float:
+    """Computes approximate billed USD with prompt-cache read/write separation."""
+    in_rate, cw_rate, cr_rate, out_rate = MODEL_BILLING_RATES.get(
+        model_key, MODEL_BILLING_RATES["claude-sonnet"]
+    )
+    cost = (
+        uncached_input * in_rate
+        + cache_write * cw_rate
+        + cache_read * cr_rate
+        + output_tokens * out_rate
+    ) / 1_000_000.0
+    return cost * long_context_multiplier

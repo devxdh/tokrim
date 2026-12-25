@@ -24,6 +24,10 @@ pub struct DiscoverReport {
     pub total_commands: usize,
     pub already_wrapped: usize,
     pub missed_total: usize,
+    /// `WebFetch` / `mcp__*` tool calls covered by Claude Code `PostToolUse`.
+    pub posthook_eligible: usize,
+    /// Built-in file/search calls (`Read`, `Edit`, `Write`, `Grep`, `Glob`) that CLI hooks never touch.
+    pub builtin_file_tools: usize,
     pub top_missed: Vec<(String, usize)>,
 }
 
@@ -73,6 +77,8 @@ pub fn run_discover(args: &[String]) -> i32 {
             "total_commands": report.total_commands,
             "already_wrapped": report.already_wrapped,
             "missed_total": report.missed_total,
+            "posthook_eligible": report.posthook_eligible,
+            "builtin_file_tools": report.builtin_file_tools,
             "top_missed": top,
         });
         println!("{}", serde_json::to_string_pretty(&payload).unwrap());
@@ -102,6 +108,25 @@ pub fn run_discover(args: &[String]) -> i32 {
         report.missed_total,
         p.reset
     );
+    let total_all = report.total_commands + report.posthook_eligible + report.builtin_file_tools;
+    let touchable = report.already_wrapped + report.missed_total + report.posthook_eligible;
+    let ceiling_pct = (touchable * 100).checked_div(total_all).unwrap_or(0);
+    if total_all > 0 {
+        let uncovered_shell = report
+            .total_commands
+            .saturating_sub(report.already_wrapped + report.missed_total);
+        println!(
+            "\n{}Surface breakdown (honest ceiling: {}% of {} tool calls):{}",
+            p.bold, ceiling_pct, total_all, p.reset
+        );
+        println!(
+            "  Shell (tkr covers):         {}\n  Shell (uncovered/skipped):  {}\n  PostToolUse (MCP/WebFetch): {}\n  Built-in (Read/Edit/Grep):  {} (outside CLI hooks)",
+            report.already_wrapped + report.missed_total,
+            uncovered_shell,
+            report.posthook_eligible,
+            report.builtin_file_tools
+        );
+    }
     if !report.top_missed.is_empty() {
         println!("\n{}Top missed commands:{}", p.bold, p.reset);
         for (cmd, count) in &report.top_missed {
@@ -130,7 +155,7 @@ pub fn scan_session_files(files: &[PathBuf], top_n: usize) -> DiscoverReport {
                 continue;
             };
             let mut cmds = Vec::new();
-            extract_commands_from_json(&val, &mut cmds);
+            extract_tool_activity(&val, &mut cmds, &mut report);
             for cmd in cmds {
                 let trimmed = cmd.trim();
                 if trimmed.is_empty() {
@@ -168,29 +193,37 @@ fn summarize_command(cmd: &str) -> String {
     }
 }
 
-fn extract_commands_from_json(val: &Value, out: &mut Vec<String>) {
+fn extract_tool_activity(val: &Value, out: &mut Vec<String>, report: &mut DiscoverReport) {
     match val {
         Value::Object(map) => {
-            if let Some(name) = map.get("name").and_then(Value::as_str)
-                && matches!(name, "Bash" | "run_command" | "shell")
-                && let Some(input) = map.get("input").or_else(|| map.get("args"))
-            {
-                if let Some(cmd) = input.get("command").and_then(Value::as_str) {
-                    out.push(cmd.to_string());
-                }
-                if let Some(cmd) = input.get("CommandLine").and_then(Value::as_str) {
-                    out.push(cmd.to_string());
+            if let Some(name) = map.get("name").and_then(Value::as_str) {
+                if matches!(name, "Bash" | "run_command" | "shell")
+                    && let Some(input) = map.get("input").or_else(|| map.get("args"))
+                {
+                    if let Some(cmd) = input.get("command").and_then(Value::as_str) {
+                        out.push(cmd.to_string());
+                    }
+                    if let Some(cmd) = input.get("CommandLine").and_then(Value::as_str) {
+                        out.push(cmd.to_string());
+                    }
+                } else if name == "WebFetch" || name.starts_with("mcp__") {
+                    report.posthook_eligible += 1;
+                } else if matches!(
+                    name,
+                    "Read" | "Edit" | "Write" | "MultiEdit" | "Grep" | "Glob"
+                ) {
+                    report.builtin_file_tools += 1;
                 }
             }
             for v in map.values() {
                 if v.is_object() || v.is_array() {
-                    extract_commands_from_json(v, out);
+                    extract_tool_activity(v, out, report);
                 }
             }
         }
         Value::Array(arr) => {
             for item in arr {
-                extract_commands_from_json(item, out);
+                extract_tool_activity(item, out, report);
             }
         }
         _ => {}

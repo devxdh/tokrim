@@ -1468,3 +1468,41 @@ fn find_ls_and_tree_routing_and_bypass() {
     );
     assert_eq!(rewrite_command("tree -J"), None);
 }
+
+#[test]
+fn hook_never_breaks_compound_find_git_or_shell_syntax() {
+    use tokrim::hook::rewrite_command;
+
+    // Unlike rtk (which reconstructs find arguments and breaks compound `-o` predicates),
+    // tkr forwards all arguments verbatim to the real `find` binary, so read-only `-o` is safe.
+    assert_eq!(
+        rewrite_command("find . -name '*.rs' -o -name '*.toml'").as_deref(),
+        Some("tkr find . -name '*.rs' -o -name '*.toml'")
+    );
+    assert_eq!(
+        rewrite_command("find . \\( -name '*.rs' -o -name '*.md' \\)").as_deref(),
+        Some("tkr find . \\( -name '*.rs' -o -name '*.md' \\)")
+    );
+
+    // Mutating, exec, formatted, and unsupported shell constructs must never be rewritten.
+    for unsafe_cmd in [
+        "find . -type f -exec grep foo {} +",
+        "find . -name '*.tmp' -delete",
+        "find . -type f -printf '%s %p\\n'",
+        "git log --format=%H",
+        "git status --porcelain",
+        "git diff --name-only",
+        "docker logs -f app",
+        "docker compose logs -f web",
+        "curl -sL https://example.com > page.html",
+        "python3 -c 'print(1)'",
+        "cat <<'EOF'\ngit status\nEOF",
+        "diff <(git show HEAD~1:a) <(git show HEAD:a)",
+    ] {
+        assert_eq!(
+            rewrite_command(unsafe_cmd),
+            None,
+            "must NOT rewrite risky/unsupported command: {unsafe_cmd}"
+        );
+    }
+}
