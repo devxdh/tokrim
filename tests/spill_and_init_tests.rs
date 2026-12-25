@@ -1087,6 +1087,8 @@ fn stats_svg_card_renders_clean_escaped_card_with_filters() {
             raw_bytes: 1_000_000,
             compacted_bytes: 150_000,
         },
+        delivered_raw_bytes: 1_000_000,
+        delivered_compacted_bytes: 150_000,
         total_spills: 18,
         total_recalls: 0,
         legacy_runs: 0,

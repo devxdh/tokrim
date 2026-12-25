@@ -12,11 +12,11 @@ pub(super) const RULE_BLOCK: &str = "\
 - **TKR Pipe for Scripts:** When a Python/Node script or command prints large raw JSON, HTML, diffs, or logs, pipe it through `| tkr pipe`.\n\
 - **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, **always `grep` or read that `.raw` file first**. Only run a new or follow-up command if the information is confirmed absent from the `.raw` file.\n";
 
-/// Compact rule block used when a native hook or plugin already rewrites commands automatically.
-/// Saves ~150-250 system prompt tokens per turn by omitting the 40-tool prefix list.
+/// Compact, 100% static rule block used when a native hook or plugin already rewrites
+/// commands automatically. Stays byte-identical across runs to preserve LLM prompt caches.
 pub const SLIM_RULE_BLOCK: &str = "\
-- **TKR Auto-Hook Active:** Supported commands are rewritten to `tkr` automatically. For large raw output from custom scripts, pipe through `| tkr pipe`. When fetching web/API content to read, prefer `stdout` over `> file.html`.\n\
-- **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, **always `grep` or read that `.raw` file first**. Only run a new or follow-up command if the information is confirmed absent from the `.raw` file.\n";
+- **TKR Auto-Hook Active:** Supported commands and large script outputs are compacted automatically. Prefer targeted test flags over repeating full suites, and trust `[tkr: unchanged ...]` notices instead of re-running.\n\
+- **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints a `raw: /path/to/file.raw` pointer and a detail is missing, **always `grep` or bounded-read that `.raw` file first**.\n";
 
 pub(super) const HEADER: &str = "## Token-Saving CLI & Web Rules\n";
 

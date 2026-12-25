@@ -2,7 +2,7 @@
   "tool_group": "gh",
   "provider": "gemini",
   "model": "gemini-3.1-flash-lite-preview",
-  "tkr_version": "tkr 1.24.0",
+  "tkr_version": "tkr 1.27.0",
   "rtk_version": "rtk 1.4.0",
   "results": [
     {
@@ -10,99 +10,14 @@
       "title": "GitHub PR, Checks, Diff, List & Repo (6 commands)",
       "tool_group": "gh",
       "modes": {
-        "raw": {
-          "mode": "raw",
-          "turns": 2,
-          "elapsed_s": 9.23,
-          "prompt_tokens": 17946,
-          "candidate_tokens": 343,
-          "thought_tokens": 0,
-          "total_tokens": 18289,
-          "shell_call_count": 6,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 2,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 0,
-          "raw_spill_greps": 0,
-          "read_calls": 0,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 61857,
-          "iso_out_bytes": 61857,
-          "iso_cut_pct": 0.0,
-          "missing_facts": [],
-          "facts_passed": 2,
-          "facts_total": 2,
-          "shell_calls": [
-            {
-              "command": "gh pr view 2356 -R asyncapi/generator --comments",
-              "executed": "gh pr view 2356 -R asyncapi/generator --comments",
-              "exit_code": 0,
-              "raw_bytes": 6608,
-              "out_bytes": 6608,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "gh pr checks 2356 -R asyncapi/generator",
-              "executed": "gh pr checks 2356 -R asyncapi/generator",
-              "exit_code": 0,
-              "raw_bytes": 2333,
-              "out_bytes": 2333,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "gh pr diff 2356 -R asyncapi/generator",
-              "executed": "gh pr diff 2356 -R asyncapi/generator",
-              "exit_code": 0,
-              "raw_bytes": 958,
-              "out_bytes": 958,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "gh pr list -R asyncapi/generator --limit 10",
-              "executed": "gh pr list -R asyncapi/generator --limit 10",
-              "exit_code": 0,
-              "raw_bytes": 1338,
-              "out_bytes": 1338,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "gh api repos/asyncapi/generator/pulls/2356",
-              "executed": "gh api repos/asyncapi/generator/pulls/2356",
-              "exit_code": 0,
-              "raw_bytes": 25098,
-              "out_bytes": 25098,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "gh repo view asyncapi/generator",
-              "executed": "gh repo view asyncapi/generator",
-              "exit_code": 0,
-              "raw_bytes": 25522,
-              "out_bytes": 25522,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [],
-          "read_trace": [],
-          "final_answer_preview": "### Summary of PR #2356 and `asyncapi/generator`\n\n*   **PR Title:** `chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template`\n*   **Author:** `dependabot[bot]`\n*   **CI Status:** All checks passed (including various acceptance tests, linting, and security scans).\n*   **Diff Summary:** Updated `protobufjs` from version `7.6.5` to `7.6.6` in `apps/generator/test/test-templates/react-template/package-lock.json`.\n*   **Newest PR Number:** 2398\n*   **Repo Default Branch:** `master`"
-        },
         "tkr": {
           "mode": "tkr",
           "turns": 2,
-          "elapsed_s": 17.47,
-          "prompt_tokens": 12869,
-          "candidate_tokens": 352,
+          "elapsed_s": 15.97,
+          "prompt_tokens": 12875,
+          "candidate_tokens": 357,
           "thought_tokens": 0,
-          "total_tokens": 13221,
+          "total_tokens": 13232,
           "shell_call_count": 6,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -114,8 +29,8 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 61857,
-          "iso_out_bytes": 32897,
+          "iso_raw_bytes": 61824,
+          "iso_out_bytes": 32904,
           "iso_cut_pct": 46.8,
           "missing_facts": [],
           "facts_passed": 2,
@@ -152,8 +67,8 @@
               "command": "gh pr list -R asyncapi/generator --limit 10",
               "executed": "tkr gh pr list -R asyncapi/generator --limit 10",
               "exit_code": 0,
-              "raw_bytes": 1338,
-              "out_bytes": 1198,
+              "raw_bytes": 1305,
+              "out_bytes": 1205,
               "repeated": false,
               "is_recall": false
             },
@@ -178,16 +93,24 @@
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "### Summary of PR #2356 and `asyncapi/generator`\n\n*   **PR Title:** `chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template`\n*   **Author:** `dependabot[bot]`\n*   **CI Status:** 19 passed, 2 skipped (Quality Gate passed)\n*   **Diff Summary:** Updated `protobufjs` from version `7.6.5` to `7.6.6` in `apps/generator/test/test-templates/react-template/package-lock.json`.\n*   **Newest PR Number:** 2398\n*   **Repo Default Branch:** `master`"
+          "final_answer_preview": "Here is the summary of the investigation for PR #2356 in `asyncapi/generator`:\n\n*   **PR Title:** `chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template`\n*   **Author:** `dependabot[bot]`\n*   **CI Status:** 19 passed, 2 skipped (Quality Gate passed)\n*   **Diff Summary:** Updated `protobufjs` from version `7.6.5` to `7.6.6` in `apps/generator/test/test-templates/react-template/package-lock.json`.\n*   **Newest PR Number:** 2396\n*   **Repo Default Branch:** `master`",
+          "run_count": 3,
+          "min_tokens": 13232,
+          "max_tokens": 13232,
+          "token_samples": [
+            13232,
+            13232,
+            13232
+          ]
         },
         "rtk": {
           "mode": "rtk",
           "turns": 7,
-          "elapsed_s": 204.71,
-          "prompt_tokens": 36155,
-          "candidate_tokens": 359,
+          "elapsed_s": 20.28,
+          "prompt_tokens": 36158,
+          "candidate_tokens": 363,
           "thought_tokens": 0,
-          "total_tokens": 36514,
+          "total_tokens": 36521,
           "shell_call_count": 6,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -199,8 +122,8 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 61857,
-          "iso_out_bytes": 33515,
+          "iso_raw_bytes": 61824,
+          "iso_out_bytes": 33503,
           "iso_cut_pct": 45.8,
           "missing_facts": [],
           "facts_passed": 2,
@@ -237,8 +160,8 @@
               "command": "gh pr list -R asyncapi/generator --limit 10",
               "executed": "rtk gh pr list -R asyncapi/generator --limit 10",
               "exit_code": 0,
-              "raw_bytes": 1338,
-              "out_bytes": 845,
+              "raw_bytes": 1305,
+              "out_bytes": 833,
               "repeated": false,
               "is_recall": false
             },
@@ -263,7 +186,108 @@
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "### Summary of PR #2356 and `asyncapi/generator`\n\n*   **PR Title:** `chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template`\n*   **Author:** `dependabot[bot]`\n*   **CI Status:** Passed (19 checks passed, 0 failed)\n*   **Diff Summary:** Updated `protobufjs` version from `7.6.5` to `7.6.6` in `apps/generator/test/test-templates/react-template/package-lock.json` (3 additions, 3 deletions).\n*   **Newest PR Number:** `#2398`\n*   **Repo Default Branch:** `master`"
+          "final_answer_preview": "### Summary of PR #2356 and `asyncapi/generator`\n\n*   **PR Title:** `chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template`\n*   **Author:** `dependabot[bot]`\n*   **CI Status:** Passed (19 checks passed, 0 failed, 2 skipped/cancelled)\n*   **Diff Summary:** Updated `protobufjs` from `7.6.5` to `7.6.6` in `apps/generator/test/test-templates/react-template/package-lock.json` (3 additions, 3 deletions).\n*   **Newest PR Number:** #2396\n*   **Repo Default Branch:** `master`",
+          "run_count": 3,
+          "min_tokens": 36514,
+          "max_tokens": 47290,
+          "token_samples": [
+            47290,
+            36521,
+            36514
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 2,
+          "elapsed_s": 99.92,
+          "prompt_tokens": 17939,
+          "candidate_tokens": 331,
+          "thought_tokens": 0,
+          "total_tokens": 18270,
+          "shell_call_count": 6,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 2,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 61824,
+          "iso_out_bytes": 61824,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "gh pr view 2356 -R asyncapi/generator --comments",
+              "executed": "gh pr view 2356 -R asyncapi/generator --comments",
+              "exit_code": 0,
+              "raw_bytes": 6608,
+              "out_bytes": 6608,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "gh pr checks 2356 -R asyncapi/generator",
+              "executed": "gh pr checks 2356 -R asyncapi/generator",
+              "exit_code": 0,
+              "raw_bytes": 2333,
+              "out_bytes": 2333,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "gh pr diff 2356 -R asyncapi/generator",
+              "executed": "gh pr diff 2356 -R asyncapi/generator",
+              "exit_code": 0,
+              "raw_bytes": 958,
+              "out_bytes": 958,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "gh pr list -R asyncapi/generator --limit 10",
+              "executed": "gh pr list -R asyncapi/generator --limit 10",
+              "exit_code": 0,
+              "raw_bytes": 1305,
+              "out_bytes": 1305,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "gh api repos/asyncapi/generator/pulls/2356",
+              "executed": "gh api repos/asyncapi/generator/pulls/2356",
+              "exit_code": 0,
+              "raw_bytes": 25098,
+              "out_bytes": 25098,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "gh repo view asyncapi/generator",
+              "executed": "gh repo view asyncapi/generator",
+              "exit_code": 0,
+              "raw_bytes": 25522,
+              "out_bytes": 25522,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "### Summary of PR #2356 and `asyncapi/generator`\n\n*   **PR Title:** `chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template`\n*   **Author:** `dependabot[bot]`\n*   **CI Status:** All checks passed.\n*   **Diff Summary:** Updated `protobufjs` from version `7.6.5` to `7.6.6` in `apps/generator/test/test-templates/react-template/package-lock.json`.\n*   **Newest PR Number:** 2396\n*   **Repo Default Branch:** `master`",
+          "run_count": 3,
+          "min_tokens": 18267,
+          "max_tokens": 18281,
+          "token_samples": [
+            18267,
+            18270,
+            18281
+          ]
         }
       }
     },
@@ -275,11 +299,11 @@
         "raw": {
           "mode": "raw",
           "turns": 2,
-          "elapsed_s": 15.12,
-          "prompt_tokens": 16185,
-          "candidate_tokens": 432,
+          "elapsed_s": 9.59,
+          "prompt_tokens": 16259,
+          "candidate_tokens": 429,
           "thought_tokens": 0,
-          "total_tokens": 16617,
+          "total_tokens": 16688,
           "shell_call_count": 7,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -291,8 +315,8 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 249351,
-          "iso_out_bytes": 249351,
+          "iso_raw_bytes": 249744,
+          "iso_out_bytes": 249744,
           "iso_cut_pct": 0.0,
           "missing_facts": [
             "MIT"
@@ -313,8 +337,8 @@
               "command": "gh issue list -R asyncapi/generator --limit 10",
               "executed": "gh issue list -R asyncapi/generator --limit 10",
               "exit_code": 0,
-              "raw_bytes": 1527,
-              "out_bytes": 1527,
+              "raw_bytes": 1556,
+              "out_bytes": 1556,
               "repeated": false,
               "is_recall": false
             },
@@ -331,8 +355,8 @@
               "command": "gh run list -R asyncapi/generator --limit 5",
               "executed": "gh run list -R asyncapi/generator --limit 5",
               "exit_code": 0,
-              "raw_bytes": 771,
-              "out_bytes": 771,
+              "raw_bytes": 1135,
+              "out_bytes": 1135,
               "repeated": false,
               "is_recall": false
             },
@@ -366,16 +390,24 @@
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "Here is the summary of the requested GitHub items:\n\n*   **AsyncAPI Generator Issue #2351:** \"[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError\"\n*   **AsyncAPI Generator Workflows:**\n    1.  `Add 'Good First Issue' and 'area/*' labels`\n    2.  `Label PRs`\n*   **CI Run Failure Reason:** The provided log for run `48542850387` shows it was a \"Mark issue or PR as stale\" job that completed successfully (no failure).\n*   **ripgrep Repository Details:**\n    *   `default_branch`: `master`\n    *   `license.spdx_id`: `Unlicense`\n*   **ripgrep Release 14.1.0 Highli"
+          "final_answer_preview": "Here is the summary of the requested GitHub items:\n\n*   **AsyncAPI Generator Issue #2351 Title:** `[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError`\n*   **AsyncAPI Generator Workflow Names (2 examples):** `Add 'Good First Issue' and 'area/*' labels`, `Label PRs`\n*   **CI Run Failure Reason:** The provided log for run `48542850387` shows the `Mark issue or PR as stale` workflow, which is not a failure but a scheduled maintenance task.\n*   **ripgrep `default_branch`:** `master`\n*   **ripgrep `license.spdx_id`:** `Unlicense`\n*   **ripgrep Release `14.1.0`",
+          "run_count": 3,
+          "min_tokens": 16683,
+          "max_tokens": 16757,
+          "token_samples": [
+            16688,
+            16757,
+            16683
+          ]
         },
         "rtk": {
           "mode": "rtk",
           "turns": 2,
-          "elapsed_s": 18.02,
-          "prompt_tokens": 15808,
-          "candidate_tokens": 458,
+          "elapsed_s": 16.28,
+          "prompt_tokens": 15812,
+          "candidate_tokens": 431,
           "thought_tokens": 0,
-          "total_tokens": 16266,
+          "total_tokens": 16243,
           "shell_call_count": 7,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -387,9 +419,9 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 249351,
-          "iso_out_bytes": 248142,
-          "iso_cut_pct": 0.5,
+          "iso_raw_bytes": 249744,
+          "iso_out_bytes": 248172,
+          "iso_cut_pct": 0.6,
           "missing_facts": [
             "MIT"
           ],
@@ -409,7 +441,7 @@
               "command": "gh issue list -R asyncapi/generator --limit 10",
               "executed": "rtk gh issue list -R asyncapi/generator --limit 10",
               "exit_code": 0,
-              "raw_bytes": 1527,
+              "raw_bytes": 1556,
               "out_bytes": 767,
               "repeated": false,
               "is_recall": false
@@ -427,8 +459,8 @@
               "command": "gh run list -R asyncapi/generator --limit 5",
               "executed": "rtk gh run list -R asyncapi/generator --limit 5",
               "exit_code": 0,
-              "raw_bytes": 771,
-              "out_bytes": 262,
+              "raw_bytes": 1135,
+              "out_bytes": 292,
               "repeated": false,
               "is_recall": false
             },
@@ -462,16 +494,24 @@
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "Here is the summary of the requested GitHub items:\n\n*   **AsyncAPI Generator Issue #2351 Title:** `[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError`\n*   **AsyncAPI Generator Workflow Names (2 examples):** `Add 'Good First Issue' and 'area/*' labels`, `Label PRs`\n*   **CI Run Failure Reason:** The provided log for run `48542850387` shows the `actions/stale` workflow executing, but the specific failure reason for a \"CI run\" is not applicable as the log indicates a successful execution of the stale-bot process (which is not a standard CI test failure).\n* "
+          "final_answer_preview": "Here is the summary of the requested GitHub items:\n\n*   **Issue #2351 Title:** `[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError`\n*   **Workflow Names (2 examples):** `Add 'Good First Issue' and 'area/*' labels`, `Label PRs`\n*   **CI Run Failure Reason:** The log for run `48542850387` indicates it is a `Mark issue or PR as stale` workflow, which completed successfully (not a failure).\n*   **ripgrep `default_branch`:** `master`\n*   **ripgrep `license.spdx_id`:** `Unlicense`\n*   **Release `14.1.0` Highlight:** This is a minor release containing a bug fix",
+          "run_count": 3,
+          "min_tokens": 16241,
+          "max_tokens": 16269,
+          "token_samples": [
+            16269,
+            16241,
+            16243
+          ]
         },
         "tkr": {
           "mode": "tkr",
           "turns": 2,
-          "elapsed_s": 19.25,
-          "prompt_tokens": 14464,
-          "candidate_tokens": 456,
+          "elapsed_s": 17.73,
+          "prompt_tokens": 14588,
+          "candidate_tokens": 450,
           "thought_tokens": 0,
-          "total_tokens": 14920,
+          "total_tokens": 15038,
           "shell_call_count": 7,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -483,9 +523,9 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 249351,
-          "iso_out_bytes": 30592,
-          "iso_cut_pct": 87.7,
+          "iso_raw_bytes": 249744,
+          "iso_out_bytes": 31035,
+          "iso_cut_pct": 87.6,
           "missing_facts": [
             "MIT"
           ],
@@ -505,8 +545,8 @@
               "command": "gh issue list -R asyncapi/generator --limit 10",
               "executed": "tkr gh issue list -R asyncapi/generator --limit 10",
               "exit_code": 0,
-              "raw_bytes": 1527,
-              "out_bytes": 1387,
+              "raw_bytes": 1556,
+              "out_bytes": 1416,
               "repeated": false,
               "is_recall": false
             },
@@ -523,8 +563,8 @@
               "command": "gh run list -R asyncapi/generator --limit 5",
               "executed": "tkr gh run list -R asyncapi/generator --limit 5",
               "exit_code": 0,
-              "raw_bytes": 771,
-              "out_bytes": 721,
+              "raw_bytes": 1135,
+              "out_bytes": 1135,
               "repeated": false,
               "is_recall": false
             },
@@ -558,7 +598,15 @@
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "### Summary of GitHub Investigation\n\n*   **AsyncAPI/Generator Issue #2351:**\n    *   **Title:** `[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError`\n*   **AsyncAPI/Generator Workflows:**\n    *   `Add 'Good First Issue' and 'area/*' labels`\n    *   `Label PRs`\n*   **CI Run Failure Reason (Run #51515735745):**\n    *   The run `Notify on failing automerge` completed with `success` (no failure).\n*   **BurntSushi/ripgrep Repository Details:**\n    *   **`default_branch`:** `master`\n    *   **`license.spdx_id`:** `Unlicense`\n*   **ripgrep Release 14.1.0 Highlig"
+          "final_answer_preview": "Here is the summary of the requested GitHub items:\n\n*   **Issue #2351 Title:** `[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError`\n*   **Workflow Names (2 examples):** `Add 'Good First Issue' and 'area/*' labels`, `Label PRs`\n*   **CI Run Failure Reason:** The run `48542850387` was a \"Mark issue or PR as stale\" workflow; the failure/skipped status was due to the workflow logic (e.g., `skipped` status for specific jobs like \"Notify slack and email subscribers...\").\n*   **ripgrep `default_branch`:** `master`\n*   **ripgrep `license.spdx_id`:** `Unlicense`\n",
+          "run_count": 3,
+          "min_tokens": 15038,
+          "max_tokens": 15038,
+          "token_samples": [
+            15038,
+            15038,
+            15038
+          ]
         }
       }
     }

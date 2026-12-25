@@ -221,7 +221,7 @@ fn read_pipe_bounded<R: Read + Send + 'static>(
     read_pipe_bounded_with_timeout(pipe, is_stderr, idle_flush_timeout())
 }
 
-/// Same as [`read_pipe_bounded`], with an explicit idle-flush timeout (useful for tests).
+/// Same as `read_pipe_bounded`, with an explicit idle-flush timeout (useful for tests).
 pub fn read_pipe_bounded_with_timeout<R: Read + Send + 'static>(
     mut pipe: R,
     is_stderr: bool,

@@ -171,6 +171,13 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
 
 /// Returns true when the given agent already has a `tokrim` hook or plugin installed.
 pub(crate) fn is_hook_installed(home: &Path, target: AgentTarget) -> bool {
+    // A user-owned `~/.cline/hooks/PreToolUse` script causes `apply_hook(..., true)`
+    // to return `AlreadyPresent` so we never overwrite it; require our marker here
+    // so `tkr doctor` and `tkr init` never report a foreign script as `tokrim`.
+    if target == AgentTarget::Cline {
+        return fs::read_to_string(home.join(CLINE_HOOK_REL_PATH))
+            .is_ok_and(|c| c.contains(CLINE_HOOK_MARKER));
+    }
     matches!(
         target,
         AgentTarget::Agy
@@ -180,7 +187,6 @@ pub(crate) fn is_hook_installed(home: &Path, target: AgentTarget) -> bool {
             | AgentTarget::GeminiCli
             | AgentTarget::Copilot
             | AgentTarget::OpenClaw
-            | AgentTarget::Cline
             | AgentTarget::OpenCode
             | AgentTarget::Pi
     ) && apply_hook(home, target, true)
@@ -368,16 +374,18 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             arr.iter()
                 .any(|entry| has_hook_command(&entry.to_string(), "claude"))
         });
-    let has_post = root
+    let has_post_current = root
         .get("hooks")
         .and_then(|h| h.get("PostToolUse"))
         .and_then(Value::as_array)
         .is_some_and(|arr| {
-            arr.iter()
-                .any(|entry| has_hook_command(&entry.to_string(), "post"))
+            arr.iter().any(|entry| {
+                has_hook_command(&entry.to_string(), "post")
+                    && entry.get("matcher").and_then(Value::as_str) == Some("Bash|mcp__.*|WebFetch")
+            })
         });
 
-    if has_pre && has_post {
+    if has_pre && has_post_current {
         return Ok(InitOutcome::AlreadyPresent(settings_path));
     }
     if dry_run {
@@ -414,7 +422,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         }));
     }
 
-    if !has_post {
+    if !has_post_current {
         let post_arr = hooks_obj
             .entry("PostToolUse")
             .or_insert_with(|| json!([]))
@@ -422,14 +430,29 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "PostToolUse must be an array")
             })?;
-        let post_cmd = resolve_tkr_hook_command("post");
-        post_arr.push(json!({
-            "matcher": "mcp__.*|WebFetch",
-            "hooks": [{
-                "type": "command",
-                "command": post_cmd
-            }]
-        }));
+        // Upgrade any older `mcp__.*|WebFetch` tokrim post hook entry in-place.
+        let mut upgraded = false;
+        for entry in post_arr.iter_mut() {
+            if has_hook_command(&entry.to_string(), "post")
+                && let Some(obj) = entry.as_object_mut()
+            {
+                obj.insert(
+                    "matcher".to_string(),
+                    Value::String("Bash|mcp__.*|WebFetch".to_string()),
+                );
+                upgraded = true;
+            }
+        }
+        if !upgraded {
+            let post_cmd = resolve_tkr_hook_command("post");
+            post_arr.push(json!({
+                "matcher": "Bash|mcp__.*|WebFetch",
+                "hooks": [{
+                    "type": "command",
+                    "command": post_cmd
+                }]
+            }));
+        }
     }
 
     let existed = settings_path.exists();

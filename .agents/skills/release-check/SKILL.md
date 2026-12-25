@@ -16,10 +16,12 @@ Run this checklist before pushing or opening a PR:
    ```bash
    bash -n install.sh
    ```
-3. **Self-audit smoke test (optional):**
+3. **Self-audit & zero-growth replay checks:**
    ```bash
    make audit
+   ./target/release/tkr discover --replay --days 7
    ```
+   Verify `Outputs grown: 0` on replayed outputs, zero high-recall (`>= 20%`) warnings in `tkr doctor`, and zero dynamic strings in `SLIM_RULE_BLOCK` / `CODE_MODE_BLOCK` (prompt-cache stability).
 4. **Git hygiene:**
    - Never push directly to `main`.
    - Never commit `.env` or API keys.

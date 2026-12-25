@@ -2,8 +2,8 @@
   "id": "curl_wget",
   "title": "HTTP (`curl` & `wget`) Benchmark Report",
   "report_path": "reports/curl_wget.md",
-  "date": "2026-12-24",
-  "env": "Linux (x86_64), `tkr 1.24.0`, `rtk 1.4.0`",
+  "date": "2026-12-25",
+  "env": "Linux (x86_64), `tkr 1.27.0`, `rtk 1.4.0`",
   "notes": [
     "HTML pages isolate `<main>` / `<article>` when present, strip `<script>`/`<style>`/`<nav>`/`<footer>`/`<aside>`/`<svg>`, and convert headings, lists, links, tables, and `<pre><code class=\"language-...\">` blocks to Markdown.",
     "`crates.io` JSON (`~290 KB`) exceeds the `32 KB` default budget after pruning empty fields, so `tkr` structurally trims the `versions` array (`_tkr_truncated: true`), keeps `stdout` valid JSON, and writes the full raw JSON to a `.raw` file on disk."
@@ -22,8 +22,8 @@
       "category": "curl-doc",
       "name": "curl_cargo_docs",
       "cmd_display": "curl -sL https://doc.rust-lang.org/cargo/reference/manifest.html",
-      "raw_bytes": 62816,
-      "rtk_bytes": 62816,
+      "raw_bytes": 62897,
+      "rtk_bytes": 62897,
       "rtk_exit": 0,
       "tkr_bytes": 20652
     },
@@ -31,7 +31,7 @@
       "category": "curl-web",
       "name": "curl_github_html",
       "cmd_display": "curl -sL https://github.com/asyncapi/generator",
-      "raw_bytes": 380428,
+      "raw_bytes": 380429,
       "rtk_bytes": 380420,
       "rtk_exit": 0,
       "tkr_bytes": 20653
@@ -40,8 +40,8 @@
       "category": "curl-web",
       "name": "curl_wikipedia_rust",
       "cmd_display": "curl -sL -A tokrim-bench/0.1 'https://en.wikipedia.org/wiki/Rust_(programming_language)'",
-      "raw_bytes": 1084063,
-      "rtk_bytes": 1084064,
+      "raw_bytes": 1086364,
+      "rtk_bytes": 1086365,
       "rtk_exit": 0,
       "tkr_bytes": 11726
     },

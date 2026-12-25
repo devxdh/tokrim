@@ -103,7 +103,13 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
                 | AgentTarget::Cline
                 | AgentTarget::OpenCode
                 | AgentTarget::Pi => match apply_hook(h, target, true) {
-                    Ok(InitOutcome::AlreadyPresent(_)) => Some("ok".to_string()),
+                    Ok(InitOutcome::AlreadyPresent(_)) => {
+                        if super::hooks::is_hook_installed(h, target) {
+                            Some("ok".to_string())
+                        } else {
+                            Some("off".to_string())
+                        }
+                    }
                     Ok(_) => Some("off".to_string()),
                     Err(e) => {
                         warnings.push(format!("{}: hook config error ({})", target.name(), e));
@@ -136,11 +142,11 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         }
     }
 
-    // Warn locally when any tool's `.raw` recall rate is high (>= 5 spills and >= 25% recalled).
+    // Warn locally when any tool's `.raw` recall rate is high (>= 5 spills and >= 20% recalled).
     let stats_path = crate::stats::default_stats_path();
     if let Ok(detailed) = crate::stats::read_detailed_from_path(&stats_path) {
         for t in detailed.by_tool {
-            if t.spills >= 5 && t.recalls * 100 >= t.spills * 25 {
+            if t.spills >= 5 && t.recalls * 100 >= t.spills * 20 {
                 let pct = (t.recalls * 100) / t.spills;
                 warnings.push(format!(
                     "{}: high .raw recall rate ({}% — {}/{} spills recalled; consider loosening its filter)",

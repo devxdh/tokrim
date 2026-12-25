@@ -2,8 +2,8 @@
   "id": "gh",
   "title": "GitHub CLI (`gh`) Benchmark Report",
   "report_path": "reports/gh.md",
-  "date": "2026-12-24",
-  "env": "Linux (x86_64), `tkr 1.24.0`, `rtk 1.4.0`",
+  "date": "2026-12-25",
+  "env": "Linux (x86_64), `tkr 1.27.0`, `rtk 1.4.0`",
   "notes": [
     "`rtk 1.3.0` injects `--json` internally on `gh pr view`, causing `gh pr view -c` to exit 1 (`specify only one of --comments or --json`) and emit `0 B` on `stdout`. `tkr` passes `-c` through and strips bot noise.",
     "`gh pr list` keeps every column (including branch names) and shortens RFC3339 timestamps to `YYYY-MM-DD`.",
@@ -69,10 +69,10 @@
       "category": "gh-list",
       "name": "gh_pr_list",
       "cmd_display": "gh pr list -R asyncapi/generator --limit 10",
-      "raw_bytes": 1338,
-      "rtk_bytes": 845,
+      "raw_bytes": 1305,
+      "rtk_bytes": 833,
       "rtk_exit": 0,
-      "tkr_bytes": 1198
+      "tkr_bytes": 1205
     },
     {
       "category": "gh-checks",

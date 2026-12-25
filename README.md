@@ -37,13 +37,13 @@ No account. No proxy server. No extra AI calls. No telemetry. Pure MIT.
 We tested `tkr` head-to-head against both bare commands (`raw`) and `rtk` on real tasks and real command output:
 
 <!-- BEGIN:TKR_README_AGENT_EVAL -->
-| 10 real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |
+| 11 real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 177,885 (baseline) | 0.0% | 13 | 1 | 23/25 |
-| `rtk` | 307,229 (72.7% worse) | 13.3% | 11 | 3 | 22/25 |
-| **`tkr`** | **111,592 (37.3% saved)** | **87.3%** | **0** | **1** | **22/25** |
+| `raw` (no tool) | 182,800 (baseline) | 0.0% | 13 | 1 | 25/28 |
+| `rtk` | 300,687 (64.5% worse) | 12.4% | 12 | 2 | 25/28 |
+| **`tkr`** | **124,018 (32.2% saved)** | **93.9%** | **0** | **1** | **26/28** |
 
-- **63.7% fewer total API tokens than `rtk`** on the same 10 tasks, with **87.3% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
+- **58.8% fewer total API tokens than `rtk`** on the same 11 tasks, with **93.9% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
 <!-- END:TKR_README_AGENT_EVAL -->
 - **Latest head-to-head (`rtk 1.4.0` vs `tkr 1.7.0`, 36 identical commands):** `tkr` cut **77.9%** vs `rtk` **36.2%** (**65.3% smaller output**) and kept **52/55 facts** vs `rtk` **49/55**. [Read the report](./reports/agents/GEMINI_HELIUM_TEST.md) or [inspect the raw log](./reports/agents/GEMINI_HELIUM_LOG.md).
 - **Full command-output report:** [Open `REPORT.md`](./REPORT.md) or [jump to the full table](#full-benchmark-and-switching-from-rtk).
@@ -96,7 +96,7 @@ Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`
 | Agent | Flag | Setup |
 | :--- | :--- | :--- |
 | **Antigravity (`agy`)** | `--agy` | native plugin + auto-rewrite hook |
-| **Claude Code** | `--claude` | `CLAUDE.md` + auto-rewrite hook |
+| **Claude Code** | `--claude` | `CLAUDE.md` + `PreToolUse` (`Bash`) and `PostToolUse` (`Bash`, `mcp__.*`, `WebFetch`) hooks |
 | **Cursor** | `--cursor` | `tokrim.mdc` + `beforeShellExecution` hook |
 | **OpenAI Codex CLI** | `--codex` | `AGENTS.md` + `PreToolUse` hook (run `/hooks` once in Codex) |
 | **Gemini CLI** | `--gemini-cli` | `GEMINI.md` + `BeforeTool` hook (`~/.gemini/settings.json`) |
@@ -120,8 +120,9 @@ tkr init --exclude-rtk       # tell rtk to skip tools that tkr already handles
 tkr init --upgrade-existing  # refresh only the agents you already configured
 tkr init --remove            # cleanly remove tkr rules
 tkr completions --install    # turn on Tab completion (bash, zsh, fish, PowerShell)
-tkr doctor                   # check PATH, hooks, completions, and agent setup
+tkr doctor                   # check PATH, hooks, completions, and high recall-rate warnings
 tkr doctor --fix             # repair stale rules, rtk exclusions, and completions
+tkr discover --replay        # replay your past local sessions offline ($0, 24 KB delivered cap)
 tkr update                   # upgrade tkr and refresh saved rules and completions
 ```
 
@@ -225,30 +226,30 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 - **Full recovery on every trim:** failing `pytest` `print()` output stays visible, and every shortened run links directly to its full `.raw` file.
 - **You likely do not need both:** `tkr` already covers 40 common tools. If there is a command you rely on that `tkr` does not support yet, [open an issue](https://github.com/devxdh/tokrim/issues/new) and we will do our best to add it. Still want both installed? Run `tkr init --exclude-rtk` so they do not wrap the same commands twice.
 
-*Note on methodology:* **Command output cut** measures how much text `tkr` removes before your agent reads it. **Total API tokens saved** measures the real end-to-end bill across a full chat, including your prompts, replies, and tool definitions that no CLI tool controls.
+*Note on methodology and real bills:* **Command output cut** measures how much text `tkr` removes before your agent reads it — it is **not** your total API invoice cut. In mixed coding sessions where built-in `Read`, `Edit`, and `Grep` dominate, any CLI hook only sees the shell/MCP/web slice (and prompt-cached history is already ~90% discounted, so avoiding extra turns matters more than trimming tiny outputs). `tkr` handles this by leaving small/low-ROI outputs raw, covering large (`>= 4 KB`) uncovered Bash scripts plus MCP/`WebFetch` via `PostToolUse`, reporting a realistic 24 KB-capped `Delivered*` line in `tkr stats`, and letting you measure your own exact ceiling offline for `$0` with `tkr discover --replay`.
 
 <!-- BEGIN:TKR_README_BENCH_TABLE -->
 <details>
-<summary>Full 83-command benchmark table (90.6% combined cut vs 4.5% <code>rtk</code>)</summary>
+<summary>Full 83-command benchmark table (90.9% combined cut vs 4.8% <code>rtk</code>)</summary>
 
 | Tool | Commands | Raw Size | `rtk` Cut | **`tkr` Cut** | Report |
 | :--- | ---: | ---: | ---: | ---: | :--- |
 | **`gh`** | 10 | 285 KB | 3.3% | **84.0%** | [reports/gh.md](./reports/gh.md) |
-| **`curl_wget`** | 7 | 2,151 KB | 0.0% | **95.1%** | [reports/curl_wget.md](./reports/curl_wget.md) |
+| **`curl_wget`** | 7 | 2,153 KB | 0.0% | **95.1%** | [reports/curl_wget.md](./reports/curl_wget.md) |
 | **`kubectl`** | 8 | 175 KB | 0.7% | **79.7%** | [reports/kubectl.md](./reports/kubectl.md) |
-| **`glab`** | 7 | 54 KB | 6.2% | **24.7%** | [reports/glab.md](./reports/glab.md) |
-| **`docker`** | 7 | 15 KB | 4.0% | **70.9%** | [reports/docker.md](./reports/docker.md) |
-| **`git`** | 6 | 238 KB | 29.2% | **82.8%** | [reports/git.md](./reports/git.md) |
+| **`glab`** | 7 | 62 KB | 5.5% | **41.0%** | [reports/glab.md](./reports/glab.md) |
+| **`docker`** | 7 | 15 KB | 4.0% | **69.8%** | [reports/docker.md](./reports/docker.md) |
+| **`git`** | 6 | 224 KB | 34.0% | **84.3%** | [reports/git.md](./reports/git.md) |
 | **`pytest`** | 4 | 1 KB | 53.7% | **93.2%** | [reports/pytest.md](./reports/pytest.md) |
-| **`cargo`** | 4 | 84 KB | 20.0% | **95.1%** | [reports/cargo.md](./reports/cargo.md) |
+| **`cargo`** | 4 | 90 KB | 19.9% | **95.2%** | [reports/cargo.md](./reports/cargo.md) |
 | **`jstest`** | 4 | 5 KB | 33.9% | **65.9%** | [reports/jstest.md](./reports/jstest.md) |
 | **`jsdiag`** | 4 | 34 KB | -0.2% | **92.6%** | [reports/jsdiag.md](./reports/jsdiag.md) |
 | **`jspkg`** | 5 | 3 KB | 1.2% | **51.9%** | [reports/jspkg.md](./reports/jspkg.md) |
 | **`go`** | 5 | 4 KB | 76.6% | **80.7%** | [reports/go.md](./reports/go.md) |
 | **`pytool`** | 5 | 8 KB | 50.0% | **69.0%** | [reports/pytool.md](./reports/pytool.md) |
 | **`cpp`** | 2 | 3 KB | 91.0% | **95.9%** | [reports/cpp.md](./reports/cpp.md) |
-| **`fs`** | 5 | 34 KB | 78.3% | **83.5%** | [reports/fs.md](./reports/fs.md) |
-| **Combined** | **83** | **3,094 KB** | **4.5%** | **90.6%** | [REPORT.md](./REPORT.md) |
+| **`fs`** | 5 | 35 KB | 77.5% | **82.7%** | [reports/fs.md](./reports/fs.md) |
+| **Combined** | **83** | **3,096 KB** | **4.8%** | **90.9%** | [REPORT.md](./REPORT.md) |
 
 Every report records the exact `tkr`/`rtk` version measured. You can reproduce these numbers with `make bench` or run your own agent comparison with `make eval` (see [`.agents/skills/bench-sync/SKILL.md`](./.agents/skills/bench-sync/SKILL.md) and [`reports/agents/`](./reports/agents/README.md)).
 

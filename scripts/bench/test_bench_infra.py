@@ -135,6 +135,24 @@ class StatsMathTests(unittest.TestCase):
         self.assertGreater(t1, 10.0)
         self.assertLess(p1, 0.01)
 
+    def test_wilcoxon_sign_test_and_billed_usd(self) -> None:
+        self.assertAlmostEqual(stats_math.median([10.0, 2.0, 4.0]), 4.0)
+        self.assertAlmostEqual(stats_math.median([1.0, 2.0, 3.0, 4.0]), 2.5)
+
+        a = [100.0, 105.0, 98.0, 110.0, 102.0, 99.0, 104.0, 108.0]
+        b = [80.0, 82.0, 79.0, 85.0, 81.0, 80.0, 82.0, 84.0]
+        w, n, p = stats_math.wilcoxon_signed_rank(a, b)
+        self.assertEqual(n, 8)
+        self.assertEqual(w, 0.0)
+        self.assertLess(p, 0.02)
+
+        # JetBrains quality result: 5 better / 4 worse -> sign test p = 1.0
+        self.assertAlmostEqual(stats_math.exact_sign_test(5, 4), 1.0)
+        self.assertLess(stats_math.exact_sign_test(10, 0), 0.01)
+
+        cost = stats_math.estimate_billed_usd(10_000, 5_000, 100_000, 2_000, "claude-sonnet")
+        self.assertAlmostEqual(cost, 0.10875, places=5)
+
 
 class AgentEvalMergeTests(unittest.TestCase):
     def test_merge_results_preserves_untouched_tools(self) -> None:

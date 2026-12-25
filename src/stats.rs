@@ -79,10 +79,21 @@ pub struct ToolStats {
     pub compacted_bytes: u64,
 }
 
+/// Default harness truncation cap (24 KB per command output).
+///
+/// Harnesses like Claude Code and Antigravity truncate oversized tool results around
+/// this threshold anyway, so `tkr stats` also reports "delivered" savings capped at
+/// `DELIVERED_CAP_BYTES` to avoid inflating savings on multi-MB dumps.
+pub const DELIVERED_CAP_BYTES: u64 = 24_000;
+
 /// Full stats snapshot including per-tool breakdown and `.raw` spills.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct DetailedStats {
     pub total: StatsSummary,
+    /// Sum of raw bytes capped per run at `DELIVERED_CAP_BYTES` (realistic counterfactual).
+    pub delivered_raw_bytes: u64,
+    /// Sum of compacted bytes capped per run at `DELIVERED_CAP_BYTES`.
+    pub delivered_compacted_bytes: u64,
     pub total_spills: u64,
     pub total_recalls: u64,
     pub legacy_runs: u64,
@@ -228,6 +239,8 @@ pub fn read_detailed_since_from_path(
     }
     let content = fs::read_to_string(path)?;
     let mut total = StatsSummary::default();
+    let mut delivered_raw_bytes = 0u64;
+    let mut delivered_compacted_bytes = 0u64;
     let mut total_spills = 0u64;
     let mut total_recalls = 0u64;
     let mut legacy_runs = 0u64;
@@ -270,6 +283,8 @@ pub fn read_detailed_since_from_path(
         total.runs += 1;
         total.raw_bytes += r;
         total.compacted_bytes += c;
+        delivered_raw_bytes += r.min(DELIVERED_CAP_BYTES);
+        delivered_compacted_bytes += c.min(DELIVERED_CAP_BYTES);
         if spilled {
             total_spills += 1;
         }
@@ -307,6 +322,8 @@ pub fn read_detailed_since_from_path(
 
     Ok(DetailedStats {
         total,
+        delivered_raw_bytes,
+        delivered_compacted_bytes,
         total_spills,
         total_recalls,
         legacy_runs,
@@ -421,6 +438,8 @@ pub fn run_stats(args: &[String]) -> i32 {
             spills += t.spills;
         }
         stats.total = total;
+        stats.delivered_raw_bytes = 0;
+        stats.delivered_compacted_bytes = 0;
         stats.total_spills = spills;
         stats.legacy_runs = 0;
         stats.untimestamped_runs = 0;
@@ -575,6 +594,18 @@ pub fn render_stats_card_with_opts(
         render_bar(pct, 10),
         pct
     ));
+    if stats.delivered_raw_bytes > 0 && stats.delivered_raw_bytes < s.raw_bytes {
+        let d_saved = stats
+            .delivered_raw_bytes
+            .saturating_sub(stats.delivered_compacted_bytes);
+        let d_pct = (d_saved * 100)
+            .checked_div(stats.delivered_raw_bytes)
+            .unwrap_or(0);
+        out.push_str(&format!(
+            "  {dim}Delivered*{reset} {:>10} ({d_pct}% capped at 24KB/cmd; realistic counterfactual)\n",
+            fmt_bytes(d_saved)
+        ));
+    }
 
     if !stats.by_tool.is_empty() {
         out.push_str(&format!("{dim}{rule}{reset}\n"));
@@ -1012,6 +1043,10 @@ fn print_json(
         "compacted_bytes": s.compacted_bytes,
         "saved_bytes": saved,
         "saved_pct": pct,
+        "delivered_raw_bytes": stats.delivered_raw_bytes,
+        "delivered_saved_bytes": stats
+            .delivered_raw_bytes
+            .saturating_sub(stats.delivered_compacted_bytes),
         "est_tokens_saved": est_tokens_saved,
         "est_usd_saved": (est_usd * 10_000.0).round() / 10_000.0,
         "by_tool": tools,

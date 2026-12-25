@@ -2,8 +2,8 @@
   "id": "docker",
   "title": "Docker CLI (`docker`) Benchmark Report",
   "report_path": "reports/docker.md",
-  "date": "2026-12-24",
-  "env": "Linux (x86_64), `tkr 1.24.0`, `rtk 1.4.0`",
+  "date": "2026-12-25",
+  "env": "Linux (x86_64), `tkr 1.27.0`, `rtk 1.4.0`",
   "notes": [
     "Skipped automatically when no Docker daemon is reachable.",
     "`inspect` and `--format json` use `JsonProfile::Docker` to strip `GraphDriver` overlay paths, zero resource limits, and default-false state/config flags while preserving `ExitCode` and `Error`.",
@@ -35,7 +35,7 @@
       "raw_bytes": 71,
       "rtk_bytes": 20,
       "rtk_exit": 0,
-      "tkr_bytes": 13
+      "tkr_bytes": 71
     },
     {
       "category": "docker-img",
@@ -53,7 +53,7 @@
       "raw_bytes": 205,
       "rtk_bytes": 205,
       "rtk_exit": 0,
-      "tkr_bytes": 181
+      "tkr_bytes": 205
     },
     {
       "category": "docker-vol",
@@ -71,7 +71,7 @@
       "raw_bytes": 282,
       "rtk_bytes": 282,
       "rtk_exit": 0,
-      "tkr_bytes": 203
+      "tkr_bytes": 282
     }
   ]
 }

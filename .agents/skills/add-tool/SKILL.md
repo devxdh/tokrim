@@ -50,7 +50,12 @@ Write a short plan and verify it clears every gate:
    - Add a new `src/transformer/<name>.rs` **only** when none of the above fit and naive stripping would drop fields an agent needs (errors, failing test names, assertion diffs, captured `stdout`, `file:line:col`, URLs).
 4. **Never lose decision-critical data or break recovery:**
    - Every compacted or capped output must keep its uncompacted raw bytes recoverable via `src/spill.rs` (`.raw` pointer).
-   - Do not add heavy dependencies (`clap`, `html5ever`, async runtimes, regex crates) or LLM network calls.
+   - Do not add heavy dependencies (`clap`, `html5ever`, async runtimes) or LLM network calls.
+5. **Accuracy & Economics Gates (Post-JetBrains / Weinberger-Hozez Rules):**
+   - **Accuracy over compression:** Keep 100% of error messages, failing test names, assertion diffs, `file:line:col`, exit codes, and `0 failed` counts. If cutting another 10% risks even 1 extra recovery turn, do not cut it.
+   - **Minimum-ROI / no tiny trims:** Never mutate small outputs (`< 1 KB`) with marginal savings (`< 35%`), and never emit output larger than raw.
+   - **Cut repeat runs first:** For test runners, linters, typecheckers, and build tools, register the pipeline in `src/dedup.rs` so identical or near-identical re-runs collapse to `unchanged` or a concise line delta.
+   - **Verbatim flag forwarding:** Always pass the user's flags verbatim to the real upstream binary (never reconstruct complex predicates like `find -o` or `\( ... \)`), and add a compound-flag safety test to `tests/router_and_cli_tests.rs`.
 
 ---
 

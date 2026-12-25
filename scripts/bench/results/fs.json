@@ -2,8 +2,8 @@
   "id": "fs",
   "title": "Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`) Benchmark Report",
   "report_path": "reports/fs.md",
-  "date": "2026-12-24",
-  "env": "Linux (x86_64), `tkr 1.24.0`, `rtk 1.4.0`",
+  "date": "2026-12-25",
+  "env": "Linux (x86_64), `tkr 1.27.0`, `rtk 1.4.0`",
   "notes": [
     "Runs directly against this repository (`src/` and `tests/`).",
     "Groups search matches by file, hides noise directories in `find`/`tree`, and compacts `ls -la` permission/date columns."
@@ -13,28 +13,28 @@
       "category": "rg",
       "name": "rg_target_tool",
       "cmd_display": "rg -n TargetTool src/",
-      "raw_bytes": 15655,
-      "rtk_bytes": 2665,
+      "raw_bytes": 15873,
+      "rtk_bytes": 2859,
       "rtk_exit": 0,
-      "tkr_bytes": 2056
+      "tkr_bytes": 2223
     },
     {
       "category": "grep",
       "name": "grep_target_tool",
       "cmd_display": "grep -rn TargetTool src/",
-      "raw_bytes": 15655,
-      "rtk_bytes": 2665,
+      "raw_bytes": 15873,
+      "rtk_bytes": 2859,
       "rtk_exit": 0,
-      "tkr_bytes": 2058
+      "tkr_bytes": 2225
     },
     {
       "category": "find",
       "name": "find_rs_files",
       "cmd_display": "find src tests -name *.rs",
-      "raw_bytes": 1437,
+      "raw_bytes": 1466,
       "rtk_bytes": 601,
       "rtk_exit": 0,
-      "tkr_bytes": 920
+      "tkr_bytes": 943
     },
     {
       "category": "ls",

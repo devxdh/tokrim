@@ -45,6 +45,16 @@ Gemini, Claude Code, Codex, Cursor, OpenCode, etc.).
    credentials exist and list them under **Excluded Tools**.
 8. **Always report honest losses:** If `rtk` is smaller on a command while
    keeping the same facts, list it under **Where `rtk` Is Smaller**.
+9. **Separate output cut from billed cost:** Never present `bytes / 4` or raw
+   command output cuts as API invoice savings. Report **Command Output Cut**,
+   **Delivered Savings (24 KB harness cap)**, and **Paired Median Billed USD**
+   separately (with Wilcoxon signed-rank `p` and exact sign test `p` for quality).
+10. **Treat turn count as a primary KPI:** Flag any task where `tkr` takes more
+    turns than `raw` (`turns_delta > 0`) as a regression to fix, even if output
+    cut is >80% (extra turns re-read cached history and erase small trims).
+11. **Track `>24 KB` truncation rescues and mixed workloads:** Count how many
+    harness cut-offs `tkr` prevented, and include mixed coding tasks
+    (`Read`/`Grep`/`python3` + shell) alongside shell-heavy workflows.
 
 ---
 

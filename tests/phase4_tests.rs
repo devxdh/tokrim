@@ -29,3 +29,57 @@ fn discover_counts_wrapped_missed_and_non_compactable_commands() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn discover_replay_measures_delivered_savings_and_truncation_rescues() {
+    use tokrim::discover::replay_session_files;
+
+    let dir = std::env::temp_dir().join(format!("tokrim-phase4-replay-{:016x}", fastrand::u64(..)));
+    fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("session.jsonl");
+
+    // 1) Large uncovered python3 log (>24KB) rescued under 24KB by PostToolUse.
+    let big_log = "INFO worker heartbeat ok\n".repeat(1_200);
+    assert!(big_log.len() > 24_000);
+    // 2) Built-in Read must stay 100% untouched.
+    let read_body = "fn main() {}\n".repeat(400);
+
+    let lines = [
+        serde_json::json!({
+            "type": "tool_use",
+            "id": "u1",
+            "name": "Bash",
+            "input": { "command": "python3 run_job.py" }
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "tool_result",
+            "tool_use_id": "u1",
+            "content": big_log
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "tool_use",
+            "id": "u2",
+            "name": "Read",
+            "input": { "file_path": "src/main.rs" }
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "tool_result",
+            "tool_use_id": "u2",
+            "content": read_body
+        })
+        .to_string(),
+    ];
+    fs::write(&log, lines.join("\n")).unwrap();
+
+    let rp = replay_session_files(&[log]);
+    assert_eq!(rp.replayed_results, 2);
+    assert_eq!(rp.touched_results, 1);
+    assert_eq!(rp.truncations_prevented, 1);
+    assert_eq!(rp.grew_count, 0);
+    assert!(rp.delivered_after_chars < rp.delivered_raw_chars);
+
+    let _ = fs::remove_dir_all(&dir);
+}

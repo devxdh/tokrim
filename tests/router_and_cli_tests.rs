@@ -1171,7 +1171,10 @@ fn hook_cursor_codex_and_rewrite_cli() {
     assert!(out.status.success());
     let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(val["permission"], "allow");
-    assert_eq!(val["updated_input"]["command"], "tkr git status");
+    assert_eq!(
+        val["updated_input"]["command"],
+        "TOKRIM_HOOK=1 tkr git status"
+    );
 
     // Cursor pass-through on non-allowlisted command
     let mut child = Command::new(bin)
@@ -1229,7 +1232,10 @@ fn hook_cursor_codex_and_rewrite_cli() {
     assert!(out.status.success());
     let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(val["permissionDecision"], "allow");
-    assert_eq!(val["updatedInput"]["command"], "tkr cargo test --locked");
+    assert_eq!(
+        val["updatedInput"]["command"],
+        "TOKRIM_HOOK=1 tkr cargo test --locked"
+    );
 
     // Codex pass-through returns empty JSON object
     let mut child = Command::new(bin)
@@ -1426,10 +1432,10 @@ fn find_ls_and_tree_routing_and_bypass() {
         );
     }
 
-    // ls scripted / quoting / recursive bypasses.
+    // ls scripted / quoting bypasses (recursive `-R` / `-lR` is now compacted).
+    assert!(!should_bypass(TargetTool::Ls, &s(&["-lR"])));
     for bypass_args in [
         &["-1"][..],
-        &["-lR"],
         &["-d", "src"],
         &["--full-time"],
         &["--quoting-style=escape"],
@@ -1461,4 +1467,42 @@ fn find_ls_and_tree_routing_and_bypass() {
         Some("tkr tree -L 2")
     );
     assert_eq!(rewrite_command("tree -J"), None);
+}
+
+#[test]
+fn hook_never_breaks_compound_find_git_or_shell_syntax() {
+    use tokrim::hook::rewrite_command;
+
+    // Unlike rtk (which reconstructs find arguments and breaks compound `-o` predicates),
+    // tkr forwards all arguments verbatim to the real `find` binary, so read-only `-o` is safe.
+    assert_eq!(
+        rewrite_command("find . -name '*.rs' -o -name '*.toml'").as_deref(),
+        Some("tkr find . -name '*.rs' -o -name '*.toml'")
+    );
+    assert_eq!(
+        rewrite_command("find . \\( -name '*.rs' -o -name '*.md' \\)").as_deref(),
+        Some("tkr find . \\( -name '*.rs' -o -name '*.md' \\)")
+    );
+
+    // Mutating, exec, formatted, and unsupported shell constructs must never be rewritten.
+    for unsafe_cmd in [
+        "find . -type f -exec grep foo {} +",
+        "find . -name '*.tmp' -delete",
+        "find . -type f -printf '%s %p\\n'",
+        "git log --format=%H",
+        "git status --porcelain",
+        "git diff --name-only",
+        "docker logs -f app",
+        "docker compose logs -f web",
+        "curl -sL https://example.com > page.html",
+        "python3 -c 'print(1)'",
+        "cat <<'EOF'\ngit status\nEOF",
+        "diff <(git show HEAD~1:a) <(git show HEAD:a)",
+    ] {
+        assert_eq!(
+            rewrite_command(unsafe_cmd),
+            None,
+            "must NOT rewrite risky/unsupported command: {unsafe_cmd}"
+        );
+    }
 }
