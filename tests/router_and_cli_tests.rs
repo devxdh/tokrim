@@ -1215,7 +1215,7 @@ fn hook_cursor_codex_and_rewrite_cli() {
         r#"{"permission":"allow"}"#
     );
 
-    // Codex PreToolUse rewrite (root-level permissionDecision + updatedInput)
+    // Codex PreToolUse rewrite (`hookSpecificOutput` envelope matching openai/codex output_parser.rs)
     let mut child = Command::new(bin)
         .args(["hook", "codex"])
         .stdin(Stdio::piped())
@@ -1231,9 +1231,10 @@ fn hook_cursor_codex_and_rewrite_cli() {
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(val["permissionDecision"], "allow");
+    assert_eq!(val["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    assert_eq!(val["hookSpecificOutput"]["permissionDecision"], "allow");
     assert_eq!(
-        val["updatedInput"]["command"],
+        val["hookSpecificOutput"]["updatedInput"]["command"],
         "TOKRIM_HOOK=1 tkr cargo test --locked"
     );
 

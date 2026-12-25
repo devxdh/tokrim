@@ -755,7 +755,8 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
     assert!(cursor_raw.contains("echo keep-cursor"));
     assert!(cursor_raw.contains("hook cursor"));
 
-    // Codex (root-level PreToolUse)
+    // Codex migrates legacy root-level PreToolUse into `hooks.PreToolUse` (Codex `deny_unknown_fields`)
+    // while preserving unrelated user hooks.
     assert!(matches!(
         apply_hook(&dir, AgentTarget::Codex, false).unwrap(),
         InitOutcome::Appended(_)
@@ -766,7 +767,11 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
     ));
     let codex_val: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.join(".codex/hooks.json")).unwrap()).unwrap();
-    assert_eq!(codex_val["PreToolUse"].as_array().unwrap().len(), 2);
+    assert!(codex_val.get("PreToolUse").is_none());
+    assert_eq!(
+        codex_val["hooks"]["PreToolUse"].as_array().unwrap().len(),
+        2
+    );
 
     // OpenCode plugin
     assert!(matches!(
