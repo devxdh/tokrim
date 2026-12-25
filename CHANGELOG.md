@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.29.0](https://github.com/devxdh/tokrim/compare/v1.28.0...v1.29.0) (2026-12-25)
+
+
+### Features
+
+* add multi-harness post-tool compaction, outline/map, secret redaction, and NAP eval ([#158](https://github.com/devxdh/tokrim/issues/158)) ([7fe8402](https://github.com/devxdh/tokrim/commit/7fe840295d9481d97320bf8394b8c350c31c09ca))
+
 ## [1.28.0](https://github.com/devxdh/tokrim/compare/v1.27.2...v1.28.0) (2026-12-25)
 
 
