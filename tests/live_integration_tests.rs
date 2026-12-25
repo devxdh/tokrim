@@ -110,3 +110,37 @@ fn live_curl_github_html_compacts_and_spills() {
     assert!(stdout.contains("[tkr: compacted"));
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+#[cfg(unix)]
+#[ignore = "requires live network"]
+fn live_install_script_exits_cleanly_and_removes_temp_dir() {
+    let root = std::env::temp_dir().join(format!("tokrim-live-install-{:016x}", fastrand::u64(..)));
+    let home = root.join("home");
+    let install_dir = root.join("bin");
+    let tmp = root.join("tmp");
+    fs::create_dir_all(&home).expect("create home");
+    fs::create_dir_all(&tmp).expect("create tmp");
+
+    let out = Command::new("bash")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh"))
+        .env("HOME", &home)
+        .env("TMPDIR", &tmp)
+        .env("TOKRIM_INSTALL_DIR", &install_dir)
+        .env_remove("TOKRIM_INIT")
+        .env_remove("TOKRIM_VERSION")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_DATA_HOME")
+        .output()
+        .expect("run install.sh");
+
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(install_dir.join("tkr").is_file());
+    let leftovers = fs::read_dir(&tmp).expect("read tmp").count();
+    assert_eq!(leftovers, 0, "install.sh left its temp dir behind");
+    let _ = fs::remove_dir_all(&root);
+}
