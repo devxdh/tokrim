@@ -2,8 +2,8 @@
 //! content-addressed `.raw` spill filenames, and base64 folding.
 
 use std::fs;
-use std::path::PathBuf;
 
+use crate::common::temp_dir;
 use tokrim::hook;
 use tokrim::hook::permissions::{PermissionVerdict, check_claude_permissions};
 use tokrim::router::JsonProfile;
@@ -12,17 +12,6 @@ use tokrim::transformer::base64;
 use tokrim::transformer::json::JsonTransformer;
 use tokrim::transformer::logs::LogsTransformer;
 use tokrim::transformer::{TransformContext, Transformer};
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "tokrim-phase1-{}-{:016x}",
-        label,
-        fastrand::u64(..)
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 #[test]
 fn hook_lexer_rejects_command_substitution_and_preserves_quoted_ops() {

@@ -1,19 +1,12 @@
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use crate::common::temp_dir as temp_home;
 use serde_json::Value;
 use tokrim::init::{AgentTarget, InitOutcome, apply_hook, remove_hook};
 use tokrim::spill::est_token_weight;
 use tokrim::transformer::normalize_diag_signature;
-
-fn temp_home(label: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("tokrim-harness-{label}-{:016x}", fastrand::u64(..)));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn run_hook_bin(target: &str, input: &str) -> (i32, String) {
     let bin = env!("CARGO_BIN_EXE_tkr");

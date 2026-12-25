@@ -1789,6 +1789,9 @@ def main() -> int:
     if _ACTIVE_KEY_POOL is not None:
         print(f"[keys] {_ACTIVE_KEY_POOL.summary()}")
     print(f"\nReport written to {args.report}")
+    import sync_reports  # noqa: PLC0415
+
+    sync_reports.sync_all(check_only=False)
     return 0
 
 

@@ -938,6 +938,9 @@ def main() -> int:
     OUT_JSON.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     OUT_MD.write_text(render_markdown(report), encoding="utf-8")
     print(f"\n[prompt-eval] wrote {OUT_MD} and {OUT_JSON} ({len(final_tasks)} tasks total)")
+    import sync_reports  # noqa: PLC0415
+
+    sync_reports.sync_all(check_only=False)
     return 0
 
 

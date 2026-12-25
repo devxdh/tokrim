@@ -114,6 +114,39 @@ class SyncReportsTests(unittest.TestCase):
         self.assertNotIn("\nold\n", updated)
         self.assertIn("<!-- BEGIN:DEMO -->\nnew content\n<!-- END:DEMO -->\nFooter\n", updated)
 
+    def test_sync_file_fails_closed_when_required_marker_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = Path(tmp) / "REPORT.md"
+            doc.write_text("# Report\n<!-- BEGIN:A -->\nold\n<!-- END:A -->\n", encoding="utf-8")
+            changed, missing = sync_reports.sync_file(
+                doc,
+                {"A": "new", "B": "missing"},
+                check_only=True,
+                require_all=True,
+            )
+            self.assertEqual(changed, ["REPORT.md"])
+            self.assertEqual(missing, ["REPORT.md:B"])
+
+    def test_render_overview_prompt_and_nap_from_committed_json(self) -> None:
+        prompt_eval = sync_reports.load_prompt_eval_results()
+        nap_eval = sync_reports.load_nap_eval_results()
+        tools = sync_reports.load_bench_results()
+        eval_tasks = sync_reports.load_agent_eval_results()
+        self.assertIsNotNone(prompt_eval)
+        self.assertIsNotNone(nap_eval)
+        overview = sync_reports.render_report_overview(prompt_eval, eval_tasks, nap_eval, tools)
+        self.assertIn("vs. prompting the agent", overview)
+        self.assertIn("vs. `rtk` on coding tasks", overview)
+        self.assertIn("Same-action check", overview)
+        self.assertIn("Single-command output cuts", overview)
+        prompt_md = sync_reports.render_prompt_eval_summary(prompt_eval)
+        self.assertIn("Wilcoxon", prompt_md)
+        nap_md = sync_reports.render_nap_summary(nap_eval)
+        self.assertIn("Exact Match", nap_md)
+        readme_block = sync_reports.render_readme_prompt_and_nap(prompt_eval, nap_eval)
+        self.assertIn("reports/prompt_vs_tkr.md", readme_block)
+        self.assertIn("reports/nap_eval.md", readme_block)
+
 
 class StatsMathTests(unittest.TestCase):
     def test_summarize_and_paired_t_stat(self) -> None:

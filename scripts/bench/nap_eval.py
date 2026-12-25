@@ -544,6 +544,9 @@ def main() -> int:
 
     matched = sum(1 for c in results if c["nap_preserved"])
     print(f"\n[nap] score: {matched}/{len(results)} ({matched / len(results) * 100:.1f}%) -> {OUT_MD}")
+    import sync_reports  # noqa: PLC0415
+
+    sync_reports.sync_all(check_only=False)
     return 0 if matched == len(results) else 1
 
 
