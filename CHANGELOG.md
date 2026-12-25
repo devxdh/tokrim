@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.28.0](https://github.com/devxdh/tokrim/compare/v1.27.2...v1.28.0) (2026-12-25)
+
+
+### Features
+
+* add post-tool bash compaction, offline replay, ls -R pruning, and k=3 paired USD eval ([#156](https://github.com/devxdh/tokrim/issues/156)) ([54a552b](https://github.com/devxdh/tokrim/commit/54a552b3c1d953be4550a02c40a4e029de48950f))
+
 ## [1.27.2](https://github.com/devxdh/tokrim/compare/v1.27.1...v1.27.2) (2026-12-25)
 
 
