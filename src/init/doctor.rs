@@ -29,12 +29,23 @@ fn find_tkr_binaries_in_path() -> Vec<std::path::PathBuf> {
         return found;
     };
     for dir in std::env::split_paths(&path_var) {
-        let cand = dir.join("tkr");
-        if runner::is_executable(&cand) {
-            let canon = fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
-            if !seen_canon.contains(&canon) {
-                seen_canon.push(canon);
-                found.push(cand);
+        let candidates = {
+            #[cfg(windows)]
+            {
+                [dir.join("tkr.exe"), dir.join("tkr")]
+            }
+            #[cfg(not(windows))]
+            {
+                [dir.join("tkr")]
+            }
+        };
+        for cand in candidates {
+            if runner::is_executable(&cand) {
+                let canon = fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
+                if !seen_canon.contains(&canon) {
+                    seen_canon.push(canon);
+                    found.push(cand);
+                }
             }
         }
     }

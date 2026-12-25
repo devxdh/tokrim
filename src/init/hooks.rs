@@ -133,12 +133,19 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
                 Ok(post)
             }
         }
-        AgentTarget::Codex => remove_hook_from_array(
-            &home.join(".codex").join("hooks.json"),
-            &["PreToolUse"],
-            "codex",
-            dry_run,
-        ),
+        AgentTarget::Codex => {
+            let path = home.join(".codex").join("hooks.json");
+            let nested = remove_hook_from_array(&path, &["hooks", "PreToolUse"], "codex", dry_run)?;
+            let legacy = remove_hook_from_array(&path, &["PreToolUse"], "codex", dry_run)?;
+            if matches!(
+                nested,
+                InitOutcome::Removed(_) | InitOutcome::WouldModify(_)
+            ) {
+                Ok(nested)
+            } else {
+                Ok(legacy)
+            }
+        }
         AgentTarget::GeminiCli => remove_hook_from_array(
             &home.join(".gemini").join("settings.json"),
             &["hooks", "BeforeTool"],
@@ -600,16 +607,19 @@ fn apply_hook_codex(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         json!({})
     };
 
-    // Why: Codex CLI expects lifecycle events like `PreToolUse` at the root of `hooks.json`.
-    let already = root
-        .get("PreToolUse")
+    // Why: Codex CLI `HooksFile` (`#[serde(deny_unknown_fields)]`) strictly expects
+    // `{ "hooks": { "PreToolUse": [...] } }`. Migrate any legacy root-level `PreToolUse`.
+    let has_legacy_root = root.get("PreToolUse").is_some();
+    let already_nested = root
+        .get("hooks")
+        .and_then(|h| h.get("PreToolUse"))
         .and_then(Value::as_array)
         .is_some_and(|arr| {
             arr.iter()
                 .any(|entry| has_hook_command(&entry.to_string(), "codex"))
         });
 
-    if already {
+    if already_nested && !has_legacy_root {
         return Ok(InitOutcome::AlreadyPresent(hooks_path));
     }
     if dry_run {
@@ -622,19 +632,41 @@ fn apply_hook_codex(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             "codex hooks.json must be an object",
         )
     })?;
-    let pre_arr = obj
+    let legacy_entries: Vec<Value> = obj
+        .remove("PreToolUse")
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+
+    let hooks_obj = obj
+        .entry("hooks")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "hooks must be an object"))?;
+    let pre_arr = hooks_obj
         .entry("PreToolUse")
         .or_insert_with(|| json!([]))
         .as_array_mut()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "PreToolUse must be an array"))?;
 
-    pre_arr.push(json!({
-        "matcher": "Bash",
-        "hooks": [{
-            "type": "command",
-            "command": resolve_tkr_hook_command("codex")
-        }]
-    }));
+    // Preserve any unrelated user hooks from legacy root `PreToolUse` without duplicating `tkr`.
+    for entry in legacy_entries {
+        if !has_hook_command(&entry.to_string(), "codex") {
+            pre_arr.push(entry);
+        }
+    }
+
+    let has_tkr = pre_arr
+        .iter()
+        .any(|entry| has_hook_command(&entry.to_string(), "codex"));
+    if !has_tkr {
+        pre_arr.push(json!({
+            "matcher": "Bash",
+            "hooks": [{
+                "type": "command",
+                "command": resolve_tkr_hook_command("codex")
+            }]
+        }));
+    }
 
     fs::create_dir_all(&codex_dir)?;
     fs::write(&hooks_path, serde_json::to_string_pretty(&root)? + "\n")?;

@@ -699,3 +699,82 @@ fn json_cap_trims_heaviest_array_by_bytes_and_reports_paths() {
     assert_eq!(r_parsed["_tkr_truncated"], json!(true));
     assert!(r_parsed["_tkr_schema"][".items"].is_array());
 }
+
+#[test]
+fn json_two_regime_cap_keeps_statistical_outliers_and_bounds_truncated_size() {
+    use serde_json::{Value, json};
+    use tokrim::transformer::json::cap_json_value_with_report;
+
+    // 1. Flat 60-pod array (>25 KB) with one minority CrashLoopBackOff at index 42:
+    //    truncated output switches to the tight <= 6 KB regime AND preserves the outlier.
+    let pods: Vec<Value> = (0..60)
+        .map(|i| {
+            json!({
+                "name": format!("pod-{i:02}"),
+                "phase": if i == 42 { "CrashLoopBackOff" } else { "Running" },
+                "ready": i != 42,
+                "padding": "p".repeat(420),
+            })
+        })
+        .collect();
+    let mut flat = json!({"pods": pods});
+    let report = cap_json_value_with_report(&mut flat, 20_480).unwrap();
+    assert!(
+        report.output.len() <= 6_144,
+        "expected tight <= 6 KB truncated cap, got {}B",
+        report.output.len()
+    );
+    let text = String::from_utf8(report.output.clone()).unwrap();
+    assert!(text.contains("pod-42"), "outlier pod-42 dropped:\n{text}");
+    assert!(
+        text.contains("CrashLoopBackOff"),
+        "outlier phase dropped:\n{text}"
+    );
+    let parsed: Value = serde_json::from_slice(&report.output).unwrap();
+    assert_eq!(parsed["_tkr_truncated"], json!(true));
+
+    // 2. Heavy nested 20-group x 25-node JSON (>110 KB so outer trims down to keep=1):
+    //    statistical outlier scoring still preserves group 17 + node 19 inside <= 6 KB valid JSON.
+    let groups: Vec<Value> = (1..=20)
+        .map(|g| {
+            let nodes: Vec<Value> = (1..=25)
+                .map(|n| {
+                    let bad = g == 17 && n == 19;
+                    let mut node = json!({
+                        "id": format!("node-{g:02}-{n:02}"),
+                        "state": if bad { "degraded" } else { "healthy" },
+                        "zone": "eu-west-1a",
+                        "tags": ["prod", "compute", format!("shard-{g}")],
+                    });
+                    if bad {
+                        node["diag"] = json!({"err": "OOM_TRIPPED", "code": "X-99"});
+                    }
+                    node
+                })
+                .collect();
+            json!({"group": format!("grp-{g:02}"), "nodes": nodes})
+        })
+        .collect();
+    let mut nested = json!({"fleet": {"groups": groups}});
+    let n_report = cap_json_value_with_report(&mut nested, 20_480).unwrap();
+    assert!(
+        n_report.output.len() <= 6_144,
+        "expected <= 6 KB nested cap, got {}B",
+        n_report.output.len()
+    );
+    let n_text = String::from_utf8(n_report.output).unwrap();
+    assert!(
+        n_text.contains("node-17-19") && n_text.contains("OOM_TRIPPED"),
+        "nested outlier dropped:\n{n_text}"
+    );
+
+    // 3. Complete ~15 KB JSON (<= 20 KB) stays 100% complete with zero truncation.
+    let complete_items: Vec<Value> = (0..30)
+        .map(|i| json!({"id": i, "pad": "a".repeat(450)}))
+        .collect();
+    let mut complete = json!({"items": complete_items});
+    let c_report = cap_json_value_with_report(&mut complete, 20_480).unwrap();
+    assert!(c_report.truncated.is_empty());
+    let c_parsed: Value = serde_json::from_slice(&c_report.output).unwrap();
+    assert_eq!(c_parsed["items"].as_array().unwrap().len(), 30);
+}

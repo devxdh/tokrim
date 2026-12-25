@@ -262,8 +262,10 @@ fn handle_cursor(val: &Value) {
     println!("{{\"permission\":\"allow\"}}");
 }
 
-/// Handles OpenAI Codex CLI `PreToolUse` JSON (`tool_input.command`) and prints
-/// root-level `permissionDecision: "allow"` with full `updatedInput` (preserving extra fields).
+/// Handles OpenAI Codex CLI `PreToolUse` JSON (`tool_input.command`) matching
+/// `codex-rs/hooks/src/engine/output_parser.rs`: wraps `permissionDecision: "allow"`
+/// and `updatedInput` inside `hookSpecificOutput` (preserving extra fields).
+/// Emits `{}` when no rewrite applies (Codex rejects bare `allow` without `updatedInput`).
 fn handle_codex(val: &Value) {
     let Some(tool_input) = val.get("tool_input") else {
         println!("{{}}");
@@ -277,8 +279,11 @@ fn handle_codex(val: &Value) {
         let mut updated = tool_input.as_object().cloned().unwrap_or_default();
         updated.insert("command".to_string(), Value::String(rewritten));
         let out = json!({
-            "permissionDecision": "allow",
-            "updatedInput": updated
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "updatedInput": updated
+            }
         });
         println!("{}", out);
         return;

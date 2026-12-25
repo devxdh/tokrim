@@ -23,13 +23,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-gnu
+          - target: x86_64-unknown-linux-musl
+            compat_alias: x86_64-unknown-linux-gnu
             os: ubuntu-latest
             ext: tar.gz
-          - target: aarch64-unknown-linux-gnu
+          - target: aarch64-unknown-linux-musl
+            compat_alias: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
             ext: tar.gz
           - target: x86_64-pc-windows-msvc
+            compat_alias: ""
             os: windows-latest
             ext: zip
     runs-on: ${{ matrix.os }}
@@ -53,12 +56,29 @@ jobs:
         shell: bash
         run: cargo build --release --locked --target ${{ matrix.target }}
 
+      - name: Verify static musl binary (Linux)
+        if: endsWith(matrix.target, '-linux-musl')
+        shell: bash
+        run: |
+          bin="target/${{ matrix.target }}/release/tkr"
+          file "$bin"
+          if ldd "$bin" 2>&1 | grep -q "libc.so"; then
+            echo "ERROR: expected static musl binary without glibc dependency" >&2
+            exit 1
+          fi
+          "$bin" --version
+
       - name: Package archive (Unix)
         if: matrix.ext == 'tar.gz'
         shell: bash
         run: |
           mkdir -p dist
           tar -C target/${{ matrix.target }}/release -czf dist/tkr-${{ matrix.target }}.tar.gz tkr
+          # Keep `-linux-gnu.tar.gz` alias pointing at the same static musl binary so older
+          # installers and scripts keep working while gaining zero-glibc container portability.
+          if [ -n "${{ matrix.compat_alias }}" ]; then
+            cp "dist/tkr-${{ matrix.target }}.tar.gz" "dist/tkr-${{ matrix.compat_alias }}.tar.gz"
+          fi
 
       - name: Package archive (Windows)
         if: matrix.ext == 'zip'
@@ -241,8 +261,8 @@ jobs:
           VERSION="${RELEASE_TAG#v}"
           SHA_MAC_ARM=$(sha256sum artifacts/tkr-aarch64-apple-darwin.tar.gz | awk '{print $1}')
           SHA_MAC_X64=$(sha256sum artifacts/tkr-x86_64-apple-darwin.tar.gz | awk '{print $1}')
-          SHA_LIN_ARM=$(sha256sum artifacts/tkr-aarch64-unknown-linux-gnu.tar.gz | awk '{print $1}')
-          SHA_LIN_X64=$(sha256sum artifacts/tkr-x86_64-unknown-linux-gnu.tar.gz | awk '{print $1}')
+          SHA_LIN_ARM=$(sha256sum artifacts/tkr-aarch64-unknown-linux-musl.tar.gz | awk '{print $1}')
+          SHA_LIN_X64=$(sha256sum artifacts/tkr-x86_64-unknown-linux-musl.tar.gz | awk '{print $1}')
 
           git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/devxdh/homebrew-tap.git" tap
           cd tap
@@ -266,10 +286,10 @@ jobs:
 
             on_linux do
               if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-                url "https://github.com/devxdh/tokrim/releases/download/v${VERSION}/tkr-aarch64-unknown-linux-gnu.tar.gz"
+                url "https://github.com/devxdh/tokrim/releases/download/v${VERSION}/tkr-aarch64-unknown-linux-musl.tar.gz"
                 sha256 "${SHA_LIN_ARM}"
               else
-                url "https://github.com/devxdh/tokrim/releases/download/v${VERSION}/tkr-x86_64-unknown-linux-gnu.tar.gz"
+                url "https://github.com/devxdh/tokrim/releases/download/v${VERSION}/tkr-x86_64-unknown-linux-musl.tar.gz"
                 sha256 "${SHA_LIN_X64}"
               end
             end

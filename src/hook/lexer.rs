@@ -54,6 +54,23 @@ pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str, bool)>>
         }
 
         match b {
+            b'#' if idx == seg_start
+                || bytes
+                    .get(idx.wrapping_sub(1))
+                    .is_some_and(|prev| prev.is_ascii_whitespace()) =>
+            {
+                // POSIX shell comment: `#` at word start ignores everything until newline.
+                // Mark comment-only lines non-rewritable without letting apostrophes,
+                // parens, or English words ("if", "for") inside comments abort the chain.
+                let is_comment_only_line = cmd[seg_start..idx].trim().is_empty();
+                while idx < bytes.len() && bytes[idx] != b'\n' && bytes[idx] != b'\r' {
+                    idx += 1;
+                }
+                if is_comment_only_line {
+                    seg_rewritable = false;
+                }
+                continue;
+            }
             b'\\' => {
                 // Reject line continuation (`\\\n` / `\\\r\n`) so wrapped commands defer safely.
                 if bytes.get(idx + 1) == Some(&b'\n')
@@ -126,10 +143,12 @@ pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str, bool)>>
 
     parts.push((&cmd[seg_start..], "", seg_rewritable));
 
-    // Reject multi-segment shell control-flow blocks (`if`/`for`/`while`/`case`/`function`).
+    // Reject multi-segment shell control-flow blocks (`if`/`for`/`while`/`case`/`function`),
+    // ignoring comment-only `# ...` lines so English prose in comments never aborts rewriting.
     if parts.len() > 1
         && parts
             .iter()
+            .filter(|(seg, _, _)| !seg.trim_start().starts_with('#'))
             .any(|(seg, _, _)| has_shell_control_keyword(seg))
     {
         return None;

@@ -152,6 +152,38 @@ fn markdown_empty_input_passes_through_as_zero_bytes() {
 }
 
 #[test]
+fn markdown_normalizes_embedded_html_without_touching_generics_or_code_fences() {
+    let raw = concat!(
+        "<blockquote>\n",
+        "<h2>Release 2.0</h2>\n",
+        "<ul>\n",
+        "<li>Fixed <code>Vec&lt;String&gt;</code> parsing (<a href=\"https://redirect.github.com/org/repo/issues/99\">#99</a>) (<a href=\"https://github.com/org/repo/commit/1234567890abcdef\"><code>1234567</code></a>)</li>\n",
+        "<li>See <a href=\"https://docs.rs/memchr\">memchr docs</a> for Vec<String> and Option<T>.</li>\n",
+        "</ul>\n",
+        "</blockquote>\n",
+        "```html\n",
+        "<p><strong>untouched inside fence</strong></p>\n",
+        "```\n",
+    );
+    let out = tokrim::transformer::markdown::compact(raw);
+    assert!(out.contains("## Release 2.0"), "got:\n{out}");
+    assert!(
+        out.contains("- Fixed `Vec&lt;String&gt;` parsing (#99) (`1234567`)"),
+        "got:\n{out}"
+    );
+    assert!(
+        out.contains("[memchr docs](https://docs.rs/memchr) for Vec<String> and Option<T>."),
+        "got:\n{out}"
+    );
+    assert!(!out.contains("<blockquote>"), "got:\n{out}");
+    assert!(!out.contains("redirect.github.com"), "got:\n{out}");
+    assert!(
+        out.contains("<p><strong>untouched inside fence</strong></p>"),
+        "fence body mutated:\n{out}"
+    );
+}
+
+#[test]
 fn diff_omits_lockfiles_and_preserves_source_code_diffs() {
     use tokrim::transformer::diff::DiffTransformer;
 
