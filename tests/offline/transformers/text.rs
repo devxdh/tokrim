@@ -1447,3 +1447,88 @@ fn diff_large_multi_file_prepends_compact_file_index() {
     assert!(out.starts_with("[tkr: diff index (4 files): "), "{out}");
     assert!(out.contains("src/mod_3.rs (+80/-0)"), "{out}");
 }
+
+#[test]
+fn markdown_strips_empty_github_template_sections_outside_code_fences() {
+    let md = "\
+### Bug description
+
+Crash when input is empty.
+
+### Screenshots
+
+_No response_
+
+### Additional context
+
+N/A
+
+### Example
+
+```markdown
+### Example template
+
+_No response_
+```
+";
+    let res = MarkdownTransformer.transform(
+        md.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["issue", "view", "42"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("### Bug description"), "{out}");
+    assert!(out.contains("Crash when input is empty."), "{out}");
+    assert!(!out.contains("### Screenshots"), "{out}");
+    assert!(!out.contains("### Additional context"), "{out}");
+    assert!(
+        out.contains("```markdown\n### Example template\n\n_No response_\n```"),
+        "fenced code block must stay untouched: {out}"
+    );
+}
+
+#[test]
+fn diff_large_single_file_tightens_unchanged_context_while_keeping_all_changes() {
+    use tokrim::transformer::diff::DiffTransformer;
+
+    let mut raw = String::from(
+        "commit 1234567890abcdef1234567890abcdef12345678\nAuthor: Dev <dev@example.com>\nDate:   Fri Dec 25 10:00:00 2026 +0000\n\n    big refactor\n\ndiff --git a/src/big.rs b/src/big.rs\nindex 1111111..2222222 100644\n--- a/src/big.rs\n+++ b/src/big.rs\n",
+    );
+    for i in 0..45 {
+        raw.push_str(&format!(
+            "@@ -{l},7 +{l},7 @@ fn block_{i}()\n\
+             \x20// outer_before_{i} padding line to exceed twelve kilobytes easily\n\
+             \x20// outer_before_2_{i} second outer context line dropped on large diffs\n\
+             \x20// immediate_before_{i} kept\n\
+             -let old_{i} = 1;\n\
+             +let new_{i} = 2;\n\
+             \x20// immediate_after_{i} kept\n\
+             \x20// outer_after_{i} dropped on large diffs\n",
+            l = i * 20 + 1
+        ));
+    }
+    assert!(raw.len() > 12_288);
+
+    let res = DiffTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["show", "HEAD"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(
+        out.len() < raw.len() * 75 / 100,
+        "expected >=25% cut: {} -> {}",
+        raw.len(),
+        out.len()
+    );
+    assert!(out.contains("-let old_0 = 1;"));
+    assert!(out.contains("+let new_44 = 2;"));
+    assert!(out.contains(" // immediate_before_0 kept"));
+    assert!(out.contains(" // immediate_after_0 kept"));
+    assert!(!out.contains("outer_before_0"));
+    assert!(!out.contains("outer_after_0"));
+}

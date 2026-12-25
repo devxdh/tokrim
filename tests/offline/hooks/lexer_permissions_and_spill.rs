@@ -222,4 +222,69 @@ fn base64_elide_compacts_json_logs_and_respects_code_fences_and_utf8() {
     let log_out = String::from_utf8(log_res.output).unwrap();
     assert!(log_out.contains("[base64: image/png, "));
     assert!(log_out.contains("ERROR failed to render"));
+
+    // 5. RFC 2045 / GitHub 60-char line-wrapped base64 folds cleanly too.
+    let wrapped: String = (0..22)
+        .map(|i| {
+            format!(
+                "TUlUIExpY2Vuc2UgQ29weXJpZ2h0IDIwMjYgVG9raW8gQ29udHJpYnV0b3{:02}\n",
+                i
+            )
+        })
+        .collect();
+    assert!(wrapped.len() >= 1200);
+    let wrapped_out = base64::elide(&wrapped);
+    assert!(
+        wrapped_out.starts_with("[base64: "),
+        "expected wrapped base64 to fold, got: {wrapped_out}"
+    );
+}
+
+#[test]
+fn dedup_strips_calm_passing_pointer_with_varying_raw_hash() {
+    use tokrim::dedup::{DedupConfig, DedupInput, DedupOutcome, apply_dedup};
+
+    let dir = temp_dir("dedup-calm-ptr");
+    let cfg = DedupConfig {
+        dir: dir.clone(),
+        session_id: "sess-calm".to_string(),
+        ttl_secs: 600,
+        max_streak: 2,
+        min_raw_bytes: 512,
+    };
+    let args = vec!["test".to_string(), "--locked".to_string()];
+    let run1 = b"ok: 203 passed, 0 failed\n[tkr: 207 passing lines hidden | raw: /tmp/cargo-aaaa1111.raw]\nok (0.32s)\n";
+    let run2 = b"ok: 203 passed, 0 failed\n[tkr: 207 passing lines hidden | raw: /tmp/cargo-bbbb2222.raw]\nok (0.33s)\n";
+
+    let first = apply_dedup(
+        &cfg,
+        &DedupInput {
+            cwd: "/repo",
+            tool: "cargo",
+            args: &args,
+            exit_code: 0,
+            raw_bytes: 18_000,
+            compacted_stdout: run1,
+            compacted_stderr: b"",
+        },
+    );
+    assert_eq!(first, DedupOutcome::Full);
+
+    let second = apply_dedup(
+        &cfg,
+        &DedupInput {
+            cwd: "/repo",
+            tool: "cargo",
+            args: &args,
+            exit_code: 0,
+            raw_bytes: 18_000,
+            compacted_stdout: run2,
+            compacted_stderr: b"",
+        },
+    );
+    assert!(
+        matches!(second, DedupOutcome::Unchanged { .. }),
+        "expected Unchanged across varying calm pointer hashes, got: {second:?}"
+    );
+    let _ = fs::remove_dir_all(&dir);
 }

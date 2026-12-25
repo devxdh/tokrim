@@ -34,7 +34,7 @@ pub fn run_hook(args: &[String]) -> i32 {
         match target {
             "antigravity" | "gemini" => println!("{{\"decision\":\"allow\"}}"),
             "cursor" => println!("{{\"permission\":\"allow\"}}"),
-            "copilot" => println!("{{\"permissionDecision\":\"allow\"}}"),
+            "copilot" => println!("{{}}"),
             "cline" => println!("{{\"cancel\":false}}"),
             _ => {}
         }
@@ -114,6 +114,7 @@ pub fn run_rewrite(args: &[String]) -> i32 {
 
 /// Handles Antigravity `PreToolUse` JSON (`toolCall.args.CommandLine`) and prints
 /// an `allow` decision with an optional `overwrite.CommandLine`.
+/// Why: Antigravity's `PreToolUse` schema requires `"decision": "allow"` alongside `"overwrite"`.
 fn handle_antigravity(val: &Value) {
     let cmd = val
         .get("toolCall")
@@ -146,9 +147,11 @@ fn is_tiny_antigravity_noop(cmd: &str) -> bool {
     }
     let words: Vec<&str> = trimmed.split_whitespace().collect();
     match words.as_slice() {
-        ["git", "branch"] => true,
-        ["ls"] => true,
+        ["git", "branch"] | ["git", "branch", "-a" | "--all"] => true,
+        ["git", "status", "-s" | "--short" | "--porcelain"] => true,
+        ["ls"] | ["ls", "-F" | "-1" | "-a" | "-A"] => true,
         ["ls", path] if !path.starts_with('-') => true,
+        ["ls", "-F" | "-1" | "-a" | "-A", path] if !path.starts_with('-') => true,
         _ => false,
     }
 }
@@ -254,6 +257,7 @@ fn hook_cli_flags(val: &Value) -> String {
 
 /// Handles Cursor `beforeShellExecution` JSON (`command`) and prints
 /// `permission: "allow"` with snake_case `updated_input.command` when a rewrite applies.
+/// Why: Cursor's `beforeShellExecution` schema requires an explicit `permission` field.
 fn handle_cursor(val: &Value) {
     let cmd = val.get("command").and_then(Value::as_str);
 
@@ -275,7 +279,8 @@ fn handle_cursor(val: &Value) {
 /// Handles OpenAI Codex CLI `PreToolUse` JSON (`tool_input.command`) matching
 /// `codex-rs/hooks/src/engine/output_parser.rs`: wraps `permissionDecision: "allow"`
 /// and `updatedInput` inside `hookSpecificOutput` (preserving extra fields).
-/// Emits `{}` when no rewrite applies (Codex rejects bare `allow` without `updatedInput`).
+/// Why: Codex requires `permissionDecision: "allow"` paired with `updatedInput`
+/// (omitting it fails closed or drops the rewrite); `{}` is pass-through.
 fn handle_codex(val: &Value) {
     let Some(tool_input) = val.get("tool_input") else {
         println!("{{}}");
@@ -303,6 +308,7 @@ fn handle_codex(val: &Value) {
 
 /// Handles Gemini CLI `BeforeTool` JSON (`tool_input.command`).
 /// Strictly prints valid JSON on `stdout` (any plain text breaks Gemini CLI's parser).
+/// Why: Gemini CLI's `BeforeTool` schema requires a top-level `"decision"` field.
 fn handle_gemini(val: &Value) {
     let cmd = val
         .get("tool_input")
@@ -327,7 +333,8 @@ fn handle_gemini(val: &Value) {
 }
 
 /// Handles GitHub Copilot CLI `preToolUse` JSON where `toolArgs` arrives as a JSON string
-/// (or object) containing `.command`, returning `permissionDecision` and `modifiedArgs`.
+/// (or object) containing `.command`, returning `modifiedArgs` without overriding
+/// `permissionDecision` so Copilot CLI runs its own normal permission check.
 fn handle_copilot(val: &Value) {
     let parsed_args: Option<Value> = match val.get("toolArgs") {
         Some(Value::String(s)) => serde_json::from_str(s).ok(),
@@ -346,14 +353,14 @@ fn handle_copilot(val: &Value) {
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
         modified.insert("command".to_string(), Value::String(rewritten));
+        // Omit `permissionDecision` so Copilot CLI applies `modifiedArgs` under its own policy.
         let out = json!({
-            "permissionDecision": "allow",
             "modifiedArgs": modified
         });
         println!("{}", out);
         return;
     }
-    println!("{{\"permissionDecision\":\"allow\"}}");
+    println!("{{}}");
 }
 
 /// Handles Cline CLI `PreToolUse` JSON. Cline's hook schema only supports

@@ -217,7 +217,80 @@ pub fn compact_with_options(input: &str, strip_bot_footers: bool) -> String {
         out.push_str(&cleaned);
     }
 
-    collapse_blank_lines(&out)
+    collapse_blank_lines(&strip_empty_template_sections(&out))
+}
+
+/// Drops empty GitHub/GitLab issue and PR form sections outside fenced code blocks
+/// (a heading followed only by blank lines and `_No response_` / `N/A` / `None`).
+fn strip_empty_template_sections(input: &str) -> String {
+    if !input.contains('#') {
+        return input.to_string();
+    }
+    let lines: Vec<&str> = input.split_inclusive('\n').collect();
+    let mut out = String::with_capacity(input.len());
+    let mut in_fence: Option<(char, usize)> = None;
+    let mut i = 0usize;
+
+    while i < lines.len() {
+        let line = lines[i];
+        let trimmed = line.trim_start();
+
+        if let Some((fence_ch, fence_len)) = in_fence {
+            out.push_str(line);
+            let close_len = trimmed.chars().take_while(|&c| c == fence_ch).count();
+            if close_len >= fence_len && trimmed[close_len..].trim().is_empty() {
+                in_fence = None;
+            }
+            i += 1;
+            continue;
+        }
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            let ch = trimmed.chars().next().unwrap();
+            let len = trimmed.chars().take_while(|&c| c == ch).count();
+            in_fence = Some((ch, len));
+            out.push_str(line);
+            i += 1;
+            continue;
+        }
+
+        if is_md_heading(trimmed) {
+            let mut j = i + 1;
+            while j < lines.len() && lines[j].trim().is_empty() {
+                j += 1;
+            }
+            if j < lines.len() && is_empty_template_placeholder(lines[j].trim()) {
+                let mut k = j + 1;
+                while k < lines.len() && lines[k].trim().is_empty() {
+                    k += 1;
+                }
+                if k == lines.len() || is_md_heading(lines[k].trim_start()) {
+                    i = k;
+                    continue;
+                }
+            }
+        }
+
+        out.push_str(line);
+        i += 1;
+    }
+    out
+}
+
+fn is_md_heading(trimmed: &str) -> bool {
+    let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
+    (1..=6).contains(&hashes)
+        && trimmed
+            .as_bytes()
+            .get(hashes)
+            .is_some_and(u8::is_ascii_whitespace)
+}
+
+fn is_empty_template_placeholder(trimmed: &str) -> bool {
+    let lower = trimmed.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "_no response_" | "*no response*" | "no response" | "n/a" | "none" | "none."
+    )
 }
 
 /// Removes inline HTML comments, `<svg>`, `<picture>`, layout tags, embedded HTML
