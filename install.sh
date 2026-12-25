@@ -82,7 +82,7 @@ verify_sha256() {
 }
 
 main() {
-  local target base_url tmp_dir archive_name
+  local target base_url archive_name
   target="$(detect_target)"
   archive_name="${BIN_NAME}-${target}.tar.gz"
 
@@ -92,6 +92,7 @@ main() {
     base_url="https://github.com/${REPO}/releases/download/${VERSION}"
   fi
 
+  # Why: not `local`, because the EXIT trap runs after `main` returns.
   tmp_dir="$(mktemp -d)"
   trap 'rm -rf "$tmp_dir"' EXIT
 
