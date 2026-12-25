@@ -416,6 +416,7 @@ fn claude_hook_only_approves_commands_the_user_allowed() {
     // No matching rule: rewrite, but leave the decision to Claude Code.
     for command in ["make deploy", "git status && make deploy"] {
         let out = hook_output(command);
+        assert_eq!(out["hookEventName"], "PreToolUse", "{command}: {out}");
         assert!(
             out["updatedInput"]["command"]
                 .as_str()

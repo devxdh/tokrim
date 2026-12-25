@@ -116,6 +116,18 @@ fn claude_permission_guard_enforces_deny_defer_ask_and_allow() {
         PermissionVerdict::Allow
     );
     assert_eq!(
+        check_claude_permissions("cargo test 2>&1>/dev/null", Some(&home), Some(&cwd)),
+        PermissionVerdict::Allow
+    );
+    assert_eq!(
+        check_claude_permissions(
+            "cargo test 2>&1>/dev/null && make deploy",
+            Some(&home),
+            Some(&cwd)
+        ),
+        PermissionVerdict::Default
+    );
+    assert_eq!(
         check_claude_permissions(
             "cargo test 2>&1 && rm -rf /tmp/foo",
             Some(&home),
