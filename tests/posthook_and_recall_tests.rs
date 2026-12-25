@@ -1,7 +1,5 @@
-//! Phase 2 offline regression tests:
-//! - 100% MIT `PostToolUse` compaction (MCP JSON, WebFetch HTML, never mutates `Read`)
-//! - `tkr recall` v2 `--json-path` extraction
-//! - Local `.raw` recall-rate tracking in `stats.tsv`
+//! Offline tests for `PostToolUse` compaction and secret redaction,
+//! `tkr recall --json-path`, and recall-rate tracking in `stats.tsv`.
 
 use std::fs;
 

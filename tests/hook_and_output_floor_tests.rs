@@ -1,7 +1,5 @@
-//! Offline regression tests for the completed Phase 2–5 wiring:
-//! - Claude Code `apply_hook` registers both `PreToolUse` and `PostToolUse`, and `remove_hook` removes both
-//! - `rewrite_command` auto-rewrites commands matched by embedded MIT TOML filters
-//! - `tkr stats` JSON/text exposes `recalls` when present
+//! Offline tests for Claude Code `PreToolUse`/`PostToolUse` setup,
+//! declarative filter hook rewrites, recall stats, and output floors.
 
 use std::fs;
 
@@ -148,7 +146,7 @@ fn tiny_test_runner_output_passes_through_verbatim() {
 }
 
 #[test]
-fn hook_mode_do_no_harm_floor_passes_small_moderate_cut_through_verbatim() {
+fn hook_mode_passes_small_moderate_cut_through_verbatim() {
     use tokrim::router::Pipeline;
     use tokrim::runner::set_hook_mode;
     use tokrim::transformer::apply_pipeline_with_pointer;

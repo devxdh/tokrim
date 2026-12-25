@@ -49,7 +49,7 @@ const MUST_REWRITE: &[&str] = &[
     "cargo check",
     "cargo check --all-targets --locked",
     "cargo test --locked",
-    "cargo test --test wiring_tests 2>&1",
+    "cargo test --test hook_and_output_floor_tests 2>&1",
     "cargo clippy --all-targets -- -D warnings",
     "cargo build --release",
     "RUSTFLAGS='-D warnings' cargo check",
