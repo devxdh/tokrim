@@ -1,3 +1,4 @@
+use crate::common::{fixture, s};
 use std::fs;
 use std::process::Command;
 use tokrim::router::{
@@ -5,17 +6,6 @@ use tokrim::router::{
     should_bypass,
 };
 use tokrim::transformer::{TransformContext, Transformer};
-
-fn s(slice: &[&str]) -> Vec<String> {
-    slice.iter().map(|v| (*v).to_string()).collect()
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("tests/fixtures");
-    path.push(name);
-    std::fs::read(path).expect("fixture missing")
-}
 
 #[test]
 fn router_parses_explicit_and_shim_invocations() {

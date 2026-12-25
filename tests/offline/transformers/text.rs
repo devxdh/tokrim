@@ -1,17 +1,7 @@
+use crate::common::{fixture, s};
 use tokrim::transformer::logs::LogsTransformer;
 use tokrim::transformer::markdown::MarkdownTransformer;
 use tokrim::transformer::{TransformContext, Transformer};
-
-fn s(slice: &[&str]) -> Vec<String> {
-    slice.iter().map(|v| (*v).to_string()).collect()
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("tests/fixtures");
-    path.push(name);
-    std::fs::read(path).expect("fixture missing")
-}
 
 #[test]
 fn markdown_compacts_gh_pr_view_and_preserves_code_and_details() {

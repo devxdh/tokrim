@@ -1,18 +1,8 @@
+use crate::common::{fixture, s};
 use tokrim::router::JsonProfile;
 use tokrim::transformer::html::HtmlTransformer;
 use tokrim::transformer::json::JsonTransformer;
 use tokrim::transformer::{TransformContext, Transformer};
-
-fn s(slice: &[&str]) -> Vec<String> {
-    slice.iter().map(|v| (*v).to_string()).collect()
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("tests/fixtures");
-    path.push(name);
-    std::fs::read(path).expect("fixture missing")
-}
 
 #[test]
 fn json_compacts_github_api_and_embedded_markdown_body() {
