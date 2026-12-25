@@ -257,29 +257,94 @@ pub fn scan_session_files(files: &[PathBuf], top_n: usize) -> DiscoverReport {
             continue;
         };
         report.files_scanned += 1;
-        for line in content.lines() {
-            let Ok(val) = serde_json::from_str::<Value>(line) else {
-                continue;
-            };
-            let mut cmds = Vec::new();
-            extract_tool_activity(&val, &mut cmds, &mut report);
-            for cmd in cmds {
+        // Track pending Antigravity `run_command` calls so hook-rewritten executions
+        // (`A pre-tool hook changed ...`) are credited to `already_wrapped` rather than `missed`.
+        let mut agy_pending_cmds: std::collections::VecDeque<Option<String>> =
+            std::collections::VecDeque::new();
+
+        let classify_cmd =
+            |cmd: &str,
+             hook_rewritten: bool,
+             report: &mut DiscoverReport,
+             missed_counts: &mut BTreeMap<String, usize>| {
                 let trimmed = cmd.trim();
                 if trimmed.is_empty() {
-                    continue;
+                    return;
                 }
                 report.total_commands += 1;
                 let first_tok = trimmed.split_whitespace().next().unwrap_or("");
                 let base = first_tok.rsplit(['/', '\\']).next().unwrap_or(first_tok);
-                if base == "tkr" || base == "tkr.exe" {
+                if hook_rewritten || base == "tkr" || base == "tkr.exe" {
                     report.already_wrapped += 1;
-                    continue;
+                    return;
                 }
-                if hook::rewrite_command(trimmed).is_some() {
+                if let Some(rewritten) = hook::rewrite_command(trimmed) {
                     report.missed_total += 1;
-                    let key = summarize_command(trimmed);
+                    let key = summarize_rewritten_command(&rewritten, trimmed);
                     *missed_counts.entry(key).or_insert(0) += 1;
                 }
+            };
+
+        for line in content.lines() {
+            let Ok(val) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            if val.get("type").and_then(Value::as_str) == Some("PLANNER_RESPONSE")
+                && let Some(calls) = val.get("tool_calls").and_then(Value::as_array)
+            {
+                // Flush any unresolved commands from a prior interrupted turn.
+                while let Some(pending) = agy_pending_cmds.pop_front() {
+                    if let Some(cmd) = pending {
+                        classify_cmd(&cmd, false, &mut report, &mut missed_counts);
+                    }
+                }
+                for call in calls {
+                    let Some(name) = call.get("name").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if matches!(name, "Bash" | "run_command" | "shell") {
+                        let cmd = call
+                            .get("args")
+                            .or_else(|| call.get("input"))
+                            .and_then(|a| {
+                                a.get("CommandLine")
+                                    .or_else(|| a.get("command"))
+                                    .and_then(Value::as_str)
+                            })
+                            .map(unquote_arg);
+                        agy_pending_cmds.push_back(cmd);
+                    } else {
+                        if name == "WebFetch" || name.starts_with("mcp__") {
+                            report.posthook_eligible += 1;
+                        } else if is_builtin_file_tool(name) {
+                            report.builtin_file_tools += 1;
+                        }
+                        agy_pending_cmds.push_back(None);
+                    }
+                }
+                continue;
+            }
+            if val.get("type").and_then(Value::as_str) == Some("GENERIC")
+                && let Some(pending) = agy_pending_cmds.pop_front()
+            {
+                if let Some(cmd) = pending {
+                    let body = val.get("content").and_then(Value::as_str).unwrap_or("");
+                    let hook_rewritten =
+                        body.contains("A pre-tool hook changed") || body.contains("[tkr: ");
+                    classify_cmd(&cmd, hook_rewritten, &mut report, &mut missed_counts);
+                }
+                continue;
+            }
+
+            let mut cmds = Vec::new();
+            extract_tool_activity(&val, &mut cmds, &mut report);
+            for cmd in cmds {
+                classify_cmd(&cmd, false, &mut report, &mut missed_counts);
+            }
+        }
+        while let Some(pending) = agy_pending_cmds.pop_front() {
+            if let Some(cmd) = pending {
+                classify_cmd(&cmd, false, &mut report, &mut missed_counts);
             }
         }
     }
@@ -568,6 +633,43 @@ fn summarize_command(cmd: &str) -> String {
         Some(sub) if !sub.starts_with('-') => format!("{first} {sub}"),
         _ => first.to_string(),
     }
+}
+
+/// Extracts the first actually-rewritten `tkr <tool> [sub]` segment so chained commands like
+/// `git checkout main && git status` report `git status` instead of the bypassed `git checkout`.
+fn summarize_rewritten_command(rewritten: &str, original: &str) -> String {
+    let tokens: Vec<&str> = rewritten.split_whitespace().collect();
+    for (idx, tok) in tokens.iter().enumerate() {
+        let base = tok.rsplit(['/', '\\']).next().unwrap_or(tok);
+        if (base == "tkr" || base == "tkr.exe") && idx + 1 < tokens.len() {
+            let tool = tokens[idx + 1];
+            let sub = tokens
+                .get(idx + 2)
+                .copied()
+                .filter(|s| !s.starts_with('-') && !matches!(*s, "&&" | "||" | ";" | "|"));
+            return match sub {
+                Some(s) => format!("{tool} {s}"),
+                None => tool.to_string(),
+            };
+        }
+    }
+    summarize_command(original)
+}
+
+fn is_builtin_file_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "Read"
+            | "Edit"
+            | "Write"
+            | "MultiEdit"
+            | "Grep"
+            | "Glob"
+            | "read_file"
+            | "edit_file"
+            | "write_file"
+            | "search_web"
+    )
 }
 
 fn extract_tool_activity(val: &Value, out: &mut Vec<String>, report: &mut DiscoverReport) {

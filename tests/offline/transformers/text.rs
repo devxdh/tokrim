@@ -1447,3 +1447,44 @@ fn diff_large_multi_file_prepends_compact_file_index() {
     assert!(out.starts_with("[tkr: diff index (4 files): "), "{out}");
     assert!(out.contains("src/mod_3.rs (+80/-0)"), "{out}");
 }
+
+#[test]
+fn markdown_strips_empty_github_template_sections_outside_code_fences() {
+    let md = "\
+### Bug description
+
+Crash when input is empty.
+
+### Screenshots
+
+_No response_
+
+### Additional context
+
+N/A
+
+### Example
+
+```markdown
+### Example template
+
+_No response_
+```
+";
+    let res = MarkdownTransformer.transform(
+        md.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["issue", "view", "42"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("### Bug description"), "{out}");
+    assert!(out.contains("Crash when input is empty."), "{out}");
+    assert!(!out.contains("### Screenshots"), "{out}");
+    assert!(!out.contains("### Additional context"), "{out}");
+    assert!(
+        out.contains("```markdown\n### Example template\n\n_No response_\n```"),
+        "fenced code block must stay untouched: {out}"
+    );
+}

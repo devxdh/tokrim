@@ -387,4 +387,27 @@ fn claude_post_preserves_bash_object_and_mcp_block_shapes() {
     assert!(compacted_text.len() < raw_mcp_json.len());
     assert!(compacted_text.contains("item-0"));
     assert!(!compacted_text.contains("\"empty\""));
+
+    // Bash object with clean short stdout but leaked secret on stderr redacts stderr only.
+    let stderr_secret = json!({
+        "tool_name": "Bash",
+        "tool_input": { "command": "python3 deploy.py" },
+        "tool_response": {
+            "stdout": "done\n",
+            "stderr": "fatal: auth failed for ghp_abcdefghijklmnopqrstuvwxyz123456\n",
+            "interrupted": false,
+            "isImage": false
+        }
+    });
+    let err_raw = posthook::handle_claude_post(&stderr_secret).expect("redacts stderr secret");
+    let err_parsed: serde_json::Value = serde_json::from_str(&err_raw).unwrap();
+    let err_out = &err_parsed["hookSpecificOutput"]["updatedToolOutput"];
+    assert_eq!(err_out["stdout"], "done\n");
+    assert!(
+        err_out["stderr"]
+            .as_str()
+            .unwrap()
+            .contains("[REDACTED:GITHUB_TOKEN]")
+    );
+    assert!(!err_out["stderr"].as_str().unwrap().contains("ghp_abcd"));
 }

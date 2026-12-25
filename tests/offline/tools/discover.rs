@@ -27,6 +27,34 @@ fn discover_counts_wrapped_missed_and_non_compactable_commands() {
     assert_eq!(report.top_missed[0], ("cargo test".to_string(), 2));
     assert_eq!(report.top_missed[1], ("gh pr".to_string(), 1));
 
+    // Antigravity hook-rewritten calls count as already_wrapped, and chains report the rewritten segment.
+    let agy_log = dir.join("agy.jsonl");
+    let agy_lines = [
+        serde_json::json!({
+            "type": "PLANNER_RESPONSE",
+            "tool_calls": [
+                {"name": "run_command", "args": {"CommandLine": "cargo test --locked"}},
+                {"name": "run_command", "args": {"CommandLine": "git checkout main && git status"}}
+            ]
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "GENERIC",
+            "content": "A pre-tool hook changed the arguments of this tool call before it ran. Changed: CommandLine.\nok: 10 passed\n"
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "GENERIC",
+            "content": "Switched to branch 'main'\nOn branch main\n"
+        })
+        .to_string(),
+    ];
+    fs::write(&agy_log, agy_lines.join("\n")).unwrap();
+    let agy_report = scan_session_files(&[agy_log], 10);
+    assert_eq!(agy_report.already_wrapped, 1);
+    assert_eq!(agy_report.missed_total, 1);
+    assert_eq!(agy_report.top_missed[0], ("git status".to_string(), 1));
+
     let _ = fs::remove_dir_all(&dir);
 }
 

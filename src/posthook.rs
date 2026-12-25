@@ -54,8 +54,10 @@ pub fn handle_claude_post_with_stats(val: &Value) -> Option<String> {
 
 fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     let tool_name = val.get("tool_name").and_then(Value::as_str)?;
+    if is_protected_file_tool(tool_name) {
+        return None;
+    }
     let tool_response = val.get("tool_response")?;
-    let (raw_text, target) = extract_claude_response(tool_name, tool_response)?;
     let cmd = val
         .get("tool_input")
         .and_then(|ti| ti.get("command"))
@@ -64,8 +66,45 @@ fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     let sid = extract_session_id(val);
     let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
 
-    let updated = compact_post_payload(tool_name, cmd, &raw_text, sid, cwd, record_stats)?;
-    Some(build_claude_post_response(tool_response, target, updated))
+    // For Bash/PowerShell object responses, also redact leaked secrets on `stderr`
+    // without ever compacting or dropping error lines.
+    let redacted_stderr = tool_response
+        .as_object()
+        .and_then(|obj| obj.get("stderr").and_then(Value::as_str))
+        .and_then(|err_text| match redact::redact_secrets(err_text) {
+            std::borrow::Cow::Owned(redacted) => Some(redacted),
+            std::borrow::Cow::Borrowed(_) => None,
+        });
+
+    let extracted = extract_claude_response(tool_name, tool_response);
+    let updated_primary = extracted.as_ref().and_then(|(raw_text, _)| {
+        compact_post_payload(tool_name, cmd, raw_text, sid, cwd, record_stats)
+    });
+
+    if updated_primary.is_none() && redacted_stderr.is_none() {
+        return None;
+    }
+
+    let mut out_val = match (extracted, updated_primary) {
+        (Some((_, target)), Some(updated)) => {
+            build_claude_output_value(tool_response, target, updated)
+        }
+        _ => tool_response.clone(),
+    };
+    if let Some(clean_err) = redacted_stderr
+        && let Some(map) = out_val.as_object_mut()
+    {
+        map.insert("stderr".to_string(), Value::String(clean_err));
+    }
+    Some(
+        json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "updatedToolOutput": out_val,
+            }
+        })
+        .to_string(),
+    )
 }
 
 /// Handles a GitHub Copilot CLI `postToolUse` payload (`modifiedResult.textResultForLlm`).
@@ -434,12 +473,12 @@ fn extract_claude_response(
     None
 }
 
-fn build_claude_post_response(
+fn build_claude_output_value(
     original: &Value,
     target: ClaudeResponseTarget,
     updated: String,
-) -> String {
-    let output_value = match target {
+) -> Value {
+    match target {
         ClaudeResponseTarget::PlainString => Value::String(updated),
         ClaudeResponseTarget::ObjectField(field) => {
             let mut cloned = original.clone();
@@ -460,14 +499,7 @@ fn build_claude_post_response(
         ClaudeResponseTarget::RawJson => {
             serde_json::from_str::<Value>(&updated).unwrap_or(Value::String(updated))
         }
-    };
-    json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PostToolUse",
-            "updatedToolOutput": output_value,
-        }
-    })
-    .to_string()
+    }
 }
 
 fn is_protected_file_tool(tool_name: &str) -> bool {

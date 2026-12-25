@@ -146,9 +146,11 @@ fn is_tiny_antigravity_noop(cmd: &str) -> bool {
     }
     let words: Vec<&str> = trimmed.split_whitespace().collect();
     match words.as_slice() {
-        ["git", "branch"] => true,
-        ["ls"] => true,
+        ["git", "branch"] | ["git", "branch", "-a" | "--all"] => true,
+        ["git", "status", "-s" | "--short" | "--porcelain"] => true,
+        ["ls"] | ["ls", "-F" | "-1" | "-a" | "-A"] => true,
         ["ls", path] if !path.starts_with('-') => true,
+        ["ls", "-F" | "-1" | "-a" | "-A", path] if !path.starts_with('-') => true,
         _ => false,
     }
 }
