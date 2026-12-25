@@ -153,6 +153,7 @@ fn main() {
                 "hook",
                 "rewrite",
                 "update",
+                "upgrade",
                 "completions",
             ]);
             if let Some(sug) = ui::did_you_mean(bad, &candidates) {
@@ -520,7 +521,12 @@ fn run_update(args: &[String]) -> i32 {
                 return 0;
             }
             other => {
-                eprintln!("tkr update: unknown option '{}'", other);
+                let flags = ["--dry-run", "--check", "--no-init", "--help"];
+                if let Some(sug) = ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr update: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr update: unknown option '{other}'");
+                }
                 return 2;
             }
         }
@@ -573,55 +579,74 @@ fn run_update(args: &[String]) -> i32 {
         );
         if !no_init {
             println!("[dry-run] then run: <new tkr> init --upgrade-existing --yes");
+            if let Some(shell) = completions::detect_shell()
+                && matches!(shell, "bash" | "zsh" | "fish" | "powershell")
+            {
+                println!("[dry-run] then run: <new tkr> completions --install {shell}");
+            }
         }
         return 0;
     }
 
-    use std::io::IsTerminal;
-    let use_spinner =
-        io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
-    let code = if use_spinner {
-        // Capture child output while spinning so Cargo/Homebrew progress lines
-        // never collide with the spinner on stderr.
-        let spinner = ui::Spinner::start(format!("Updating tkr via {label}..."), true);
-        let result = std::process::Command::new(prog).args(&cmd_args).output();
-        spinner.stop();
-        match result {
-            Ok(output) => {
-                let status_code = exit_code_from_status(output.status);
-                let p = ui::Palette::for_stdout(false);
-                if status_code == 0 {
-                    println!("{}✓{} Updated tkr via {label}.", p.green, p.reset);
-                } else {
-                    eprintln!("{}✗{} Failed to update tkr via {label}.", p.red, p.reset);
-                    if !output.stdout.is_empty() {
-                        let _ = io::stdout().write_all(&output.stdout);
-                    }
-                    if !output.stderr.is_empty() {
-                        let _ = io::stderr().write_all(&output.stderr);
-                    }
-                }
-                status_code
-            }
-            Err(e) => {
-                eprintln!("tkr update: failed to run '{}': {}", prog, e);
-                return 1;
-            }
-        }
-    } else {
-        println!("Updating tkr via {label}...");
-        match std::process::Command::new(prog).args(&cmd_args).status() {
-            Ok(status) => exit_code_from_status(status),
-            Err(e) => {
-                eprintln!("tkr update: failed to run '{}': {}", prog, e);
-                return 1;
-            }
+    let p = ui::Palette::for_stdout(false);
+    let pe = ui::Palette::for_stderr(false);
+    let old_version = env!("CARGO_PKG_VERSION");
+    println!(
+        "{}Updating tkr v{} via {}:{} {} {}",
+        p.bold,
+        old_version,
+        label,
+        p.reset,
+        prog,
+        cmd_args.join(" ")
+    );
+    // Stream the underlying package manager directly so long installs (e.g. Cargo builds)
+    // show live progress and keep interactive prompts working.
+    let code = match std::process::Command::new(prog).args(&cmd_args).status() {
+        Ok(status) => exit_code_from_status(status),
+        Err(e) => {
+            eprintln!(
+                "{}✗{} tkr update: failed to run '{}': {}",
+                pe.red, pe.reset, prog, e
+            );
+            return 1;
         }
     };
 
+    if code != 0 {
+        eprintln!(
+            "{}✗{} Failed to update tkr via {label} (exit {code}).",
+            pe.red, pe.reset
+        );
+        return code;
+    }
+
+    let new_tkr = runner::find_upstream_binary("tkr").unwrap_or(exe);
+    let new_version = std::process::Command::new(&new_tkr)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|s| s.trim().strip_prefix("tkr ").map(str::to_string));
+
+    match new_version.as_deref() {
+        Some(v) if v != old_version => {
+            println!(
+                "{}✓{} Updated tkr via {label}: v{old_version} -> v{v}",
+                p.green, p.reset
+            );
+        }
+        Some(v) => {
+            println!("{}✓{} tkr is already up to date (v{v}).", p.green, p.reset);
+        }
+        None => {
+            println!("{}✓{} Updated tkr via {label}.", p.green, p.reset);
+        }
+    }
+
     // Invoke the newly installed binary so upgraded rules match the new version.
-    if code == 0 && !no_init {
-        let new_tkr = runner::find_upstream_binary("tkr").unwrap_or(exe);
+    if !no_init {
         if let Err(e) = std::process::Command::new(&new_tkr)
             .args(["init", "--upgrade-existing", "--yes"])
             .status()
@@ -674,6 +699,8 @@ fn print_help() {
            map          Print a bounded, noise-pruned repository symbol map\n  \
            recall       Search or slice spilled .raw recovery files\n  \
            discover     Scan local session logs & replay 24 KB-capped savings ($0)\n  \
+           filter       Inspect and test built-in or project TOML filters\n  \
+           trust        Trust or revoke a repo's .tokrim/filters.toml\n  \
            init         Add tkr rules & hooks for AI coding agents\n  \
            mcp          Run stdio MCP server or `tkr mcp init` for hook-less clients\n  \
            audit        Test tkr on your local repo with safe read-only commands\n  \
