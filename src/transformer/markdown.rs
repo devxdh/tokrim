@@ -6,7 +6,9 @@
 
 use std::borrow::Cow;
 
-use crate::transformer::{TransformContext, TransformResult, Transformer, collapse_blank_lines};
+use crate::transformer::{
+    TransformContext, TransformResult, Transformer, collapse_blank_lines_preserving_fences,
+};
 
 /// Compacts GitHub PR, issue, and comment Markdown without ever altering code blocks.
 pub struct MarkdownTransformer;
@@ -93,6 +95,7 @@ fn compact_gh_view_header(input: &str) -> String {
                 }
                 if matches!(k, "created" | "published")
                     && v.len() >= 10
+                    && v.is_char_boundary(10)
                     && v.as_bytes()[4] == b'-'
                     && v.as_bytes()[7] == b'-'
                 {
@@ -217,7 +220,7 @@ pub fn compact_with_options(input: &str, strip_bot_footers: bool) -> String {
         out.push_str(&cleaned);
     }
 
-    collapse_blank_lines(&out)
+    collapse_blank_lines_preserving_fences(&out)
 }
 
 /// Removes inline HTML comments, `<svg>`, `<picture>`, layout tags, and bot noise images from one line.
@@ -350,11 +353,13 @@ fn unfold_details_line(trimmed: &str) -> Option<String> {
     if lower == "<details>" || lower == "</details>" || lower.starts_with("<details ") {
         return Some(String::new());
     }
+    let inner_end = unquoted.len().saturating_sub("</summary>".len());
     if (lower.starts_with("<summary>") || lower.starts_with("<summary "))
         && lower.ends_with("</summary>")
         && let Some(gt) = unquoted.find('>')
+        && gt < inner_end
     {
-        let inner = &unquoted[gt + 1..unquoted.len() - "</summary>".len()];
+        let inner = &unquoted[gt + 1..inner_end];
         let clean = strip_inline_html_tags(inner);
         return Some(format!("### {}\n", clean.trim()));
     }

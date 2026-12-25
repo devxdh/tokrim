@@ -189,7 +189,7 @@ pub fn apply_pipeline_with_pointer(
             || (!is_test_runner && saved < 64 && raw.len() < 4_096);
         if low_roi {
             return PipelineOutput {
-                bytes: raw,
+                bytes: redact_low_roi_bytes(raw),
                 spilled: false,
                 stderr_pointer: None,
             };
@@ -255,6 +255,83 @@ fn is_clean_pass_summary(out: &[u8]) -> bool {
     (first.starts_with("ok: ") && first.contains("0 failed"))
         || first.starts_with("ok (")
         || first == "ok"
+}
+
+/// Redacts credentials even when a transformation is discarded by the low-ROI raw fallback.
+fn redact_low_roi_bytes(raw: Vec<u8>) -> Vec<u8> {
+    if !redact::is_enabled() {
+        return raw;
+    }
+    match std::str::from_utf8(&raw) {
+        Ok(text) => match redact::redact_secrets(text) {
+            std::borrow::Cow::Borrowed(_) => raw,
+            std::borrow::Cow::Owned(redacted) => redacted.into_bytes(),
+        },
+        Err(_) => raw,
+    }
+}
+
+/// Collapses runs of multiple blank lines into at most one blank line and trims trailing spaces,
+/// while leaving fenced code block bodies byte-for-byte intact (CommonMark fence-length rules).
+pub(crate) fn collapse_blank_lines_preserving_fences(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut blank_run = 0usize;
+    let mut fence: Option<(char, usize)> = None;
+
+    for raw_line in input.split_inclusive('\n') {
+        let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if let Some((fence_ch, fence_len)) = fence {
+            out.push_str(line);
+            out.push('\n');
+            let trimmed = line.trim_start();
+            let close_len = trimmed.chars().take_while(|&c| c == fence_ch).count();
+            if close_len >= fence_len && trimmed[close_len..].trim().is_empty() {
+                fence = None;
+            }
+            blank_run = 0;
+            continue;
+        }
+        let trimmed_start = line.trim_start();
+        if let Some((fence_ch, fence_len)) = opening_fence(trimmed_start) {
+            out.push_str(line);
+            out.push('\n');
+            fence = Some((fence_ch, fence_len));
+            blank_run = 0;
+            continue;
+        }
+        let trimmed = line.trim_end();
+        if trimmed.is_empty() {
+            blank_run += 1;
+            if blank_run <= 1 && !out.is_empty() {
+                out.push('\n');
+            }
+        } else {
+            blank_run = 0;
+            out.push_str(trimmed);
+            out.push('\n');
+        }
+    }
+    if out.is_empty() {
+        return String::new();
+    }
+    if fence.is_some() {
+        return out;
+    }
+    while out.ends_with('\n') {
+        out.pop();
+    }
+    out.push('\n');
+    out
+}
+
+fn opening_fence(trimmed: &str) -> Option<(char, usize)> {
+    let ch = trimmed.chars().next()?;
+    if ch != '`' && ch != '~' {
+        return None;
+    }
+    let len = trimmed.chars().take_while(|&c| c == ch).count();
+    (len >= 3).then_some((ch, len))
 }
 
 /// Collapses runs of multiple blank lines into at most one blank line and trims trailing spaces.

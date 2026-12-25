@@ -7,7 +7,9 @@
 
 use memchr::memchr;
 
-use crate::transformer::{TransformContext, TransformResult, Transformer, collapse_blank_lines};
+use crate::transformer::{
+    TransformContext, TransformResult, Transformer, collapse_blank_lines_preserving_fences,
+};
 
 mod entities;
 use entities::{decode_entities, extract_attr, extract_code_language, extract_spa_metadata};
@@ -119,6 +121,7 @@ struct HtmlScanState {
     skip_until_tag: Option<&'static str>,
     skip_depth: usize,
     in_pre: bool,
+    pre_fence_start: Option<usize>,
     in_code: bool,
     link_href: Option<String>,
     link_text: String,
@@ -136,6 +139,7 @@ impl HtmlScanState {
             skip_until_tag: None,
             skip_depth: 0,
             in_pre: false,
+            pre_fence_start: None,
             in_code: false,
             link_href: None,
             link_text: String::new(),
@@ -177,6 +181,7 @@ impl HtmlScanState {
             "pre" => {
                 self.in_pre = true;
                 ensure_newline(&mut self.out);
+                self.pre_fence_start = Some(self.out.len());
                 self.out.push_str("```\n");
             }
             "code" if self.in_pre => {
@@ -254,8 +259,36 @@ impl HtmlScanState {
         match tag_name {
             "pre" => {
                 self.in_pre = false;
+                let fence_start = self.pre_fence_start.take();
+                let fence_len = fence_start
+                    .map(|start| {
+                        let content_start = self.out[start..]
+                            .find('\n')
+                            .map(|rel| start + rel + 1)
+                            .unwrap_or(self.out.len());
+                        let mut max_run = 0usize;
+                        let mut run = 0usize;
+                        for ch in self.out[content_start..].chars() {
+                            if ch == '`' {
+                                run += 1;
+                                max_run = max_run.max(run);
+                            } else {
+                                run = 0;
+                            }
+                        }
+                        (max_run + 1).max(3)
+                    })
+                    .unwrap_or(3);
+                if let Some(start) = fence_start {
+                    for _ in 3..fence_len {
+                        self.out.insert(start, '`');
+                    }
+                }
                 ensure_newline(&mut self.out);
-                self.out.push_str("```\n");
+                for _ in 0..fence_len {
+                    self.out.push('`');
+                }
+                self.out.push('\n');
             }
             "code" if !self.in_pre && self.in_code => {
                 self.in_code = false;
@@ -299,10 +332,8 @@ impl HtmlScanState {
                     self.row_has_header = false;
                 }
             }
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "div" => {
-                if !self.in_cell {
-                    ensure_newline(&mut self.out);
-                }
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "div" if !self.in_cell => {
+                ensure_newline(&mut self.out);
             }
             "a" => {
                 if let Some(href) = self.link_href.take() {
@@ -338,7 +369,10 @@ impl HtmlScanState {
 /// interpreting inner HTML tags or code content, returning any detected fence language.
 fn strip_pre_code_wrapper(raw: &str) -> (Option<String>, &str) {
     let trimmed = raw.trim_start();
-    if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("<code") {
+    if trimmed
+        .get(..5)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("<code"))
+    {
         let next_b = trimmed.as_bytes().get(5).copied().unwrap_or(0);
         if (next_b == b'>' || next_b.is_ascii_whitespace())
             && let Some(gt) = memchr(b'>', trimmed.as_bytes())
@@ -346,10 +380,12 @@ fn strip_pre_code_wrapper(raw: &str) -> (Option<String>, &str) {
             let lang = extract_code_language(&trimmed[1..gt]);
             let after_open = &trimmed[gt + 1..];
             let end_trimmed = after_open.trim_end();
-            if end_trimmed.len() >= 7
-                && end_trimmed[end_trimmed.len() - 7..].eq_ignore_ascii_case("</code>")
+            if let Some(end_start) = end_trimmed.len().checked_sub(7)
+                && end_trimmed
+                    .get(end_start..)
+                    .is_some_and(|suffix| suffix.eq_ignore_ascii_case("</code>"))
             {
-                return (lang, &end_trimmed[..end_trimmed.len() - 7]);
+                return (lang, &end_trimmed[..end_start]);
             }
             return (lang, after_open);
         }
@@ -545,7 +581,7 @@ fn html_to_markdown(html: &str) -> String {
         i = next_lt;
     }
 
-    strip_doc_ui_chrome(&collapse_blank_lines(&state.out))
+    strip_doc_ui_chrome(&collapse_blank_lines_preserving_fences(&state.out))
 }
 
 /// Strips repetitive rustdoc / documentation UI-chrome lines (`Copy item path`,
@@ -553,16 +589,35 @@ fn html_to_markdown(html: &str) -> String {
 /// while never altering fenced code blocks.
 fn strip_doc_ui_chrome(md: &str) -> String {
     let mut out = String::with_capacity(md.len());
-    let mut in_fence = false;
+    let mut fence: Option<(char, usize)> = None;
     for line in md.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("```") {
-            in_fence = !in_fence;
+        if let Some((fence_ch, fence_len)) = fence {
             out.push_str(line);
             out.push('\n');
+            let close_len = line
+                .trim_start()
+                .chars()
+                .take_while(|&c| c == fence_ch)
+                .count();
+            if close_len >= fence_len && line.trim_start()[close_len..].trim().is_empty() {
+                fence = None;
+            }
             continue;
         }
-        if !in_fence {
+        let leading = line.trim_start();
+        let ch = leading.chars().next();
+        if matches!(ch, Some('`' | '~')) {
+            let ch = ch.unwrap();
+            let fence_len = leading.chars().take_while(|&c| c == ch).count();
+            if fence_len >= 3 {
+                fence = Some((ch, fence_len));
+                out.push_str(line);
+                out.push('\n');
+                continue;
+            }
+        }
+        if fence.is_none() {
             if matches!(
                 trimmed,
                 "Copy item path"
