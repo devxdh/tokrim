@@ -28,11 +28,42 @@ use tokrim::ui;
 use tokrim::update;
 
 fn main() {
-    let argv: Vec<String> = std::env::args().collect();
+    let raw_argv: Vec<String> = std::env::args().collect();
 
-    if let Some((tool, args)) = router::parse_shim_invocation(&argv) {
+    if let Some((tool, args)) = router::parse_shim_invocation(&raw_argv) {
         exit(run_proxy(tool, &args));
     }
+
+    // Peel optional leading cross-platform hook flags (`tkr --hook [--session <id>] <cmd...>`).
+    let mut argv = Vec::with_capacity(raw_argv.len());
+    if let Some(prog) = raw_argv.first() {
+        argv.push(prog.clone());
+    }
+    let mut arg_idx = 1usize;
+    while arg_idx < raw_argv.len() {
+        match raw_argv[arg_idx].as_str() {
+            "--hook" => {
+                runner::set_hook_mode(true);
+                arg_idx += 1;
+            }
+            "--session" => {
+                if let Some(sid) = raw_argv.get(arg_idx + 1) {
+                    dedup::set_cli_session_id(sid.clone());
+                    arg_idx += 2;
+                } else {
+                    break;
+                }
+            }
+            s if s.starts_with("--session=") => {
+                if let Some(sid) = s.strip_prefix("--session=") {
+                    dedup::set_cli_session_id(sid.to_string());
+                }
+                arg_idx += 1;
+            }
+            _ => break,
+        }
+    }
+    argv.extend_from_slice(&raw_argv[arg_idx..]);
 
     if let Some(first_arg) = argv.get(1).map(String::as_str) {
         match first_arg {

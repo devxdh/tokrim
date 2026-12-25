@@ -366,13 +366,15 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         json!({})
     };
 
-    let has_pre = root
+    let has_pre_current = root
         .get("hooks")
         .and_then(|h| h.get("PreToolUse"))
         .and_then(Value::as_array)
         .is_some_and(|arr| {
-            arr.iter()
-                .any(|entry| has_hook_command(&entry.to_string(), "claude"))
+            arr.iter().any(|entry| {
+                has_hook_command(&entry.to_string(), "claude")
+                    && entry.get("matcher").and_then(Value::as_str) == Some("Bash|PowerShell")
+            })
         });
     let has_post_current = root
         .get("hooks")
@@ -381,11 +383,12 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .is_some_and(|arr| {
             arr.iter().any(|entry| {
                 has_hook_command(&entry.to_string(), "post")
-                    && entry.get("matcher").and_then(Value::as_str) == Some("Bash|mcp__.*|WebFetch")
+                    && entry.get("matcher").and_then(Value::as_str)
+                        == Some("Bash|PowerShell|mcp__.*|WebFetch")
             })
         });
 
-    if has_pre && has_post_current {
+    if has_pre_current && has_post_current {
         return Ok(InitOutcome::AlreadyPresent(settings_path));
     }
     if dry_run {
@@ -404,7 +407,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .as_object_mut()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "hooks must be an object"))?;
 
-    if !has_pre {
+    if !has_pre_current {
         let pre_arr = hooks_obj
             .entry("PreToolUse")
             .or_insert_with(|| json!([]))
@@ -412,14 +415,28 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "PreToolUse must be an array")
             })?;
-        let hook_cmd = resolve_tkr_hook_command("claude");
-        pre_arr.push(json!({
-            "matcher": "Bash",
-            "hooks": [{
-                "type": "command",
-                "command": hook_cmd
-            }]
-        }));
+        let mut upgraded = false;
+        for entry in pre_arr.iter_mut() {
+            if has_hook_command(&entry.to_string(), "claude")
+                && let Some(obj) = entry.as_object_mut()
+            {
+                obj.insert(
+                    "matcher".to_string(),
+                    Value::String("Bash|PowerShell".to_string()),
+                );
+                upgraded = true;
+            }
+        }
+        if !upgraded {
+            let hook_cmd = resolve_tkr_hook_command("claude");
+            pre_arr.push(json!({
+                "matcher": "Bash|PowerShell",
+                "hooks": [{
+                    "type": "command",
+                    "command": hook_cmd
+                }]
+            }));
+        }
     }
 
     if !has_post_current {
@@ -430,7 +447,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "PostToolUse must be an array")
             })?;
-        // Upgrade any older `mcp__.*|WebFetch` tokrim post hook entry in-place.
+        // Upgrade any older tokrim post hook matcher in-place.
         let mut upgraded = false;
         for entry in post_arr.iter_mut() {
             if has_hook_command(&entry.to_string(), "post")
@@ -438,7 +455,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             {
                 obj.insert(
                     "matcher".to_string(),
-                    Value::String("Bash|mcp__.*|WebFetch".to_string()),
+                    Value::String("Bash|PowerShell|mcp__.*|WebFetch".to_string()),
                 );
                 upgraded = true;
             }
@@ -446,7 +463,7 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         if !upgraded {
             let post_cmd = resolve_tkr_hook_command("post");
             post_arr.push(json!({
-                "matcher": "Bash|mcp__.*|WebFetch",
+                "matcher": "Bash|PowerShell|mcp__.*|WebFetch",
                 "hooks": [{
                     "type": "command",
                     "command": post_cmd

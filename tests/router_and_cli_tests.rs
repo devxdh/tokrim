@@ -1306,12 +1306,27 @@ fn rewrite_command_handles_safe_and_and_semicolon_chains() {
     assert_eq!(rewrite_command("cd web && echo done"), None);
     assert_eq!(rewrite_command("tkr git status && tkr git diff"), None);
 
-    // Unsafe operators anywhere in the chain -> untouched.
+    // Harmless `2>&1` fd-merge, safe multi-line commands, and clean sibling segments in chains rewrite.
+    assert_eq!(
+        rewrite_command("cargo test --locked 2>&1").as_deref(),
+        Some("tkr cargo test --locked 2>&1")
+    );
+    assert_eq!(
+        rewrite_command("cargo test --locked && echo ok | cat").as_deref(),
+        Some("tkr cargo test --locked && echo ok | cat")
+    );
+    assert_eq!(
+        rewrite_command("git status\ngit diff").as_deref(),
+        Some("tkr git status\ntkr git diff")
+    );
+
+    // Unsafe operators / control flow / heredocs -> untouched.
     assert_eq!(rewrite_command("cd web && cargo test | tail -n 5"), None);
     assert_eq!(rewrite_command("cd web && cargo test > out.txt"), None);
     assert_eq!(rewrite_command("cargo test || echo failed"), None);
     assert_eq!(rewrite_command("cargo test & echo bg"), None);
-    assert_eq!(rewrite_command("git status\ngit diff"), None);
+    assert_eq!(rewrite_command("cat <<EOF\ngit status\nEOF"), None);
+    assert_eq!(rewrite_command("if true; then\ngit status\nfi"), None);
     assert_eq!(rewrite_command("echo \"unclosed && git status"), None);
     assert_eq!(rewrite_command("echo $(git status && git diff)"), None);
     assert_eq!(rewrite_command("(cd web && npm test)"), None);

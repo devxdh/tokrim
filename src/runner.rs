@@ -12,6 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 use std::{env, fs};
@@ -62,16 +63,25 @@ pub struct DualExecutionOutput {
     pub stderr_streamed: bool,
 }
 
-/// Set to `1` by the Claude Code hook on every `tkr` call that it writes.
+/// Set to `1` by hooks on every `tkr` call that they write.
 pub const HOOK_ENV: &str = "TOKRIM_HOOK";
+
+static HOOK_MODE_OVERRIDE: AtomicBool = AtomicBool::new(false);
+
+/// Enables hook mode for this process (used by the cross-platform `tkr --hook` flag,
+/// e.g. on Windows PowerShell where POSIX `TOKRIM_HOOK=1 cmd` syntax is invalid).
+pub fn set_hook_mode(enabled: bool) {
+    HOOK_MODE_OVERRIDE.store(enabled, Ordering::Relaxed);
+}
 
 /// Returns true if the user sent `stdout` to a file (`> out.txt`), whose data must stay unaltered.
 ///
 /// Why: Claude Code captures Bash output in a regular file, so `stdout_is_regular_file` alone cannot
 /// tell that capture from a redirect. The hook never rewrites commands with redirects, so a file
-/// behind a call marked with [`HOOK_ENV`] is always the capture.
+/// behind a call marked with [`HOOK_ENV`] (or `--hook`) is always the capture.
 pub fn stdout_is_user_redirect() -> bool {
-    let from_hook = std::env::var_os(HOOK_ENV).is_some_and(|v| v == "1");
+    let from_hook = HOOK_MODE_OVERRIDE.load(Ordering::Relaxed)
+        || std::env::var_os(HOOK_ENV).is_some_and(|v| v == "1");
     !from_hook && stdout_is_regular_file()
 }
 

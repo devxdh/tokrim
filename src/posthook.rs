@@ -47,7 +47,7 @@ pub fn handle_claude_post_with_stats(val: &Value) -> Option<String> {
 fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     let tool_name = val.get("tool_name").and_then(Value::as_str)?;
     let raw_text = extract_response_text(val.get("tool_response")?)?;
-    let is_bash = matches!(tool_name, "Bash" | "bash");
+    let is_bash = matches!(tool_name, "Bash" | "bash" | "PowerShell" | "powershell");
 
     if is_bash {
         return handle_post_bash(val, &raw_text, record_stats);
