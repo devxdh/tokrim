@@ -184,6 +184,7 @@ pub fn apply_pipeline_with_pointer(
             Pipeline::Cargo | Pipeline::Go | Pipeline::Pytest | Pipeline::JsTest
         );
         let low_roi = transformed.output.len() >= raw.len()
+            || (is_test_runner && saved < 128 && raw.len() < 1_024)
             || (!is_test_runner && raw.len() < 1_024 && pct < 35)
             || (!is_test_runner && saved < 64 && raw.len() < 4_096);
         if low_roi {

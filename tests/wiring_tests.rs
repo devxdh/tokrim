@@ -134,3 +134,15 @@ fn ls_recursive_prunes_noise_directories_and_keeps_source_files() {
     assert!(!out.contains("foo.o"), "got:\n{out}");
     assert!(out.contains("(hid target("), "got:\n{out}");
 }
+
+#[test]
+fn tiny_test_runner_output_passes_through_verbatim() {
+    use tokrim::router::Pipeline;
+    use tokrim::transformer::apply_pipeline_with_pointer;
+
+    let raw = b"    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s\n";
+    let args = vec!["check".to_string(), "--locked".to_string()];
+    let out = apply_pipeline_with_pointer(Pipeline::Cargo, "cargo", &args, raw.to_vec());
+    assert_eq!(out.bytes, raw);
+    assert!(!out.spilled);
+}
