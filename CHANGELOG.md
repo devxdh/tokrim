@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.0](https://github.com/devxdh/tokrim/compare/v1.30.2...v1.31.0) (2026-12-25)
+
+
+### Features
+
+* harden dedup/discover/hooks and add wrapped base64 and diff context compaction ([#171](https://github.com/devxdh/tokrim/issues/171)) ([5c704de](https://github.com/devxdh/tokrim/commit/5c704dec3559c2710b0d30894b9ed93ff843ab72))
+
 ## [1.30.2](https://github.com/devxdh/tokrim/compare/v1.30.1...v1.30.2) (2026-12-25)
 
 
