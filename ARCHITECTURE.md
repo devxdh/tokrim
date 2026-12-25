@@ -62,11 +62,19 @@ src/
 ├── runner.rs               # $PATH binary resolution, fstat check, 32 MB streaming capture
 ├── router.rs               # Core routing, bypass dispatch, and tkr pipe payload sniffer
 ├── router/tools.rs         # Tool-specific flag parsers and allowlists (gh/glab/kubectl/curl/wget)
-├── spill.rs                # 0700/0600 .raw persistence, 24h TTL pruning, Tier-2 error capping
-├── stats.rs                # Append-only savings/spill log (stats.tsv) and tkr stats UI (--tool, --since, --rate, --share, --card/--svg, --png, --out, --json, --no-color)
-├── init.rs                 # tkr init (global & --project rules, --code-mode) and tkr doctor
-├── init/hooks.rs           # PreToolUse hook installers for Antigravity and Claude Code
-├── hook.rs                 # tkr hook <antigravity|claude> PreToolUse command rewriting
+├── audit.rs                # Read-only repo scorecard (`tkr audit`)
+├── dedup.rs                # Session-scoped repeat-run deduplication and line-delta mode
+├── discover.rs             # Read-only session scanner & offline 24 KB-capped transcript replay (`tkr discover --replay`)
+├── filters.rs              # Pure-Rust declarative TOML filter engine (`filters/builtins.toml` + trusted project filters)
+├── posthook.rs             # MIT PostToolUse compactor (`Bash` >= 4 KB, `mcp__*`, `WebFetch`; never touches Read/Edit/Write)
+├── recall.rs               # Bounded `.raw` lookup (`tkr recall --tail/--around/--json-path`)
+├── ui.rs                   # TTY color palette, spinner, and `did_you_mean` suggestions
+├── spill.rs                # 0700/0600 content-addressed `.raw` persistence, 24h TTL pruning, clean-pass pointers, Tier-2 error capping
+├── stats.rs                # Append-only savings/spill/recall log (stats.tsv), 24 KB delivered counterfactual, and `tkr stats` UI
+├── init.rs                 # tkr init (global & --project rules, --code-mode) orchestration
+├── init/doctor.rs          # tkr doctor diagnostics, --fix repairs, and >= 20% recall-rate warnings
+├── init/hooks.rs           # PreToolUse (and Claude PostToolUse) hook/plugin installers for 10 agents
+├── hook.rs                 # tkr hook rewriting (`TOKRIM_HOOK=1` + session ID propagation) & TOML filter matching
 ├── mcp.rs                  # Zero-dependency stdio JSON-RPC 2.0 MCP server (`tkr mcp`)
 ├── mcp/tools.rs            # Hardened MCP tools (`run_compact`, `recall_raw`, `stats`)
 ├── mcp/init.rs             # Capability-based `tkr mcp init` installer (Tier 2 default)
@@ -119,6 +127,8 @@ src/
 
 ## 5. Spill-to-File Recovery (`src/spill.rs`)
 
-- **Directory**: `$TOKRIM_SPILL_DIR`, `$XDG_RUNTIME_DIR/tokrim`, or `/tmp/tokrim-<uid>` (`0700` dir, `0600` `.raw` files, 24-hour TTL cleanup on write).
-- **Tier-1 spill**: Triggers when `raw >= 4096 B` and `saved >= 1024 B`. Saves `raw` and emits `[tkr: compacted X -> Y (Z% saved) | raw: /path/to/file.raw]`.
+- **Directory**: `$TOKRIM_SPILL_DIR`, `$XDG_RUNTIME_DIR/tokrim`, or `/tmp/tokrim-<uid>` (`0700` dir, `0600` `.raw` files, 24-hour TTL cleanup on write). Content-addressed filenames (`<tool>-<fnv1a64>.raw`) keep recovery pointers stable.
+- **Tier-1 spill**: Triggers when `raw >= 4096 B` and `saved >= 1024 B`. Saves `raw` and emits `[tkr: compacted X -> Y (Z% saved) | raw: /path/to/file.raw]`. Clean passing test/build summaries with zero omitted error-like lines use a calm pointer (`[tkr: N passing lines hidden | raw: ...]`) to avoid unnecessary `.raw` re-reads.
+- **Minimum-ROI gate**: Non-test outputs that fit inside `max_output_bytes` pass through untouched when `< 1 KB` and `< 35%` saved (or `< 64 B` saved on `< 4 KB`) so small commands are never perturbed.
 - **Tier-2 cap**: Triggers when `compacted > TOKRIM_MAX_BYTES` (`20,480` default). For non-JSON outputs, slices head/tail while keeping a window around middle-of-log failure lines (`error[`, `error:`, `##[error]`, `panicked at`, `panic:`, `fatal:`, `FAILED`). Text spill pointers include dropped-line and unshown error-like line counts. For `Pipeline::Json`, `pointer_on_stdout = false` and `cap_utf8_on_overflow = false`, so `stdout` stays valid JSON and the minimal `.raw` pointer prints strictly to `stderr`.
+- **Delivered counterfactual**: `tkr stats` caps each run at `24,000 B` for its `Delivered*` line and JSON fields (`delivered_raw_bytes`, `delivered_saved_bytes`), matching the harness truncation threshold instead of inflating multi-MB dumps.

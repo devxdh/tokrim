@@ -421,7 +421,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
     exit_code_from_status(exec.status)
 }
 
-/// Runs the selected [`Transformer`] on `raw`, applies [`spill::maybe_spill`], and
+/// Runs the selected `Transformer` on `raw`, applies `spill::maybe_spill`, and
 /// records byte savings in `stats.tsv`.
 ///
 /// For `Pipeline::Json(_)`, `cfg.pointer_on_stdout` is set to `false` so `stdout`
