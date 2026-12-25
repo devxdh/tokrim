@@ -17,6 +17,7 @@ pub mod filters;
 pub mod hook;
 pub mod init;
 pub mod mcp;
+pub mod outline;
 pub mod posthook;
 pub mod recall;
 pub mod router;

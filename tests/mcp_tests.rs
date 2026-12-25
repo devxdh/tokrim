@@ -55,13 +55,16 @@ fn mcp_initialize_notification_ping_and_tools_list() {
         .expect("ping must respond");
     assert_eq!(ping["result"], json!({}));
 
-    // tools/list returns exactly our 3 tools
+    // tools/list returns our 4 tools
     let list =
         handle_rpc_line(&json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }).to_string())
             .expect("tools/list must respond");
     let tools = list["result"]["tools"].as_array().expect("tools array");
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["run_compact", "recall_raw", "stats"]);
+    assert_eq!(
+        names,
+        vec!["run_compact", "recall_raw", "code_outline", "stats"]
+    );
 }
 
 #[test]

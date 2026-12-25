@@ -19,6 +19,7 @@ use tokrim::filters;
 use tokrim::hook;
 use tokrim::init;
 use tokrim::mcp;
+use tokrim::outline;
 use tokrim::recall;
 use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
@@ -79,6 +80,8 @@ fn main() {
             "mcp" => exit(mcp::run_mcp(&argv[2..])),
             "audit" => exit(audit::run_audit(&argv[2..])),
             "discover" => exit(discover::run_discover(&argv[2..])),
+            "outline" => exit(outline::run_outline(&argv[2..])),
+            "map" => exit(outline::run_map(&argv[2..])),
             "filter" => exit(filters::run_filter_cmd(&argv[2..])),
             "trust" => exit(filters::run_trust_cmd(&argv[2..])),
             "doctor" => {
@@ -137,6 +140,8 @@ fn main() {
             candidates.extend_from_slice(&[
                 "audit",
                 "discover",
+                "outline",
+                "map",
                 "filter",
                 "trust",
                 "pipe",
