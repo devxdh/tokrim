@@ -670,7 +670,10 @@ fn print_help() {
            rg/grep      Wrap ripgrep and grep (file-grouped, caps minified lines)\n  \
            find/ls/tree Wrap find, ls -l, and tree (hides noise dirs, compacts rows)\n  \
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
+           outline      Extract symbol declarations with line numbers for targeted reads\n  \
+           map          Print a bounded, noise-pruned repository symbol map\n  \
            recall       Search or slice spilled .raw recovery files\n  \
+           discover     Scan local session logs & replay 24 KB-capped savings ($0)\n  \
            init         Add tkr rules & hooks for AI coding agents\n  \
            mcp          Run stdio MCP server or `tkr mcp init` for hook-less clients\n  \
            audit        Test tkr on your local repo with safe read-only commands\n  \
@@ -679,8 +682,10 @@ fn print_help() {
            stats        Show cumulative bytes and tokens saved\n  \
            completions  Generate shell completion scripts\n\n\
          Options:\n  \
-           -h, --help     Print help\n  \
-           -V, --version  Print version",
+           --hook           Bypass regular-file stdout check (for non-POSIX hooks like PowerShell)\n  \
+           --session <id>   Bind session ID for repeat-run dedup\n  \
+           -h, --help       Print help\n  \
+           -V, --version    Print version",
         env!("CARGO_PKG_VERSION")
     );
 }

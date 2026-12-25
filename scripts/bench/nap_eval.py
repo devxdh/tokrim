@@ -30,7 +30,7 @@ import key_pool  # noqa: E402
 
 DEFAULT_MODEL = "gemini-3.1-flash-lite-preview"
 DEFAULT_TKR = ROOT / "target" / "release" / "tkr"
-OUT_JSON = BENCH_DIR / "results" / "nap_eval.json"
+OUT_JSON = BENCH_DIR / "results" / "nap" / "nap_eval.json"
 OUT_MD = ROOT / "reports" / "nap_eval.md"
 
 

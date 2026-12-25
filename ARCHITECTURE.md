@@ -63,31 +63,33 @@ src/
 ├── router.rs               # Core routing, bypass dispatch, and tkr pipe payload sniffer
 ├── router/tools.rs         # Tool-specific flag parsers and allowlists (gh/glab/kubectl/curl/wget)
 ├── audit.rs                # Read-only repo scorecard (`tkr audit`)
-├── dedup.rs                # Session-scoped repeat-run deduplication and line-delta mode
-├── discover.rs             # Read-only session scanner & offline 24 KB-capped transcript replay (`tkr discover --replay`)
+├── dedup.rs                # Session-scoped repeat-run deduplication and line-delta mode (env + `--session` CLI flag)
+├── discover.rs             # Read-only session scanner & resend-weighted offline transcript replay (`tkr discover --replay`)
 ├── filters.rs              # Pure-Rust declarative TOML filter engine (`filters/builtins.toml` + trusted project filters)
-├── posthook.rs             # MIT PostToolUse compactor (`Bash` >= 4 KB, `mcp__*`, `WebFetch`; never touches Read/Edit/Write)
+├── outline.rs              # Zero-dependency symbol outline (`tkr outline`) and bounded repo map (`tkr map`)
+├── posthook.rs             # Multi-harness MIT PostToolUse compactor (Claude, Copilot, Cursor MCP, OpenClaw, Pi; never touches Read/Edit/Write)
 ├── recall.rs               # Bounded `.raw` lookup (`tkr recall --tail/--around/--json-path`)
 ├── ui.rs                   # TTY color palette, spinner, and `did_you_mean` suggestions
 ├── spill.rs                # 0700/0600 content-addressed `.raw` persistence, 24h TTL pruning, clean-pass pointers, Tier-2 error capping
 ├── stats.rs                # Append-only savings/spill/recall log (stats.tsv), 24 KB delivered counterfactual, and `tkr stats` UI
 ├── init.rs                 # tkr init (global & --project rules, --code-mode) orchestration
-├── init/doctor.rs          # tkr doctor diagnostics, --fix repairs, and >= 20% recall-rate warnings
-├── init/hooks.rs           # PreToolUse (and Claude PostToolUse) hook/plugin installers for 10 agents
-├── hook.rs                 # tkr hook rewriting (`TOKRIM_HOOK=1` + session ID propagation) & TOML filter matching
+├── init/doctor.rs          # tkr doctor diagnostics, --fix repairs, duplicate-PATH binary check, and >= 20% recall-rate warnings
+├── init/hooks.rs           # PreToolUse + PostToolUse hook/plugin installers for 10 agents (incl. PowerShell, Copilot, Cursor MCP, OpenClaw, Pi)
+├── hook.rs                 # tkr hook rewriting (`TOKRIM_HOOK=1` / `--hook`, `conversationId`/`session_id`, `2>&1` + safe multi-line lexer)
 ├── mcp.rs                  # Zero-dependency stdio JSON-RPC 2.0 MCP server (`tkr mcp`)
-├── mcp/tools.rs            # Hardened MCP tools (`run_compact`, `recall_raw`, `stats`)
+├── mcp/tools.rs            # Hardened MCP tools (`run_compact`, `recall_raw`, `code_outline`, `stats`)
 ├── mcp/init.rs             # Capability-based `tkr mcp init` installer (Tier 2 default)
 ├── completions.rs          # Static bash/zsh/fish/powershell completion scripts
 ├── transformer.rs          # Transformer trait, TransformContext, TransformResult, apply_pipeline_with_pointer, shared helpers
 └── transformer/
     ├── describe.rs         # kubectl describe cleaner
     ├── markdown.rs         # GitHub/GitLab PR/MR/issue/release Markdown cleaner
-    ├── logs.rs             # CI & pod log cleaner
-    ├── json.rs             # Structural JSON cleaner + >32 KB array cap
+    ├── logs.rs             # CI & pod log cleaner (vendor stack-frame folding, Drain-lite template dedup, secret redaction)
+    ├── redact.rs           # Zero-dependency deterministic credential & PEM private-key redactor (opt-out: `TOKRIM_REDACT=0`)
+    ├── json.rs             # Structural JSON cleaner + array cap with `_tkr_schema` key sketching
     ├── html.rs             # Single-pass HTML-to-Markdown cleaner
     ├── html/entities.rs    # Entity decoding, attribute parsing, and SPA metadata fallback
-    ├── diff.rs             # gh pr diff / glab mr diff lockfile & generated-bundle omission
+    ├── diff.rs             # Lockfile/generated-bundle hunk omission + large multi-file diff index preamble
     └── list.rs             # Tabular gh/glab/kubectl list and gh pr checks compactor
 ```
 

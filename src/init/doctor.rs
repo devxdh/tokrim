@@ -21,6 +21,26 @@ pub fn run_doctor() -> i32 {
     run_doctor_with_args(&[])
 }
 
+/// Lists distinct `tkr` executables found on `$PATH` (deduplicated by canonical path).
+fn find_tkr_binaries_in_path() -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let mut seen_canon = Vec::new();
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return found;
+    };
+    for dir in std::env::split_paths(&path_var) {
+        let cand = dir.join("tkr");
+        if runner::is_executable(&cand) {
+            let canon = fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
+            if !seen_canon.contains(&canon) {
+                seen_canon.push(canon);
+                found.push(cand);
+            }
+        }
+    }
+    found
+}
+
 /// Runs `tkr doctor [--fix] [--dry-run] [--json] [--quiet|-q]` to verify upstream binaries,
 /// environment, and active agent setups across all supported agents.
 pub fn run_doctor_with_args(args: &[String]) -> i32 {
@@ -76,6 +96,17 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         warnings.push(
             "tkr is not in non-interactive shell PATH (run `tkr init --hook` or add ~/.local/bin to PATH)".to_string(),
         );
+    }
+    let path_bins = find_tkr_binaries_in_path();
+    if path_bins.len() > 1 {
+        let joined: Vec<String> = path_bins
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        warnings.push(format!(
+            "multiple tkr binaries found on PATH ({}); remove stale copies so hooks and CLI run the same version",
+            joined.join(", ")
+        ));
     }
     if !rtk_missing.is_empty() {
         warnings.push(format!(

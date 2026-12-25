@@ -124,7 +124,9 @@ def load_bench_results(results_dir: Path = BENCH_RESULTS_DIR) -> list[dict[str, 
             data = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
             continue
-        tool_id = data.get("id") or path.stem
+        if not isinstance(data, dict) or "id" not in data:
+            continue
+        tool_id = data["id"]
         by_id[tool_id] = data
 
     ordered: list[dict[str, Any]] = []
