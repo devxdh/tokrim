@@ -39,11 +39,11 @@ We tested `tkr` head-to-head against both bare commands (`raw`) and `rtk` on rea
 <!-- BEGIN:TKR_README_AGENT_EVAL -->
 | 14 real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 195,855 (baseline) | 0.0% | 13 | 1 | 32/35 |
-| `rtk` | 324,681 (65.8% worse) | 12.3% | 12 | 2 | 32/35 |
-| **`tkr`** | **149,049 (23.9% saved)** | **93.8%** | **0** | **1** | **33/35** |
+| `raw` (no tool) | 217,054 (baseline) | 0.0% | 13 | 1 | 31/35 |
+| `rtk` | 323,661 (49.1% worse) | 12.3% | 12 | 2 | 32/35 |
+| **`tkr`** | **128,683 (40.7% saved)** | **87.2%** | **0** | **1** | **33/35** |
 
-- **54.1% fewer total API tokens than `rtk`** on the same 14 tasks, with **93.8% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
+- **60.2% fewer total API tokens than `rtk`** on the same 14 tasks, with **87.2% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
 <!-- END:TKR_README_AGENT_EVAL -->
 - **Latest head-to-head (`rtk 1.4.0` vs `tkr 1.7.0`, 36 identical commands):** `tkr` cut **77.9%** vs `rtk` **36.2%** (**65.3% smaller output**) and kept **52/55 facts** vs `rtk` **49/55**. [Read the report](./reports/agents/GEMINI_HELIUM_TEST.md) or [inspect the raw log](./reports/agents/GEMINI_HELIUM_LOG.md).
 - **Next-Action Preservation (CoACT NAP gate):** [Read `reports/nap_eval.md`](./reports/nap_eval.md) (verifies `tkr` compaction preserves the exact immediate next action vs `raw` at `temperature=0.0`).

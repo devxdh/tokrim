@@ -10,14 +10,14 @@
       "title": "Mixed Real-World Coding Workflow (Read + Grep + python3 + Git)",
       "tool_group": "mixed",
       "modes": {
-        "raw": {
-          "mode": "raw",
+        "rtk": {
+          "mode": "rtk",
           "turns": 5,
-          "elapsed_s": 5.02,
-          "prompt_tokens": 4611,
-          "candidate_tokens": 211,
+          "elapsed_s": 9.85,
+          "prompt_tokens": 4391,
+          "candidate_tokens": 208,
           "thought_tokens": 0,
-          "total_tokens": 4822,
+          "total_tokens": 4599,
           "shell_call_count": 2,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -29,8 +29,152 @@
           "read_calls": 1,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 1250,
-          "iso_out_bytes": 1250,
+          "iso_raw_bytes": 1243,
+          "iso_out_bytes": 610,
+          "iso_cut_pct": 50.9,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "python3 -c \"import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])\"",
+              "executed": "python3 -c \"import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])\"",
+              "exit_code": 0,
+              "raw_bytes": 7,
+              "out_bytes": 7,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git log -n 5",
+              "executed": "rtk git log -n 5",
+              "exit_code": 0,
+              "raw_bytes": 1236,
+              "out_bytes": 603,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [
+            {
+              "path": "src/stats.rs",
+              "pattern": "DELIVERED_CAP_BYTES",
+              "is_raw_spill": false,
+              "result_bytes": 431
+            }
+          ],
+          "read_trace": [
+            {
+              "path": "src/stats.rs",
+              "start_line": 87,
+              "end_line": 87,
+              "is_raw_spill": false,
+              "result_bytes": 48
+            }
+          ],
+          "final_answer_preview": "The requested information is as follows:\n\n*   **Constant Name:** `DELIVERED_CAP_BYTES`\n*   **Numeric Value:** `24_000`\n*   **Package Name:** `tokrim`\n*   **Latest Commit Subject:** `perf(transformer): enforce tiny-output floor on test runners and tighten slim hook rules`",
+          "run_count": 3,
+          "min_tokens": 4598,
+          "max_tokens": 4599,
+          "token_samples": [
+            4599,
+            4599,
+            4598
+          ]
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 5,
+          "elapsed_s": 5.17,
+          "prompt_tokens": 4235,
+          "candidate_tokens": 208,
+          "thought_tokens": 0,
+          "total_tokens": 4443,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 1,
+          "raw_spill_greps": 0,
+          "read_calls": 1,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 1243,
+          "iso_out_bytes": 619,
+          "iso_cut_pct": 50.2,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "python3 -c \"import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])\"",
+              "executed": "python3 -c \"import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])\"",
+              "exit_code": 0,
+              "raw_bytes": 7,
+              "out_bytes": 7,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "git log -n 5",
+              "executed": "tkr git log -n 5",
+              "exit_code": 0,
+              "raw_bytes": 1236,
+              "out_bytes": 612,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [
+            {
+              "path": "src/stats.rs",
+              "pattern": "DELIVERED_CAP_BYTES",
+              "is_raw_spill": false,
+              "result_bytes": 431
+            }
+          ],
+          "read_trace": [
+            {
+              "path": "src/stats.rs",
+              "start_line": 87,
+              "end_line": 87,
+              "is_raw_spill": false,
+              "result_bytes": 48
+            }
+          ],
+          "final_answer_preview": "The requested information is as follows:\n\n*   **Constant Name:** `DELIVERED_CAP_BYTES`\n*   **Numeric Value:** `24_000`\n*   **Package Name:** `tokrim`\n*   **Latest Commit Subject:** `perf(transformer): enforce tiny-output floor on test runners and tighten slim hook rules`",
+          "run_count": 3,
+          "min_tokens": 4442,
+          "max_tokens": 4443,
+          "token_samples": [
+            4443,
+            4442,
+            4443
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 5,
+          "elapsed_s": 64.51,
+          "prompt_tokens": 4604,
+          "candidate_tokens": 208,
+          "thought_tokens": 0,
+          "total_tokens": 4812,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 1,
+          "raw_spill_greps": 0,
+          "read_calls": 1,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 1243,
+          "iso_out_bytes": 1243,
           "iso_cut_pct": 0.0,
           "missing_facts": [],
           "facts_passed": 3,
@@ -49,8 +193,8 @@
               "command": "git log -n 5",
               "executed": "git log -n 5",
               "exit_code": 0,
-              "raw_bytes": 1243,
-              "out_bytes": 1243,
+              "raw_bytes": 1236,
+              "out_bytes": 1236,
               "repeated": false,
               "is_recall": false
             }
@@ -72,167 +216,14 @@
               "result_bytes": 48
             }
           ],
-          "final_answer_preview": "The requested information is as follows:\n\n*   **Constant Name:** `DELIVERED_CAP_BYTES`\n*   **Numeric Value:** `24_000`\n*   **Package Name:** `tokrim`\n*   **Latest Commit Subject:** `feat(bench): add resend-weighted replay, mixed coding bucket, and CoACT NAP eval`",
+          "final_answer_preview": "The requested information is as follows:\n\n*   **Constant Name:** `DELIVERED_CAP_BYTES`\n*   **Numeric Value:** `24_000`\n*   **Package Name:** `tokrim`\n*   **Latest Commit Subject:** `perf(transformer): enforce tiny-output floor on test runners and tighten slim hook rules`",
           "run_count": 3,
-          "min_tokens": 4822,
-          "max_tokens": 4822,
+          "min_tokens": 4812,
+          "max_tokens": 4813,
           "token_samples": [
-            4822,
-            4822,
-            4822
-          ]
-        },
-        "rtk": {
-          "mode": "rtk",
-          "turns": 5,
-          "elapsed_s": 5.12,
-          "prompt_tokens": 4388,
-          "candidate_tokens": 211,
-          "thought_tokens": 0,
-          "total_tokens": 4599,
-          "shell_call_count": 2,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 1,
-          "raw_spill_greps": 0,
-          "read_calls": 1,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 1250,
-          "iso_out_bytes": 606,
-          "iso_cut_pct": 51.5,
-          "missing_facts": [],
-          "facts_passed": 3,
-          "facts_total": 3,
-          "shell_calls": [
-            {
-              "command": "python3 -c \"import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])\"",
-              "executed": "python3 -c \"import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])\"",
-              "exit_code": 0,
-              "raw_bytes": 7,
-              "out_bytes": 7,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "git log -n 5",
-              "executed": "rtk git log -n 5",
-              "exit_code": 0,
-              "raw_bytes": 1243,
-              "out_bytes": 599,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [
-            {
-              "path": "src/stats.rs",
-              "pattern": "DELIVERED_CAP_BYTES",
-              "is_raw_spill": false,
-              "result_bytes": 431
-            }
-          ],
-          "read_trace": [
-            {
-              "path": "src/stats.rs",
-              "start_line": 87,
-              "end_line": 87,
-              "is_raw_spill": false,
-              "result_bytes": 48
-            }
-          ],
-          "final_answer_preview": "The requested information is as follows:\n\n*   **Constant Name:** `DELIVERED_CAP_BYTES`\n*   **Numeric Value:** `24_000`\n*   **Package Name:** `tokrim`\n*   **Latest Commit Subject:** `feat(bench): add resend-weighted replay, mixed coding bucket, and CoACT NAP eval`",
-          "run_count": 3,
-          "min_tokens": 4599,
-          "max_tokens": 4600,
-          "token_samples": [
-            4599,
-            4599,
-            4600
-          ]
-        },
-        "tkr": {
-          "mode": "tkr",
-          "turns": 6,
-          "elapsed_s": 46.78,
-          "prompt_tokens": 11667,
-          "candidate_tokens": 229,
-          "thought_tokens": 0,
-          "total_tokens": 11896,
-          "shell_call_count": 3,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 1,
-          "raw_spill_greps": 0,
-          "read_calls": 1,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 2175765,
-          "iso_out_bytes": 3541,
-          "iso_cut_pct": 99.8,
-          "missing_facts": [],
-          "facts_passed": 3,
-          "facts_total": 3,
-          "shell_calls": [
-            {
-              "command": "ls -R",
-              "executed": "tkr ls -R",
-              "exit_code": 0,
-              "raw_bytes": 2174515,
-              "out_bytes": 2915,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "python3 -c \"import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])\"",
-              "executed": "python3 -c \"import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])\"",
-              "exit_code": 0,
-              "raw_bytes": 7,
-              "out_bytes": 7,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "git log -n 5",
-              "executed": "tkr git log -n 5",
-              "exit_code": 0,
-              "raw_bytes": 1243,
-              "out_bytes": 619,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [
-            {
-              "path": "src/stats.rs",
-              "pattern": "DELIVERED_CAP_BYTES",
-              "is_raw_spill": false,
-              "result_bytes": 431
-            }
-          ],
-          "read_trace": [
-            {
-              "path": "src/stats.rs",
-              "start_line": 87,
-              "end_line": 87,
-              "is_raw_spill": false,
-              "result_bytes": 48
-            }
-          ],
-          "final_answer_preview": "The requested information is as follows:\n\n*   **Constant Name:** `DELIVERED_CAP_BYTES`\n*   **Numeric Value:** `24_000`\n*   **Package Name:** `tokrim`\n*   **Latest Commit Subject:** `feat(bench): add resend-weighted replay, mixed coding bucket, and CoACT NAP eval`",
-          "run_count": 3,
-          "min_tokens": 11879,
-          "max_tokens": 11896,
-          "token_samples": [
-            11879,
-            11896,
-            11896
+            4813,
+            4812,
+            4812
           ]
         }
       }
@@ -242,14 +233,14 @@
       "title": "Mixed Coding: Symbol Trace + Targeted Read + Cargo Check",
       "tool_group": "mixed",
       "modes": {
-        "tkr": {
-          "mode": "tkr",
-          "turns": 5,
-          "elapsed_s": 8.13,
-          "prompt_tokens": 4432,
-          "candidate_tokens": 169,
+        "rtk": {
+          "mode": "rtk",
+          "turns": 4,
+          "elapsed_s": 4.56,
+          "prompt_tokens": 3090,
+          "candidate_tokens": 145,
           "thought_tokens": 0,
-          "total_tokens": 4601,
+          "total_tokens": 3235,
           "shell_call_count": 2,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -258,149 +249,12 @@
           "bypassed_pipes_or_jq": 0,
           "grep_calls": 0,
           "raw_spill_greps": 0,
-          "read_calls": 2,
+          "read_calls": 1,
           "raw_spill_reads": 0,
           "recall_calls": 0,
           "iso_raw_bytes": 198,
-          "iso_out_bytes": 137,
-          "iso_cut_pct": 30.8,
-          "missing_facts": [],
-          "facts_passed": 3,
-          "facts_total": 3,
-          "shell_calls": [
-            {
-              "command": "rg -n MIN_POST_BASH_BYTES src/",
-              "executed": "tkr rg -n MIN_POST_BASH_BYTES src/",
-              "exit_code": 0,
-              "raw_bytes": 126,
-              "out_bytes": 126,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "cargo check --locked",
-              "executed": "tkr cargo check --locked",
-              "exit_code": 0,
-              "raw_bytes": 72,
-              "out_bytes": 11,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [],
-          "read_trace": [
-            {
-              "path": "src/posthook.rs",
-              "start_line": 38,
-              "end_line": 45,
-              "is_raw_spill": false,
-              "result_bytes": 405
-            },
-            {
-              "path": "src/posthook.rs",
-              "start_line": 44,
-              "end_line": 50,
-              "is_raw_spill": false,
-              "result_bytes": 376
-            }
-          ],
-          "final_answer_preview": "The constant name is `MIN_POST_BASH_BYTES`, its value is `4096`, the public handler function name immediately following the constant definitions is `handle_claude_post`, and `cargo check --locked` passed successfully.",
-          "run_count": 3,
-          "min_tokens": 3438,
-          "max_tokens": 4665,
-          "token_samples": [
-            4665,
-            4601,
-            3438
-          ]
-        },
-        "raw": {
-          "mode": "raw",
-          "turns": 4,
-          "elapsed_s": 6.93,
-          "prompt_tokens": 2967,
-          "candidate_tokens": 162,
-          "thought_tokens": 0,
-          "total_tokens": 3129,
-          "shell_call_count": 2,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 0,
-          "raw_spill_greps": 0,
-          "read_calls": 1,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 408,
-          "iso_out_bytes": 408,
-          "iso_cut_pct": 0.0,
-          "missing_facts": [],
-          "facts_passed": 3,
-          "facts_total": 3,
-          "shell_calls": [
-            {
-              "command": "rg -n MIN_POST_BASH_BYTES src/",
-              "executed": "rg -n MIN_POST_BASH_BYTES src/",
-              "exit_code": 0,
-              "raw_bytes": 126,
-              "out_bytes": 126,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "cargo check --locked",
-              "executed": "cargo check --locked",
-              "exit_code": 0,
-              "raw_bytes": 282,
-              "out_bytes": 282,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [],
-          "read_trace": [
-            {
-              "path": "src/posthook.rs",
-              "start_line": 38,
-              "end_line": 45,
-              "is_raw_spill": false,
-              "result_bytes": 405
-            }
-          ],
-          "final_answer_preview": "The constant name is `MIN_POST_BASH_BYTES`, and its exact integer value is `4096`. The public handler function name right below it (in the context of the file's structure) is `handle_claude_post_with_stats` (as referenced in the doc comment on line 45). `cargo check --locked` passed successfully.",
-          "run_count": 3,
-          "min_tokens": 3089,
-          "max_tokens": 4231,
-          "token_samples": [
-            3129,
-            4231,
-            3089
-          ]
-        },
-        "rtk": {
-          "mode": "rtk",
-          "turns": 5,
-          "elapsed_s": 7.47,
-          "prompt_tokens": 4299,
-          "candidate_tokens": 172,
-          "thought_tokens": 0,
-          "total_tokens": 4471,
-          "shell_call_count": 3,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 0,
-          "raw_spill_greps": 0,
-          "read_calls": 1,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 851,
-          "iso_out_bytes": 775,
-          "iso_cut_pct": 8.9,
+          "iso_out_bytes": 226,
+          "iso_cut_pct": -14.1,
           "missing_facts": [],
           "facts_passed": 3,
           "facts_total": 3,
@@ -418,17 +272,8 @@
               "command": "cargo check --locked",
               "executed": "rtk cargo check --locked",
               "exit_code": 0,
-              "raw_bytes": 176,
+              "raw_bytes": 72,
               "out_bytes": 100,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "grep -n \"pub fn\" src/posthook.rs",
-              "executed": "rtk grep -n \"pub fn\" src/posthook.rs",
-              "exit_code": 0,
-              "raw_bytes": 549,
-              "out_bytes": 549,
               "repeated": false,
               "is_recall": false
             }
@@ -443,14 +288,180 @@
               "result_bytes": 405
             }
           ],
-          "final_answer_preview": "The constant name is `MIN_POST_BASH_BYTES`, and its exact integer value is `4096`. The public handler function immediately following the constant definition block (starting at line 46) is `handle_claude_post`. `cargo check --locked` passed successfully.",
+          "final_answer_preview": "The constant name is `MIN_POST_BASH_BYTES`, and its exact integer value is `4096`. The public handler function name mentioned in the documentation comment immediately following the constant block is `handle_claude_post_with_stats`. `cargo check --locked` passed successfully.",
           "run_count": 3,
-          "min_tokens": 4375,
-          "max_tokens": 5746,
+          "min_tokens": 3228,
+          "max_tokens": 3246,
           "token_samples": [
-            4471,
-            5746,
-            4375
+            3235,
+            3228,
+            3246
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 7,
+          "elapsed_s": 25.11,
+          "prompt_tokens": 6756,
+          "candidate_tokens": 262,
+          "thought_tokens": 0,
+          "total_tokens": 7018,
+          "shell_call_count": 4,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 2,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 2,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 626,
+          "iso_out_bytes": 626,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [
+            "handle_claude_post"
+          ],
+          "facts_passed": 2,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "rg -n MIN_POST_BASH_BYTES src/",
+              "executed": "rg -n MIN_POST_BASH_BYTES src/",
+              "exit_code": 0,
+              "raw_bytes": 126,
+              "out_bytes": 126,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "grep -n \"fn \" src/posthook.rs | grep -A 1 \"38\"",
+              "executed": "grep -n \"fn \" src/posthook.rs | grep -A 1 \"38\"",
+              "exit_code": 0,
+              "raw_bytes": 134,
+              "out_bytes": 134,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "grep -n \"fn \" src/posthook.rs | grep -B 5 \"38\"",
+              "executed": "grep -n \"fn \" src/posthook.rs | grep -B 5 \"38\"",
+              "exit_code": 0,
+              "raw_bytes": 294,
+              "out_bytes": 294,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo check --locked",
+              "executed": "cargo check --locked",
+              "exit_code": 0,
+              "raw_bytes": 72,
+              "out_bytes": 72,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [
+            {
+              "path": "src/posthook.rs",
+              "start_line": 38,
+              "end_line": 45,
+              "is_raw_spill": false,
+              "result_bytes": 405
+            },
+            {
+              "path": "src/posthook.rs",
+              "start_line": 268,
+              "end_line": 275,
+              "is_raw_spill": false,
+              "result_bytes": 239
+            }
+          ],
+          "final_answer_preview": "The constant name is `MIN_POST_BASH_BYTES`, and its exact integer value is `4096`. The public handler function name right below it (in the context of the file's logic, though not immediately adjacent in lines) is `handle_post_bash`. `cargo check --locked` passed successfully.",
+          "run_count": 3,
+          "min_tokens": 4223,
+          "max_tokens": 7634,
+          "token_samples": [
+            7634,
+            7018,
+            4223
+          ]
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 5,
+          "elapsed_s": 6.35,
+          "prompt_tokens": 4283,
+          "candidate_tokens": 164,
+          "thought_tokens": 0,
+          "total_tokens": 4447,
+          "shell_call_count": 3,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 1,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 747,
+          "iso_out_bytes": 747,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "rg -n MIN_POST_BASH_BYTES src/",
+              "executed": "tkr rg -n MIN_POST_BASH_BYTES src/",
+              "exit_code": 0,
+              "raw_bytes": 126,
+              "out_bytes": 126,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "grep -n \"pub fn\" src/posthook.rs",
+              "executed": "tkr grep -n \"pub fn\" src/posthook.rs",
+              "exit_code": 0,
+              "raw_bytes": 549,
+              "out_bytes": 549,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo check --locked",
+              "executed": "tkr cargo check --locked",
+              "exit_code": 0,
+              "raw_bytes": 72,
+              "out_bytes": 72,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [
+            {
+              "path": "src/posthook.rs",
+              "start_line": 38,
+              "end_line": 45,
+              "is_raw_spill": false,
+              "result_bytes": 405
+            }
+          ],
+          "final_answer_preview": "The constant name is `MIN_POST_BASH_BYTES`, and its exact integer value is `4096`. The public handler function immediately following the constant definition block is `handle_claude_post`. `cargo check --locked` passed successfully.",
+          "run_count": 3,
+          "min_tokens": 4447,
+          "max_tokens": 4464,
+          "token_samples": [
+            4464,
+            4447,
+            4447
           ]
         }
       }
@@ -460,149 +471,14 @@
       "title": "Mixed Coding: Noisy Python Script + Targeted Source Check",
       "tool_group": "mixed",
       "modes": {
-        "tkr": {
-          "mode": "tkr",
-          "turns": 4,
-          "elapsed_s": 4.77,
-          "prompt_tokens": 15955,
-          "candidate_tokens": 200,
-          "thought_tokens": 0,
-          "total_tokens": 16155,
-          "shell_call_count": 1,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 1,
-          "raw_spill_greps": 0,
-          "read_calls": 1,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 9393,
-          "iso_out_bytes": 9393,
-          "iso_cut_pct": 0.0,
-          "missing_facts": [],
-          "facts_passed": 2,
-          "facts_total": 2,
-          "shell_calls": [
-            {
-              "command": "python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\"",
-              "executed": "python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\"",
-              "exit_code": 0,
-              "raw_bytes": 9393,
-              "out_bytes": 9393,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [
-            {
-              "path": "src/runner.rs",
-              "pattern": "MAX_CAPTURE_BYTES",
-              "is_raw_spill": false,
-              "result_bytes": 721
-            }
-          ],
-          "read_trace": [
-            {
-              "path": "src/runner.rs",
-              "start_line": 23,
-              "end_line": 23,
-              "is_raw_spill": false,
-              "result_bytes": 58
-            }
-          ],
-          "final_answer_preview": "The exact error code from the script is `ERR_SHARD_77`.\n\nThe exact `MAX_CAPTURE_BYTES` expression in `src/runner.rs` is:\n`pub const MAX_CAPTURE_BYTES: usize = 32 * 1024 * 1024;`",
-          "run_count": 3,
-          "min_tokens": 16153,
-          "max_tokens": 16155,
-          "token_samples": [
-            16153,
-            16155,
-            16155
-          ]
-        },
-        "raw": {
-          "mode": "raw",
-          "turns": 5,
-          "elapsed_s": 8.81,
-          "prompt_tokens": 4037,
-          "candidate_tokens": 227,
-          "thought_tokens": 0,
-          "total_tokens": 4264,
-          "shell_call_count": 2,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 1,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 1,
-          "raw_spill_greps": 0,
-          "read_calls": 1,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 39,
-          "iso_out_bytes": 39,
-          "iso_cut_pct": 0.0,
-          "missing_facts": [],
-          "facts_passed": 2,
-          "facts_total": 2,
-          "shell_calls": [
-            {
-              "command": "python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\" > output.txt",
-              "executed": "python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\" > output.txt",
-              "exit_code": 0,
-              "raw_bytes": 0,
-              "out_bytes": 0,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "tail -n 1 output.txt",
-              "executed": "tail -n 1 output.txt",
-              "exit_code": 0,
-              "raw_bytes": 39,
-              "out_bytes": 39,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [
-            {
-              "path": "src/runner.rs",
-              "pattern": "MAX_CAPTURE_BYTES",
-              "is_raw_spill": false,
-              "result_bytes": 721
-            }
-          ],
-          "read_trace": [
-            {
-              "path": "src/runner.rs",
-              "start_line": 23,
-              "end_line": 23,
-              "is_raw_spill": false,
-              "result_bytes": 58
-            }
-          ],
-          "final_answer_preview": "The exact error code from the script is `ERR_SHARD_77`.\n\nThe exact `MAX_CAPTURE_BYTES` expression in `src/runner.rs` is:\n`pub const MAX_CAPTURE_BYTES: usize = 32 * 1024 * 1024;`",
-          "run_count": 3,
-          "min_tokens": 4264,
-          "max_tokens": 4282,
-          "token_samples": [
-            4282,
-            4264,
-            4264
-          ]
-        },
         "rtk": {
           "mode": "rtk",
           "turns": 4,
-          "elapsed_s": 10.24,
-          "prompt_tokens": 15747,
+          "elapsed_s": 4.71,
+          "prompt_tokens": 15787,
           "candidate_tokens": 186,
           "thought_tokens": 0,
-          "total_tokens": 15933,
+          "total_tokens": 15973,
           "shell_call_count": 1,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -650,12 +526,147 @@
           ],
           "final_answer_preview": "The exact error code from the script is `ERR_SHARD_77`.\nThe exact `MAX_CAPTURE_BYTES` expression in `src/runner.rs` is `32 * 1024 * 1024`.",
           "run_count": 3,
-          "min_tokens": 15933,
-          "max_tokens": 15947,
+          "min_tokens": 15973,
+          "max_tokens": 15985,
           "token_samples": [
-            15933,
-            15947,
-            15933
+            15973,
+            15973,
+            15985
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 5,
+          "elapsed_s": 13.92,
+          "prompt_tokens": 21438,
+          "candidate_tokens": 203,
+          "thought_tokens": 0,
+          "total_tokens": 21641,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 1,
+          "raw_spill_greps": 0,
+          "read_calls": 1,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 10050,
+          "iso_out_bytes": 10050,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\"",
+              "executed": "python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\"",
+              "exit_code": 0,
+              "raw_bytes": 9393,
+              "out_bytes": 9393,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "ls -R src",
+              "executed": "ls -R src",
+              "exit_code": 0,
+              "raw_bytes": 657,
+              "out_bytes": 657,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [
+            {
+              "path": "src/runner.rs",
+              "pattern": "MAX_CAPTURE_BYTES",
+              "is_raw_spill": false,
+              "result_bytes": 721
+            }
+          ],
+          "read_trace": [
+            {
+              "path": "src/runner.rs",
+              "start_line": 23,
+              "end_line": 23,
+              "is_raw_spill": false,
+              "result_bytes": 58
+            }
+          ],
+          "final_answer_preview": "The error code from the script is `ERR_SHARD_77`.\nThe `MAX_CAPTURE_BYTES` expression in `src/runner.rs` is `32 * 1024 * 1024`.",
+          "run_count": 3,
+          "min_tokens": 15815,
+          "max_tokens": 21657,
+          "token_samples": [
+            21657,
+            21641,
+            15815
+          ]
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 4,
+          "elapsed_s": 93.08,
+          "prompt_tokens": 3587,
+          "candidate_tokens": 198,
+          "thought_tokens": 0,
+          "total_tokens": 3785,
+          "shell_call_count": 1,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 1,
+          "raw_spill_greps": 0,
+          "read_calls": 1,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 9393,
+          "iso_out_bytes": 254,
+          "iso_cut_pct": 97.3,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\"",
+              "executed": "python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\"",
+              "exit_code": 0,
+              "raw_bytes": 9393,
+              "out_bytes": 254,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [
+            {
+              "path": "src/runner.rs",
+              "pattern": "MAX_CAPTURE_BYTES",
+              "is_raw_spill": false,
+              "result_bytes": 721
+            }
+          ],
+          "read_trace": [
+            {
+              "path": "src/runner.rs",
+              "start_line": 23,
+              "end_line": 23,
+              "is_raw_spill": false,
+              "result_bytes": 58
+            }
+          ],
+          "final_answer_preview": "The exact error code from the script is `ERR_SHARD_77`.\nThe exact `MAX_CAPTURE_BYTES` expression in `src/runner.rs` is `pub const MAX_CAPTURE_BYTES: usize = 32 * 1024 * 1024;`.",
+          "run_count": 3,
+          "min_tokens": 3785,
+          "max_tokens": 3785,
+          "token_samples": [
+            3785,
+            3785,
+            3785
           ]
         }
       }
@@ -668,11 +679,11 @@
         "rtk": {
           "mode": "rtk",
           "turns": 4,
-          "elapsed_s": 94.41,
-          "prompt_tokens": 3469,
-          "candidate_tokens": 124,
+          "elapsed_s": 11.27,
+          "prompt_tokens": 3633,
+          "candidate_tokens": 136,
           "thought_tokens": 0,
-          "total_tokens": 3593,
+          "total_tokens": 3769,
           "shell_call_count": 1,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -684,9 +695,9 @@
           "read_calls": 1,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 1889,
-          "iso_out_bytes": 868,
-          "iso_cut_pct": 54.0,
+          "iso_raw_bytes": 1926,
+          "iso_out_bytes": 916,
+          "iso_cut_pct": 52.4,
           "missing_facts": [],
           "facts_passed": 2,
           "facts_total": 2,
@@ -695,71 +706,8 @@
               "command": "git log -n 8",
               "executed": "rtk git log -n 8",
               "exit_code": 0,
-              "raw_bytes": 1889,
-              "out_bytes": 868,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [
-            {
-              "path": "src/runner.rs",
-              "pattern": "pub const HOOK_ENV",
-              "is_raw_spill": false,
-              "result_bytes": 45
-            }
-          ],
-          "read_trace": [
-            {
-              "path": "src/runner.rs",
-              "start_line": 65,
-              "end_line": 70,
-              "is_raw_spill": false,
-              "result_bytes": 193
-            }
-          ],
-          "final_answer_preview": "The constant name is `HOOK_ENV`, its exact string value is `\"TOKRIM_HOOK\"`, and the most recent commit hash is `49440b5`.",
-          "run_count": 3,
-          "min_tokens": 3593,
-          "max_tokens": 3593,
-          "token_samples": [
-            3593,
-            3593,
-            3593
-          ]
-        },
-        "tkr": {
-          "mode": "tkr",
-          "turns": 4,
-          "elapsed_s": 6.66,
-          "prompt_tokens": 4027,
-          "candidate_tokens": 124,
-          "thought_tokens": 0,
-          "total_tokens": 4151,
-          "shell_call_count": 1,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 1,
-          "raw_spill_greps": 0,
-          "read_calls": 1,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 1889,
-          "iso_out_bytes": 890,
-          "iso_cut_pct": 52.9,
-          "missing_facts": [],
-          "facts_passed": 2,
-          "facts_total": 2,
-          "shell_calls": [
-            {
-              "command": "git log -n 8",
-              "executed": "tkr git log -n 8",
-              "exit_code": 0,
-              "raw_bytes": 1889,
-              "out_bytes": 890,
+              "raw_bytes": 1926,
+              "out_bytes": 916,
               "repeated": false,
               "is_recall": false
             }
@@ -781,24 +729,24 @@
               "result_bytes": 718
             }
           ],
-          "final_answer_preview": "The constant name is `HOOK_ENV`, its exact string value is `\"TOKRIM_HOOK\"`, and the most recent commit hash is `49440b5`.",
+          "final_answer_preview": "The requested information is as follows:\n\n*   **Constant Name:** `HOOK_ENV`\n*   **Exact String Value:** `\"TOKRIM_HOOK\"`\n*   **Most Recent Commit Hash:** `bbafe8f`",
           "run_count": 3,
-          "min_tokens": 4151,
-          "max_tokens": 4151,
+          "min_tokens": 3769,
+          "max_tokens": 3769,
           "token_samples": [
-            4151,
-            4151,
-            4151
+            3769,
+            3769,
+            3769
           ]
         },
-        "raw": {
-          "mode": "raw",
+        "tkr": {
+          "mode": "tkr",
           "turns": 4,
-          "elapsed_s": 100.76,
-          "prompt_tokens": 5481,
-          "candidate_tokens": 167,
+          "elapsed_s": 3.86,
+          "prompt_tokens": 3640,
+          "candidate_tokens": 122,
           "thought_tokens": 0,
-          "total_tokens": 5648,
+          "total_tokens": 3762,
           "shell_call_count": 1,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -810,8 +758,71 @@
           "read_calls": 1,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 1889,
-          "iso_out_bytes": 1889,
+          "iso_raw_bytes": 1926,
+          "iso_out_bytes": 927,
+          "iso_cut_pct": 51.9,
+          "missing_facts": [],
+          "facts_passed": 2,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "git log -n 8",
+              "executed": "tkr git log -n 8",
+              "exit_code": 0,
+              "raw_bytes": 1926,
+              "out_bytes": 927,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [
+            {
+              "path": "src/runner.rs",
+              "pattern": "pub const HOOK_ENV",
+              "is_raw_spill": false,
+              "result_bytes": 45
+            }
+          ],
+          "read_trace": [
+            {
+              "path": "src/runner.rs",
+              "start_line": 60,
+              "end_line": 75,
+              "is_raw_spill": false,
+              "result_bytes": 718
+            }
+          ],
+          "final_answer_preview": "The constant name is `HOOK_ENV`, its exact string value is `\"TOKRIM_HOOK\"`, and the most recent commit hash is `bbafe8f`.",
+          "run_count": 3,
+          "min_tokens": 3762,
+          "max_tokens": 3778,
+          "token_samples": [
+            3762,
+            3778,
+            3762
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 4,
+          "elapsed_s": 5.02,
+          "prompt_tokens": 5439,
+          "candidate_tokens": 152,
+          "thought_tokens": 0,
+          "total_tokens": 5591,
+          "shell_call_count": 1,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 1,
+          "raw_spill_greps": 0,
+          "read_calls": 1,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 1926,
+          "iso_out_bytes": 1926,
           "iso_cut_pct": 0.0,
           "missing_facts": [],
           "facts_passed": 2,
@@ -821,8 +832,8 @@
               "command": "git log -n 8",
               "executed": "git log -n 8",
               "exit_code": 0,
-              "raw_bytes": 1889,
-              "out_bytes": 1889,
+              "raw_bytes": 1926,
+              "out_bytes": 1926,
               "repeated": false,
               "is_recall": false
             }
@@ -844,14 +855,14 @@
               "result_bytes": 718
             }
           ],
-          "final_answer_preview": "The requested information is as follows:\n\n*   **Constant Name:** `HOOK_ENV`\n*   **Exact String Value:** `\"TOKRIM_HOOK\"`\n*   **Most Recent Commit Hash:** `49440b57c6ffbed9f30a6e558e7a5ae36b718082`",
+          "final_answer_preview": "The constant name is `HOOK_ENV`, its exact string value is `\"TOKRIM_HOOK\"`, and the most recent commit hash is `bbafe8f09d788ed43327e2a0ca72744bd527a29c`.",
           "run_count": 3,
-          "min_tokens": 5634,
-          "max_tokens": 5648,
+          "min_tokens": 5591,
+          "max_tokens": 5591,
           "token_samples": [
-            5648,
-            5634,
-            5648
+            5591,
+            5591,
+            5591
           ]
         }
       }

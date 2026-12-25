@@ -67,12 +67,9 @@ MAX_TURNS_PER_TASK = 16
 
 
 TKR_SYSTEM_RULES = """You are an AI software engineering agent running in a Linux workspace.
-Follow these mandatory tool rules:
-- Prefix `gh`, `glab`, `kubectl`, `curl`, and `wget` commands with `tkr` (e.g. `tkr gh ...`, `tkr curl ...`). Never chain `rtk` and `tkr`.
+Follow these tool rules:
 - Run each requested command directly to `stdout` (do NOT redirect `> file` or pipe through `| grep` / `| jq`).
-- Never re-run a command just to get uncompacted output.
-- When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, ALWAYS call `grep_file` or `read_file` on that `.raw` file FIRST.
-- Only run a new command if the information is confirmed absent from `.raw`.
+- Noisy outputs are compacted automatically; if a `raw: /path/to/file.raw` pointer is shown and a detail is missing, use `grep_file` or `read_file` on that `.raw` file first instead of re-running.
 - Issue parallel `run_shell` calls (one command per call) when possible, and answer concisely with exact observed values once you have all facts."""
 
 RTK_SYSTEM_RULES = """You are an AI software engineering agent running in a Linux workspace.
@@ -517,7 +514,7 @@ TASKS: list[dict[str, Any]] = [
         "cwd": str(ROOT),
         "expected_facts": ["ERR_SHARD_77", "MAX_CAPTURE_BYTES"],
         "prompt": (
-            "Debug a noisy script and verify a runner constant:\n"
+            "Debug a noisy script and verify a runner constant (run directly to stdout; no pipes or redirects):\n"
             "1. Run `python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\"`.\n"
             "2. Use `grep_file` to find `MAX_CAPTURE_BYTES` in `src/runner.rs` and `read_file` on those lines.\n"
             "Report the exact error code from the script and the exact `MAX_CAPTURE_BYTES` expression in `src/runner.rs`."
@@ -1048,12 +1045,58 @@ def run_task_in_mode(
                     if rc != 0:
                         failed_shell_calls += 1
 
+                    raw_before_post = len(out.encode("utf-8")) + len(err.encode("utf-8"))
+                    # Mirror real `tkr init --hook` PostToolUse compaction on large uncovered Bash
+                    # outputs (Claude Code / Copilot CLI / OpenClaw / Pi).
+                    if (
+                        mode == "tkr"
+                        and rc == 0
+                        and actual_cmd == bare_cmd
+                        and len(out.encode("utf-8")) >= 4096
+                    ):
+                        post_payload = json.dumps(
+                            {
+                                "session_id": session_env["TOKRIM_SESSION_ID"],
+                                "cwd": str(workdir),
+                                "tool_name": "Bash",
+                                "tool_input": {"command": bare_cmd},
+                                "tool_response": out,
+                            }
+                        ).encode("utf-8")
+                        post_env = dict(session_env)
+                        post_env["XDG_DATA_HOME"] = tmp
+                        post_env["TOKRIM_NO_UPDATE_CHECK"] = "1"
+                        try:
+                            post_proc = subprocess.run(
+                                [str(tkr_bin), "hook", "post"],
+                                input=post_payload,
+                                capture_output=True,
+                                env=post_env,
+                                timeout=10,
+                                check=False,
+                            )
+                            if post_proc.returncode == 0 and post_proc.stdout.strip():
+                                parsed_post = json.loads(
+                                    post_proc.stdout.decode("utf-8", errors="replace")
+                                )
+                                updated = (
+                                    parsed_post.get("hookSpecificOutput", {}).get(
+                                        "updatedToolOutput"
+                                    )
+                                )
+                                if isinstance(updated, str) and updated:
+                                    out = updated
+                        except Exception:
+                            pass
+
                     out_bytes = len(out.encode("utf-8")) + len(err.encode("utf-8"))
                     # Measure isolated baseline stdout+stderr on the same bare command when not in raw mode
                     if mode == "raw":
                         raw_bytes = out_bytes
                     elif is_recall:
                         raw_bytes = out_bytes
+                    elif actual_cmd == bare_cmd:
+                        raw_bytes = raw_before_post
                     else:
                         _, base_out, base_err = exec_shell(bare_cmd, workdir)
                         raw_bytes = len(base_out.encode("utf-8")) + len(base_err.encode("utf-8"))
@@ -1283,6 +1326,7 @@ def render_report(
         f"**Model:** `{model}` (Google AI Studio Gemini API, `temperature=0.0`)  ",
         f"**Versions:** `{tkr_ver}`, `{rtk_ver}`  ",
         f"**Size Limit Simulation:** outputs over `{HARNESS_SPILL_CHARS:,}` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  ",
+        "**Hook Simulation (`tkr`):** `PreToolUse` rewrite + `PostToolUse` on uncovered `>= 4 KB` Bash outputs (matching Claude Code, Copilot CLI, OpenClaw, and Pi).  ",
         f"**Tasks Run:** {len(results)} ({len(skipped)} skipped)  ",
         "**Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)",
         "",
