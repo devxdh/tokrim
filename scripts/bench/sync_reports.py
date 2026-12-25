@@ -319,7 +319,6 @@ def render_report_overview(
     if prompt_eval:
         ps = _prompt_eval_stats(prompt_eval)
         a = ps["agg"]
-        tok_vs_raw = pct_str(a["raw"]["tokens"], a["tkr"]["tokens"])
         usd_vs_raw = (
             f"{(a['raw']['usd'] - a['tkr']['usd']) * 100.0 / a['raw']['usd']:.1f}%"
             if a["raw"]["usd"] > 0
@@ -331,23 +330,23 @@ def render_report_overview(
             else "0.0%"
         )
         rows.append(
-            f"| **Unconstrained `raw` vs `prompt_only` vs `tkr`** | {ps['tasks_n']} tasks (`k={ps['runs_per_mode']}`, 0 prompt tax) "
-            f"| **{tok_vs_raw}** tokens / **{usd_vs_raw}** est. USD vs `raw`; **{usd_vs_prompt}** est. USD vs `prompt_only` (`p={ps['wilcoxon_p']:.4f}`) "
+            f"| **vs. prompting the agent (`raw` / `prompt_only` / `tkr`)** | {ps['tasks_n']} tasks ({ps['runs_per_mode']} runs each) "
+            f"| **{usd_vs_raw}** lower est. cost vs `raw`, **{usd_vs_prompt}** lower vs `prompt_only` (`p={ps['wilcoxon_p']:.4f}`) "
             f"| [`reports/prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |"
         )
     if eval_tasks:
         ae = _agent_eval_stats(eval_tasks)
         a = ae["agg"]
         rows.append(
-            f"| **Agent Eval (`raw` vs `rtk` vs `tkr`)** | {ae['tasks_n']} coding tasks (Gemini API) "
-            f"| **{pct_str(a['raw']['tokens'], a['tkr']['tokens'])}** vs `raw`, **{pct_str(a['rtk']['tokens'], a['tkr']['tokens'])}** fewer than `rtk`, **{a['tkr']['spills']}** cut-offs "
+            f"| **vs. `rtk` on coding tasks (`raw` / `rtk` / `tkr`)** | {ae['tasks_n']} tasks (Gemini API) "
+            f"| **{pct_str(a['raw']['tokens'], a['tkr']['tokens'])}** fewer tokens vs `raw`, **{pct_str(a['rtk']['tokens'], a['tkr']['tokens'])}** fewer than `rtk`, {a['tkr']['spills']} cut-offs "
             f"| [`reports/agent_eval.md`](./reports/agent_eval.md) |"
         )
     if nap_eval:
         ns = _nap_stats(nap_eval)
         rows.append(
-            f"| **Next-Action Preservation (CoACT NAP)** | {ns['total']} decision scenarios (`temp=0.0`) "
-            f"| **{ns['passed']}/{ns['total']} ({ns['pct']:.1f}%)** exact action match, **{pct_str(ns['raw_tokens'], ns['tkr_tokens'])}** prompt-token cut "
+            f"| **Same-action check (accuracy)** | {ns['total']} scenarios (`temp=0.0`) "
+            f"| **{ns['passed']}/{ns['total']} ({ns['pct']:.1f}%)** exact match, **{pct_str(ns['raw_tokens'], ns['tkr_tokens'])}** fewer prompt tokens "
             f"| [`reports/nap_eval.md`](./reports/nap_eval.md) |"
         )
     if tools:
@@ -359,16 +358,16 @@ def render_report_overview(
             tot_rtk += rtk_b
             tot_tkr += tkr_b
         rows.append(
-            f"| **Deterministic CLI Output Cuts** | {tot_n} real commands ({len(tools)} tool groups) "
-            f"| **{pct_str(tot_raw, tot_tkr)}** combined output cut vs {pct_str(tot_raw, tot_rtk)} `rtk` "
-            f"| [Tool breakdown below](#command-output-cuts) |"
+            f"| **Single-command output cuts** | {tot_n} commands ({len(tools)} tools) "
+            f"| **{pct_str(tot_raw, tot_tkr)}** smaller output vs {pct_str(tot_raw, tot_rtk)} `rtk` "
+            f"| [Breakdown below](#command-output-cuts) |"
         )
     return "\n".join(rows)
 
 
 def render_prompt_eval_summary(prompt_eval: dict[str, Any] | None) -> str:
     if not prompt_eval:
-        return "_No unconstrained prompt_only eval results found. Run `make prompt-eval` to generate them._"
+        return "_No prompt-only comparison results found. Run `make prompt-eval` to generate them._"
     ps = _prompt_eval_stats(prompt_eval)
     a = ps["agg"]
     raw_tok = a["raw"]["tokens"]
@@ -378,18 +377,18 @@ def render_prompt_eval_summary(prompt_eval: dict[str, Any] | None) -> str:
     tkr_tok = a["tkr"]["tokens"]
     tkr_usd = a["tkr"]["usd"]
 
-    non_neg = ps["wins"] + ps["ties"]
+    usd_vs_raw = (raw_usd - tkr_usd) * 100.0 / raw_usd if raw_usd > 0 else 0.0
+    usd_vs_pr = (pr_usd - tkr_usd) * 100.0 / pr_usd if pr_usd > 0 else 0.0
     lines = [
-        f"## Unconstrained `raw` vs `prompt_only` vs `tkr` ({ps['tasks_n']} tasks, `k={ps['runs_per_mode']}`)",
+        f"## Prompting the agent vs. `tkr` ({ps['tasks_n']} tasks, {ps['runs_per_mode']} runs each)",
         "",
-        f"Updated `{ps['updated']}` on `{ps['model']}` — zero pipe/redirect bans, 0 extra prompt tokens for `tkr`, cache-aware Sonnet 4 pricing (`5×` output weight).",
+        f"Compares bare commands (`raw`), telling the agent to filter output itself with `jq`/`grep`/`head` (`prompt_only`), and `tkr` with no extra prompt instructions. Updated `{ps['updated']}` on `{ps['model']}`; cost uses cache-aware Claude Sonnet 4 pricing (5× output weight).",
         "",
-        f"**`tkr` saved {pct_str(raw_tok, tkr_tok)} tokens / {signed_pct_saved(raw_usd, tkr_usd)} est. USD vs `raw`** "
-        f"and **{pct_str(pr_tok, tkr_tok)} tokens / {signed_pct_saved(pr_usd, tkr_usd)} est. USD vs `prompt_only`** "
-        f"({non_neg}/{ps['tasks_n']} non-negative: {ps['wins']} wins, {ps['ties']} ties, {ps['losses']} losses; "
-        f"Wilcoxon `n={ps['wilcoxon_n']}`, `p={ps['wilcoxon_p']:.4f}`).",
+        f"`tkr` cut tokens by **{pct_str(raw_tok, tkr_tok)}** and est. cost by **{usd_vs_raw:.1f}%** vs `raw`, "
+        f"and cut tokens by **{pct_str(pr_tok, tkr_tok)}** and est. cost by **{usd_vs_pr:.1f}%** vs `prompt_only` "
+        f"({ps['wins']} wins, {ps['ties']} ties, {ps['losses']} losses; Wilcoxon `n={ps['wilcoxon_n']}`, `p={ps['wilcoxon_p']:.4f}`).",
         "",
-        "| Mode | Total Tokens | Output Tokens (5×) | Est. Billed USD | Median Task USD | Turns | Failed Shells | Accuracy |",
+        "| Mode | Total Tokens | Output Tokens (5×) | Est. Cost (USD) | Median Task Cost | Turns | Failed Commands | Facts Correct |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for m in ("raw", "prompt_only", "tkr"):
@@ -404,21 +403,21 @@ def render_prompt_eval_summary(prompt_eval: dict[str, Any] | None) -> str:
         )
     lines.append("")
     lines.append(
-        "**Explore:** [Full per-task breakdown & shell traces (`reports/prompt_vs_tkr.md`)](./reports/prompt_vs_tkr.md)"
+        "[Per-task results and command logs (`reports/prompt_vs_tkr.md`)](./reports/prompt_vs_tkr.md)"
     )
     return "\n".join(lines)
 
 
 def render_nap_summary(nap_eval: dict[str, Any] | None) -> str:
     if not nap_eval:
-        return "_No NAP evaluation results found. Run `make nap` to generate them._"
+        return "_No accuracy check results found. Run `make nap` to generate them._"
     ns = _nap_stats(nap_eval)
     lines = [
-        f"## Next-Action Preservation Gate (CoACT NAP, {ns['total']} scenarios)",
+        f"## Same-action accuracy check ({ns['total']} scenarios)",
         "",
-        f"Updated `{ns['updated']}` on `{ns['model']}` at `temperature=0.0`.",
+        f"Checks whether the model picks the exact same next step after reading `tkr` output instead of raw output (`{ns['model']}`, `temperature=0.0`, updated `{ns['updated']}`).",
         "",
-        "| Scenarios | Exact Next-Action Match | Raw Observation Size | `tkr` Size (Cut) | Prompt Tokens (Cut) | Full Report |",
+        "| Scenarios | Exact Match | Raw Size | `tkr` Size (Cut) | Prompt Tokens (Cut) | Full Report |",
         "| ---: | ---: | ---: | ---: | ---: | :--- |",
         f"| {ns['total']} | **{ns['passed']}/{ns['total']} ({ns['pct']:.1f}%)** "
         f"| {ns['raw_bytes']:,} B | {ns['tkr_bytes']:,} B (**{pct_str(ns['raw_bytes'], ns['tkr_bytes'])}**) "
@@ -494,15 +493,17 @@ def render_agent_eval_table(eval_tasks: list[dict[str, Any]]) -> str:
     rtk_tok = agg["rtk"]["tokens"]
     tkr_tok = agg["tkr"]["tokens"]
 
+    rep_n = agg["tkr"]["rep"]
+    rep_word = "call" if rep_n == 1 else "calls"
     lines = [
-        f"## Full AI Agent Run (`raw` vs `rtk` vs `tkr`, {ae['tasks_n']} tasks)",
+        f"## Multi-turn coding tasks: `raw` vs. `rtk` vs. `tkr` ({ae['tasks_n']} tasks)",
         "",
-        f"**`tkr` saved {pct_str(raw_tok, tkr_tok)} total API tokens vs `raw`** ({tkr_tok:,} vs {raw_tok:,}) "
-        f"and used **{pct_str(rtk_tok, tkr_tok)} fewer than `rtk`** ({rtk_tok:,}) — "
-        f"**{pct_str(agg['tkr']['iso_raw'], agg['tkr']['iso_out'])} raw output cut**, "
-        f"**{agg['tkr']['rep']} repeated calls, {agg['tkr']['spills']} cut-off outputs**.",
+        f"`tkr` used **{pct_str(raw_tok, tkr_tok)} fewer total API tokens than `raw`** ({tkr_tok:,} vs {raw_tok:,}) "
+        f"and **{pct_str(rtk_tok, tkr_tok)} fewer than `rtk`** ({rtk_tok:,}), "
+        f"with **{pct_str(agg['tkr']['iso_raw'], agg['tkr']['iso_out'])}** smaller command output, "
+        f"{rep_n} repeated {rep_word}, and {agg['tkr']['spills']} cut-off outputs.",
         "",
-        "| Mode | Total API Tokens (vs `raw`) | Output Cut | Turns | Commands | Repeated | Failed | Cut-off | Accuracy |",
+        "| Mode | Total API Tokens (vs `raw`) | Output Cut | Turns | Commands | Repeated | Failed | Cut-off | Facts Correct |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for m in ("raw", "rtk", "tkr"):
@@ -519,7 +520,7 @@ def render_agent_eval_table(eval_tasks: list[dict[str, Any]]) -> str:
         )
     lines.append("")
     lines.append(
-        "**Explore:** [Full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md) · "
+        "[Full run logs (`reports/agent_eval.md`)](./reports/agent_eval.md) · "
         "[Per-tool reports below](#browse-by-tool) · [Back to `README.md`](./README.md)"
     )
     return "\n".join(lines)
@@ -566,33 +567,30 @@ def render_readme_prompt_and_nap(
     if prompt_eval:
         ps = _prompt_eval_stats(prompt_eval)
         a = ps["agg"]
-        non_neg = ps["wins"] + ps["ties"]
-        tok_vs_raw = pct_str(a["raw"]["tokens"], a["tkr"]["tokens"])
         usd_vs_raw = (
             f"{(a['raw']['usd'] - a['tkr']['usd']) * 100.0 / a['raw']['usd']:.1f}%"
             if a["raw"]["usd"] > 0
             else "0.0%"
         )
-        tok_vs_pr = pct_str(a["prompt_only"]["tokens"], a["tkr"]["tokens"])
         usd_vs_pr = (
             f"{(a['prompt_only']['usd'] - a['tkr']['usd']) * 100.0 / a['prompt_only']['usd']:.1f}%"
             if a["prompt_only"]["usd"] > 0
             else "0.0%"
         )
         bullets.append(
-            f"- **Unconstrained `raw` vs `prompt_only` vs `tkr` eval ({ps['tasks_n']} tasks, `k={ps['runs_per_mode']}`, zero pipe/redirect bans, 0 extra prompt tokens for `tkr`):** "
-            f"`tkr` cut **{tok_vs_raw} tokens / {usd_vs_raw} est. USD vs `raw`** "
-            f"(`{non_neg}/{ps['tasks_n']}` non-negative, Wilcoxon `p={ps['wilcoxon_p']:.4f}`, "
-            f"`{a['tkr']['facts_passed']}/{a['tkr']['facts_total']}` vs `{a['raw']['facts_passed']}/{a['raw']['facts_total']}` facts) "
-            f"and **{tok_vs_pr} tokens / {usd_vs_pr} est. USD vs steelmanned `prompt_only`** "
-            f"(`${a['tkr']['median_usd']:.4f}` vs `${a['prompt_only']['median_usd']:.4f}` median task USD, "
-            f"`{a['tkr']['turns']}` vs `{a['prompt_only']['turns']}` turns), with full wins, losses, and shell traces in [reports/prompt_vs_tkr.md](./reports/prompt_vs_tkr.md)."
+            f"- **Prompting the agent vs. `tkr` ({ps['tasks_n']} tasks, {ps['runs_per_mode']} runs each):** "
+            f"Compared bare commands (`raw`), telling the agent to filter output itself with `jq`/`grep`/`head` (`prompt_only`), and `tkr` with no extra prompt instructions. "
+            f"`tkr` lowered est. cost by **{usd_vs_raw} vs `raw`** and **{usd_vs_pr} vs `prompt_only`** "
+            f"(median `${a['tkr']['median_usd']:.4f}` vs `${a['prompt_only']['median_usd']:.4f}` per task, `p={ps['wilcoxon_p']:.4f}`, "
+            f"{a['tkr']['facts_passed']}/{a['tkr']['facts_total']} vs {a['raw']['facts_passed']}/{a['raw']['facts_total']} facts). "
+            f"[Full results](./reports/prompt_vs_tkr.md)."
         )
     if nap_eval:
         ns = _nap_stats(nap_eval)
         bullets.append(
-            f"- **Next-Action Preservation (CoACT NAP gate, {ns['passed']}/{ns['total']} = {ns['pct']:.0f}%):** "
-            f"[Read `reports/nap_eval.md`](./reports/nap_eval.md) (verifies `tkr` compaction preserves the exact immediate next action vs `raw` at `temperature=0.0`)."
+            f"- **Same-action check ({ns['passed']}/{ns['total']} = {ns['pct']:.0f}%):** "
+            f"Across {ns['total']} real outputs, the model picked the exact same next step from `tkr` output as from raw output while reading **{pct_str(ns['raw_tokens'], ns['tkr_tokens'])} fewer prompt tokens**. "
+            f"[Full results](./reports/nap_eval.md)."
         )
     return "\n".join(bullets)
 

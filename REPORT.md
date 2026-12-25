@@ -1,67 +1,67 @@
 # tokrim (`tkr`) Benchmark Report
 
-This page is **automatically synced** from committed JSON results under [`scripts/bench/results/`](./scripts/bench/results) by [`scripts/bench/sync_reports.py`](./scripts/bench/sync_reports.py) (zero LLMs, verified in CI with `make verify-reports`).
+This page is updated automatically from the saved JSON results in [`scripts/bench/results/`](./scripts/bench/results) using [`scripts/bench/sync_reports.py`](./scripts/bench/sync_reports.py) (checked in CI with `make verify-reports`).
 
-**How to read these numbers:**
-- **Est. Billed USD / Total API Tokens** measure full multi-turn AI sessions (including prompt caching, 5× output weight, retries, and extra turns).
-- **Next-Action Preservation (NAP)** checks whether compacted output preserves the exact immediate next action vs `raw` at `temperature=0.0`.
-- **Command Output Cuts** measure how much raw CLI text `tkr` removes before the model reads it (not total API invoice savings).
+**What each test measures:**
+- **Est. cost & total tokens:** Full multi-turn AI runs, including prompt caching, 5× output pricing, retries, and extra turns.
+- **Same-action check:** Whether the model chooses the exact same next step after reading `tkr` output instead of raw output.
+- **Command output cuts:** How much text `tkr` removes from raw command output before the agent reads it. This is not the same as total bill savings.
 
 ---
 
-## Overview (At a Glance)
+## Summary
 
 <!-- BEGIN:TKR_REPORT_OVERVIEW -->
 | Benchmark Suite | Scope | Headline `tkr` Result | Full Details |
 | :--- | :--- | :--- | :--- |
-| **Unconstrained `raw` vs `prompt_only` vs `tkr`** | 12 tasks (`k=3`, 0 prompt tax) | **80.4%** tokens / **61.3%** est. USD vs `raw`; **46.5%** est. USD vs `prompt_only` (`p=0.0059`) | [`reports/prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |
-| **Agent Eval (`raw` vs `rtk` vs `tkr`)** | 14 coding tasks (Gemini API) | **40.7%** vs `raw`, **60.2%** fewer than `rtk`, **0** cut-offs | [`reports/agent_eval.md`](./reports/agent_eval.md) |
-| **Next-Action Preservation (CoACT NAP)** | 20 decision scenarios (`temp=0.0`) | **20/20 (100.0%)** exact action match, **55.8%** prompt-token cut | [`reports/nap_eval.md`](./reports/nap_eval.md) |
-| **Deterministic CLI Output Cuts** | 83 real commands (15 tool groups) | **90.9%** combined output cut vs 4.8% `rtk` | [Tool breakdown below](#command-output-cuts) |
+| **vs. prompting the agent (`raw` / `prompt_only` / `tkr`)** | 12 tasks (3 runs each) | **61.3%** lower est. cost vs `raw`, **46.5%** lower vs `prompt_only` (`p=0.0059`) | [`reports/prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |
+| **vs. `rtk` on coding tasks (`raw` / `rtk` / `tkr`)** | 14 tasks (Gemini API) | **40.7%** fewer tokens vs `raw`, **60.2%** fewer than `rtk`, 0 cut-offs | [`reports/agent_eval.md`](./reports/agent_eval.md) |
+| **Same-action check (accuracy)** | 20 scenarios (`temp=0.0`) | **20/20 (100.0%)** exact match, **55.8%** fewer prompt tokens | [`reports/nap_eval.md`](./reports/nap_eval.md) |
+| **Single-command output cuts** | 83 commands (15 tools) | **90.9%** smaller output vs 4.8% `rtk` | [Breakdown below](#command-output-cuts) |
 <!-- END:TKR_REPORT_OVERVIEW -->
 
 ---
 
 <!-- BEGIN:TKR_PROMPT_EVAL_SUMMARY -->
-## Unconstrained `raw` vs `prompt_only` vs `tkr` (12 tasks, `k=3`)
+## Prompting the agent vs. `tkr` (12 tasks, 3 runs each)
 
-Updated `2026-12-25 13:43 UTC` on `gemini-3.1-flash-lite-preview` — zero pipe/redirect bans, 0 extra prompt tokens for `tkr`, cache-aware Sonnet 4 pricing (`5×` output weight).
+Compares bare commands (`raw`), telling the agent to filter output itself with `jq`/`grep`/`head` (`prompt_only`), and `tkr` with no extra prompt instructions. Updated `2026-12-25 13:43 UTC` on `gemini-3.1-flash-lite-preview`; cost uses cache-aware Claude Sonnet 4 pricing (5× output weight).
 
-**`tkr` saved 80.4% tokens / +61.3% est. USD vs `raw`** and **68.1% tokens / +46.5% est. USD vs `prompt_only`** (12/12 non-negative: 10 wins, 2 ties, 0 losses; Wilcoxon `n=10`, `p=0.0059`).
+`tkr` cut tokens by **80.4%** and est. cost by **61.3%** vs `raw`, and cut tokens by **68.1%** and est. cost by **46.5%** vs `prompt_only` (10 wins, 2 ties, 0 losses; Wilcoxon `n=10`, `p=0.0059`).
 
-| Mode | Total Tokens | Output Tokens (5×) | Est. Billed USD | Median Task USD | Turns | Failed Shells | Accuracy |
+| Mode | Total Tokens | Output Tokens (5×) | Est. Cost (USD) | Median Task Cost | Turns | Failed Commands | Facts Correct |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 318,373 (baseline) | 3,080 | $0.3201 (baseline) | $0.0148 | 62 | 7 | 28/33 |
 | `prompt_only` | 195,504 (+38.6%) | 3,456 | $0.2319 (+27.6%) | $0.0100 | 62 | 4 | 33/33 |
 | **`tkr`** | 62,416 (+80.4%) | 2,953 | $0.1240 (+61.3%) | $0.0083 | 58 | 3 | 32/33 |
 
-**Explore:** [Full per-task breakdown & shell traces (`reports/prompt_vs_tkr.md`)](./reports/prompt_vs_tkr.md)
+[Per-task results and command logs (`reports/prompt_vs_tkr.md`)](./reports/prompt_vs_tkr.md)
 <!-- END:TKR_PROMPT_EVAL_SUMMARY -->
 
 ---
 
 <!-- BEGIN:TKR_AGENT_EVAL_TABLE -->
-## Full AI Agent Run (`raw` vs `rtk` vs `tkr`, 14 tasks)
+## Multi-turn coding tasks: `raw` vs. `rtk` vs. `tkr` (14 tasks)
 
-**`tkr` saved 40.7% total API tokens vs `raw`** (128,683 vs 217,054) and used **60.2% fewer than `rtk`** (323,661) — **87.2% raw output cut**, **1 repeated calls, 0 cut-off outputs**.
+`tkr` used **40.7% fewer total API tokens than `raw`** (128,683 vs 217,054) and **60.2% fewer than `rtk`** (323,661), with **87.2%** smaller command output, 1 repeated call, and 0 cut-off outputs.
 
-| Mode | Total API Tokens (vs `raw`) | Output Cut | Turns | Commands | Repeated | Failed | Cut-off | Accuracy |
+| Mode | Total API Tokens (vs `raw`) | Output Cut | Turns | Commands | Repeated | Failed | Cut-off | Facts Correct |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `raw` | 217,054 (baseline) | 0.0% (baseline) | 44 | 56 | 1 | 1 | 13 | 31/35 |
 | `rtk` | 323,661 (**-49.1%**) | **12.3%** (1,615,510 B) | 57 | 56 | 2 | 4 | 12 | 32/35 |
 | `tkr` | 128,683 (**40.7%**) | **87.2%** (235,439 B) | 43 | 54 | 1 | 1 | 0 | 33/35 |
 
-**Explore:** [Full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md) · [Per-tool reports below](#browse-by-tool) · [Back to `README.md`](./README.md)
+[Full run logs (`reports/agent_eval.md`)](./reports/agent_eval.md) · [Per-tool reports below](#browse-by-tool) · [Back to `README.md`](./README.md)
 <!-- END:TKR_AGENT_EVAL_TABLE -->
 
 ---
 
 <!-- BEGIN:TKR_NAP_SUMMARY -->
-## Next-Action Preservation Gate (CoACT NAP, 20 scenarios)
+## Same-action accuracy check (20 scenarios)
 
-Updated `2026-12-25` on `gemini-3.1-flash-lite-preview` at `temperature=0.0`.
+Checks whether the model picks the exact same next step after reading `tkr` output instead of raw output (`gemini-3.1-flash-lite-preview`, `temperature=0.0`, updated `2026-12-25`).
 
-| Scenarios | Exact Next-Action Match | Raw Observation Size | `tkr` Size (Cut) | Prompt Tokens (Cut) | Full Report |
+| Scenarios | Exact Match | Raw Size | `tkr` Size (Cut) | Prompt Tokens (Cut) | Full Report |
 | ---: | ---: | ---: | ---: | ---: | :--- |
 | 20 | **20/20 (100.0%)** | 39,572 B | 20,337 B (**48.6%**) | 18,729 → 8,269 (**55.8%**) | [`reports/nap_eval.md`](./reports/nap_eval.md) |
 <!-- END:TKR_NAP_SUMMARY -->

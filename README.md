@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="#install">Install</a> &bull;
-  <a href="#proof-not-promises">Proof</a> &bull;
+  <a href="#benchmarks">Benchmarks</a> &bull;
   <a href="#supported-tools">Tools</a> &bull;
   <a href="#questions">FAQ</a> &bull;
   <a href="./REPORT.md">Reports</a>
@@ -28,13 +28,13 @@
 
 Coding agents waste your token limit on passing tests, repeated compiler errors, bot comments, and raw web pages. **tokrim** (`tkr`) sits in front of 49 common tools, strips the clutter on your machine, and keeps what your agent actually needs: errors, line numbers, code, diffs, and valid JSON.
 
-No account. No proxy server. No extra AI calls. No telemetry. Pure MIT.
+Runs locally on your machine. No account, no proxy server, no extra AI calls, and no telemetry. MIT licensed.
 
 ---
 
-## Proof, not promises
+## Benchmarks
 
-We tested `tkr` head-to-head against both bare commands (`raw`) and `rtk` on real tasks and real command output:
+We tested `tkr` against bare commands (`raw`), prompt-only filtering, and `rtk` on real tasks and real command output:
 
 <!-- BEGIN:TKR_README_AGENT_EVAL -->
 | 14 real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |
@@ -47,8 +47,8 @@ We tested `tkr` head-to-head against both bare commands (`raw`) and `rtk` on rea
 <!-- END:TKR_README_AGENT_EVAL -->
 - **Latest head-to-head (`rtk 1.4.0` vs `tkr 1.7.0`, 36 identical commands):** `tkr` cut **77.9%** vs `rtk` **36.2%** (**65.3% smaller output**) and kept **52/55 facts** vs `rtk` **49/55**. [Read the report](./reports/agents/GEMINI_HELIUM_TEST.md) or [inspect the raw log](./reports/agents/GEMINI_HELIUM_LOG.md).
 <!-- BEGIN:TKR_README_PROMPT_AND_NAP -->
-- **Unconstrained `raw` vs `prompt_only` vs `tkr` eval (12 tasks, `k=3`, zero pipe/redirect bans, 0 extra prompt tokens for `tkr`):** `tkr` cut **80.4% tokens / 61.3% est. USD vs `raw`** (`12/12` non-negative, Wilcoxon `p=0.0059`, `32/33` vs `28/33` facts) and **68.1% tokens / 46.5% est. USD vs steelmanned `prompt_only`** (`$0.0083` vs `$0.0100` median task USD, `58` vs `62` turns), with full wins, losses, and shell traces in [reports/prompt_vs_tkr.md](./reports/prompt_vs_tkr.md).
-- **Next-Action Preservation (CoACT NAP gate, 20/20 = 100%):** [Read `reports/nap_eval.md`](./reports/nap_eval.md) (verifies `tkr` compaction preserves the exact immediate next action vs `raw` at `temperature=0.0`).
+- **Prompting the agent vs. `tkr` (12 tasks, 3 runs each):** Compared bare commands (`raw`), telling the agent to filter output itself with `jq`/`grep`/`head` (`prompt_only`), and `tkr` with no extra prompt instructions. `tkr` lowered est. cost by **61.3% vs `raw`** and **46.5% vs `prompt_only`** (median `$0.0083` vs `$0.0100` per task, `p=0.0059`, 32/33 vs 28/33 facts). [Full results](./reports/prompt_vs_tkr.md).
+- **Same-action check (20/20 = 100%):** Across 20 real outputs, the model picked the exact same next step from `tkr` output as from raw output while reading **55.8% fewer prompt tokens**. [Full results](./reports/nap_eval.md).
 <!-- END:TKR_README_PROMPT_AND_NAP -->
 - **Full command-output report:** [Open `REPORT.md`](./REPORT.md) or [jump to the full table](#full-benchmark-and-switching-from-rtk).
 
@@ -126,9 +126,9 @@ tkr init --remove            # cleanly remove tkr rules
 tkr completions --install    # turn on Tab completion (bash, zsh, fish, PowerShell)
 tkr doctor                   # check PATH, hooks, completions, and high recall-rate warnings
 tkr doctor --fix             # repair stale rules, rtk exclusions, and completions
-tkr discover --replay        # replay your past local sessions offline ($0, 24 KB delivered + resend-weighted cap)
-tkr outline <file...>        # extract symbol declarations with exact line numbers for targeted reads
-tkr map [dir]                # print a bounded (<= 4 KB) noise-pruned repository symbol map
+tkr discover --replay        # check what tkr would have saved on your past sessions (offline, free)
+tkr outline <file...>        # list functions and types with line numbers for targeted reads
+tkr map [dir]                # print a compact map of files and symbols in a repo
 tkr update                   # upgrade tkr and refresh saved rules and completions
 ```
 
@@ -214,7 +214,7 @@ Run `tkr stats` anytime to see real numbers from your own machine:
 
 Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` by default (override with `--rate <preset|$/1M>`, e.g. `sonnet`, `helium`, `opus`, `haiku`). Supports `--tool <name>`, `--since <window>`, `--rate <preset|$/1M>`, `--share`, `--json`, `--no-color`, and `--reset`.
 
-Export a shareable PNG or SVG card anytime (PNG is default and saves to `tkr-stats.png`, auto-numbering if it already exists; uses local `rsvg-convert`, `magick`, `inkscape`, or `convert` with zero extra dependencies):
+Export a shareable PNG or SVG card anytime (PNG is default and saves to `tkr-stats.png`, auto-numbering if it already exists; uses local `rsvg-convert`, `magick`, `inkscape`, or `convert`):
 
 ```bash
 tkr stats --card --rate helium
@@ -228,11 +228,11 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 
 **Why `rtk` users switch:**
 - **Single license, single binary:** `tokrim` is 100% MIT. No separate BUSL-1.1 proxy or engine tier, and no commercial upsell banners in `tkr stats`.
-- **Zero telemetry:** nothing leaves your machine, not even opt-in metrics.
+- **No telemetry:** nothing leaves your machine, not even opt-in metrics.
 - **Full recovery on every trim:** failing `pytest` `print()` output stays visible, and every shortened run links directly to its full `.raw` file.
 - **You likely do not need both:** `tkr` already covers 49 common tools (52 commands). If there is a command you rely on that `tkr` does not support yet, [open an issue](https://github.com/devxdh/tokrim/issues/new) and we will do our best to add it. Still want both installed? Run `tkr init --exclude-rtk` so they do not wrap the same commands twice.
 
-*Note on methodology and real bills:* **Command output cut** measures how much text `tkr` removes before your agent reads it — it is **not** your total API invoice cut. In mixed coding sessions where built-in `Read`, `Edit`, and `Grep` dominate, any CLI hook only sees the shell/MCP/web slice (and prompt-cached history is already ~90% discounted, so avoiding extra turns matters more than trimming tiny outputs). `tkr` handles this by leaving small/low-ROI outputs raw, covering large (`>= 4 KB`) uncovered Bash scripts plus MCP/`WebFetch` via `PostToolUse`, reporting a realistic 24 KB-capped `Delivered*` line in `tkr stats`, and letting you measure your own exact ceiling offline for `$0` with `tkr discover --replay`.
+*How to read these numbers:* Cutting command output by 90% does not cut your whole AI bill by 90%. In sessions spent mostly reading and editing files, `tkr` only trims the terminal, web, and MCP parts—and leaves small outputs untouched so it never gets in the way. Run `tkr discover --replay` to check what it would have saved on your own past sessions, offline and free.
 
 <!-- BEGIN:TKR_README_BENCH_TABLE -->
 <details>
@@ -309,10 +309,10 @@ Prefix a command with `TOKRIM_BYPASS=1` or run the bare command directly.
 | Variable | Default | What it does |
 | :--- | :--- | :--- |
 | `TOKRIM_BYPASS` | off | Set to `1` to pass raw output through untouched. |
-| `TOKRIM_MIN_BYTES` | hook floor (`1536` low-ROI) | Minimum raw byte size before compaction triggers (e.g. `4096` or `0`). |
+| `TOKRIM_MIN_BYTES` | `1536` (in hook mode) | Minimum output size in bytes before trimming triggers (e.g. `4096` or `0`). |
 | `TOKRIM_MAX_BYTES` | `20480` | Soft limit (20 KB) before large outputs are shortened and backed up. |
 | `TOKRIM_SPILL_DIR` | system temp dir | Custom folder for `.raw` backup files. |
-| `TOKRIM_REDACT` | on | Set to `0` to disable deterministic credential and PEM private-key redaction. |
+| `TOKRIM_REDACT` | on | Set to `0` to turn off automatic secret and private-key redaction. |
 | `TOKRIM_STRIP_BOT_FOOTERS` | off | Set to `1` to strip repeated promo footers from bots like CodeRabbit and Dosu. |
 | `TOKRIM_NO_UPDATE_CHECK` | off | Set to `1` (or `NO_UPDATE_NOTIFIER=1` / `CI=true`) to silence update notices. |
 
