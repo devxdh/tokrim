@@ -266,12 +266,18 @@ pub fn handle_antigravity_invalidate(val: &Value) -> usize {
 fn load_antigravity_truncated_output(raw: &str) -> Option<String> {
     const PREFIX: &str = "The tool's output was truncated due to being too long. You can find the full output in a file at file://";
     let rest = raw.strip_prefix(PREFIX)?;
-    let path_str = rest
+    let mut path_str = rest
         .split(|c: char| c.is_whitespace() || c == '\n' || c == '\r')
         .next()?
         .trim_end_matches('.');
-    // Only trust Antigravity's own generated step output files.
-    if !path_str.contains("/.system_generated/steps/") || !path_str.ends_with("/output.txt") {
+    // Handle Windows `file:///C:/...` URIs (strip the leading `/` before the drive letter).
+    let bytes = path_str.as_bytes();
+    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
+        path_str = &path_str[1..];
+    }
+    // Only trust Antigravity's own generated step output files (cross-platform slash check).
+    let normalized = path_str.replace('\\', "/");
+    if !normalized.contains("/.system_generated/steps/") || !normalized.ends_with("/output.txt") {
         return None;
     }
     let meta = std::fs::metadata(path_str).ok()?;
