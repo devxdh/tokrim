@@ -1332,3 +1332,59 @@ fn pi_init_rules_extension_dry_run_idempotency_and_remove() {
 
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn init_remove_cleans_powershell_completions_block_with_crlf() {
+    use std::process::Command;
+
+    let home = crate::common::temp_dir("init-remove-pwsh");
+    let prof = if cfg!(windows) {
+        home.join("Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1")
+    } else {
+        home.join(".config/powershell/Microsoft.PowerShell_profile.ps1")
+    };
+    fs::create_dir_all(prof.parent().unwrap()).unwrap();
+    let original = "# user header\r\n\r\n# >>> tokrim completions >>>\r\nRegister-ArgumentCompleter -Native -CommandName tkr -ScriptBlock {}\r\n# <<< tokrim completions <<<\r\n\r\n# user footer\r\n";
+    fs::write(&prof, original).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    // Single-agent remove leaves shared shell completions alone.
+    let st_single = Command::new(bin)
+        .args(["init", "--agy", "--remove"])
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env_remove("PROFILE")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .status()
+        .unwrap();
+    assert!(st_single.success());
+    assert!(
+        fs::read_to_string(&prof)
+            .unwrap()
+            .contains("# >>> tokrim completions >>>")
+    );
+
+    // Full `tkr init --remove` strips the tagged block cleanly while keeping user lines.
+    let st_all = Command::new(bin)
+        .args(["init", "--remove"])
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env_remove("PROFILE")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .status()
+        .unwrap();
+    assert!(st_all.success());
+    let after = fs::read_to_string(&prof).unwrap();
+    assert!(
+        !after.contains("# >>> tokrim completions >>>"),
+        "block remained:\n{after}"
+    );
+    assert!(
+        !after.contains("# <<< tokrim completions <<<"),
+        "end marker remained:\n{after}"
+    );
+    assert!(after.contains("# user header"), "header lost:\n{after}");
+    assert!(after.contains("# user footer"), "footer lost:\n{after}");
+
+    let _ = fs::remove_dir_all(&home);
+}

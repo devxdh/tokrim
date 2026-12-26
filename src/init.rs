@@ -234,6 +234,8 @@ pub fn run_init(args: &[String]) -> i32 {
         return 1;
     };
 
+    let remove_shell_completions = remove_rules && (select_all || explicit.is_empty());
+
     let targets: Vec<AgentTarget> = if select_all {
         AgentTarget::all().to_vec()
     } else if !explicit.is_empty() {
@@ -252,7 +254,7 @@ pub fn run_init(args: &[String]) -> i32 {
             .collect()
     };
 
-    if targets.is_empty() && !exclude_rtk {
+    if targets.is_empty() && !exclude_rtk && !remove_shell_completions {
         if upgrade_existing {
             return 0;
         }
@@ -392,6 +394,36 @@ pub fn run_init(args: &[String]) -> i32 {
                         return 1;
                     }
                 }
+            }
+        }
+        if remove_shell_completions {
+            let mut removed_any = !targets.is_empty();
+            for shell in ["bash", "zsh", "fish", "powershell"] {
+                match crate::completions::remove_for_shell(shell, dry_run) {
+                    Ok(Some(cp)) => {
+                        removed_any = true;
+                        if dry_run {
+                            println!(
+                                "[dry-run] would remove {} completions ({})",
+                                shell,
+                                cp.display()
+                            );
+                        } else {
+                            println!("[removed] {} completions ({})", shell, cp.display());
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        eprintln!("tkr init: failed to remove {} completions: {}", shell, e);
+                        return 1;
+                    }
+                }
+            }
+            if !removed_any && !exclude_rtk {
+                println!(
+                    "No installed agent config directories found in {}. Run `tkr init --all` or specify e.g. `--agy`, `--claude`, `--codex`.",
+                    home.display()
+                );
             }
         }
         return 0;
@@ -1056,7 +1088,7 @@ fn print_help() {
            --hook             Also install automatic command-rewrite hooks/plugins\n  \
            --exclude-rtk      Add tkr-owned tools to rtk's [hooks].exclude_commands\n  \
            --upgrade-existing Refresh rules/hooks only for already-configured agents\n  \
-           --remove           Remove version-tagged tkr rules and hooks\n  \
+           --remove           Remove version-tagged tkr rules, hooks, and shell completions\n  \
            --code-mode        Also add agent-agnostic Code Mode efficiency rules\n  \
            --yes, -y          Skip confirmation prompts\n  \
            --dry-run          Preview changes without writing files"

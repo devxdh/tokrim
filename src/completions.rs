@@ -276,21 +276,30 @@ fn remove_tagged_block(path: &Path, dry_run: bool) -> Result<bool, String> {
         return Ok(false);
     };
     let mut end = start + end_rel + ZSH_BLOCK_END.len();
-    if existing[end..].starts_with('\n') {
+    if existing[end..].starts_with("\r\n") {
+        end += 2;
+    } else if existing[end..].starts_with('\n') {
         end += 1;
     }
     if dry_run {
         return Ok(true);
     }
     let mut updated = String::with_capacity(existing.len());
-    updated.push_str(existing[..start].trim_end_matches('\n'));
-    let rest = existing[end..].trim_start_matches('\n');
+    updated.push_str(existing[..start].trim_end_matches(['\r', '\n']));
+    let rest = existing[end..].trim_start_matches(['\r', '\n']);
     if !updated.is_empty() && !rest.is_empty() {
-        updated.push('\n');
-        updated.push('\n');
+        let sep = if existing.contains("\r\n") {
+            "\r\n\r\n"
+        } else {
+            "\n\n"
+        };
+        updated.push_str(sep);
     }
     updated.push_str(rest);
     if !updated.is_empty() && !updated.ends_with('\n') {
+        if existing.contains("\r\n") {
+            updated.push('\r');
+        }
         updated.push('\n');
     }
     init::rules::write_file_atomic(path, updated.as_bytes())
@@ -411,6 +420,33 @@ pub fn install_for_shell(shell: &str, dry_run: bool) -> Result<PathBuf, String> 
     }
 }
 
+fn powershell_profile_candidates(home: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(p) = completion_path("powershell", home) {
+        paths.push(p);
+    }
+    if cfg!(windows) {
+        for dir in ["PowerShell", "WindowsPowerShell"] {
+            let candidate = home
+                .join("Documents")
+                .join(dir)
+                .join("Microsoft.PowerShell_profile.ps1");
+            if !paths.contains(&candidate) {
+                paths.push(candidate);
+            }
+        }
+    } else {
+        let candidate = home
+            .join(".config")
+            .join("powershell")
+            .join("Microsoft.PowerShell_profile.ps1");
+        if !paths.contains(&candidate) {
+            paths.push(candidate);
+        }
+    }
+    paths
+}
+
 /// Removes the user-level completion file (or tagged profile block) for `shell` if present.
 pub fn remove_for_shell(shell: &str, dry_run: bool) -> Result<Option<PathBuf>, String> {
     let Some(home) = init::home_dir() else {
@@ -420,11 +456,13 @@ pub fn remove_for_shell(shell: &str, dry_run: bool) -> Result<Option<PathBuf>, S
         return Ok(None);
     };
     if matches!(shell.to_ascii_lowercase().as_str(), "powershell" | "pwsh") {
-        return if remove_tagged_block(&path, dry_run)? {
-            Ok(Some(path))
-        } else {
-            Ok(None)
-        };
+        let mut first_removed: Option<PathBuf> = None;
+        for candidate in powershell_profile_candidates(&home) {
+            if remove_tagged_block(&candidate, dry_run)? && first_removed.is_none() {
+                first_removed = Some(candidate);
+            }
+        }
+        return Ok(first_removed);
     }
     let mut removed = false;
     if path.exists() {
