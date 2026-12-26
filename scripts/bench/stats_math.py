@@ -147,13 +147,41 @@ def exact_sign_test(wins: int, losses: int) -> float:
 
 
 # Approximate per-1M-token prices (USD): (uncached_input, cache_write, cache_read, output).
+# Legacy keys ("claude-sonnet", "claude-opus") preserve Sonnet 4 / Opus 4 reference pricing
+# for historical comparison; versioned 5.x keys reflect late-2026 Anthropic API pricing.
 MODEL_BILLING_RATES: dict[str, tuple[float, float, float, float]] = {
     "claude-sonnet": (3.00, 3.75, 0.30, 15.00),
     "claude-opus": (15.00, 18.75, 1.50, 75.00),
+    "claude-sonnet-5.6": (2.00, 2.50, 0.10, 10.00),
+    "claude-opus-5.6": (4.00, 5.00, 0.20, 20.00),
+    "claude-sonnet-5.5": (2.00, 2.50, 0.10, 10.00),
+    "claude-opus-5.5": (4.00, 5.00, 0.20, 20.00),
     "claude-haiku": (0.80, 1.00, 0.08, 4.00),
     "gemini-flash": (0.10, 0.10, 0.025, 0.40),
     "gemini-pro": (1.25, 1.25, 0.3125, 10.00),
 }
+
+
+def resolve_model_rate_key(model: str) -> str:
+    """Maps a provider model ID to its billing rate key in `MODEL_BILLING_RATES`."""
+    m = model.lower()
+    if "gemini" in m:
+        return "gemini-pro" if "pro" in m else "gemini-flash"
+    if "opus" in m:
+        if "5-6" in m or "5.6" in m:
+            return "claude-opus-5.6"
+        if "5-5" in m or "5.5" in m:
+            return "claude-opus-5.5"
+        return "claude-opus"
+    if "sonnet" in m:
+        if "5-6" in m or "5.6" in m:
+            return "claude-sonnet-5.6"
+        if "5-5" in m or "5.5" in m:
+            return "claude-sonnet-5.5"
+        return "claude-sonnet"
+    if "haiku" in m:
+        return "claude-haiku"
+    return "claude-sonnet"
 
 
 def estimate_billed_usd(

@@ -394,25 +394,37 @@ def compute_turn_billed_usd(
 ) -> float:
     """Computes cache-aware billed USD from per-turn prompt/output token counts.
 
-    Models standard prefix prompt caching (Anthropic/OpenAI/Gemini):
-    - Turn 1: full prompt is cache-written (1.25x on Claude, 1x on Gemini).
-    - Turn k>1: shared prefix `min(prev_prompt, cur_prompt)` is cache-read (0.1x on Claude, 0.25x on Gemini),
-      and only newly appended tool/assistant tokens `max(0, cur_prompt - prev_prompt)` are cache-written.
-    - Output tokens (`candidate + thought`) are billed at full output rate (5x on Claude Sonnet).
+    When a turn dict includes real provider-reported cache fields
+    (`cache_read_tokens`, `cache_write_tokens`, or `uncached_input_tokens`),
+    those exact counts are used directly. Otherwise falls back to prefix-caching
+    simulation (Turn 1 cache-writes the prompt; later turns cache-read the
+    shared prefix `min(prev_prompt, cur_prompt)` and cache-write the delta).
     """
     total_usd = 0.0
     prev_prompt = 0
     for u in turn_usages:
         cur_prompt = int(u.get("prompt_tokens", 0))
         out_toks = int(u.get("candidate_tokens", 0)) + int(u.get("thought_tokens", 0))
-        if prev_prompt == 0:
-            cache_read = 0
-            cache_write = cur_prompt
+        if (
+            "cache_read_tokens" in u
+            or "cache_write_tokens" in u
+            or "uncached_input_tokens" in u
+        ):
+            cache_read = int(u.get("cache_read_tokens", 0))
+            cache_write = int(u.get("cache_write_tokens", 0))
+            uncached_in = int(
+                u.get("uncached_input_tokens", max(0, cur_prompt - cache_read - cache_write))
+            )
         else:
-            cache_read = min(prev_prompt, cur_prompt)
-            cache_write = max(0, cur_prompt - prev_prompt)
+            uncached_in = 0
+            if prev_prompt == 0:
+                cache_read = 0
+                cache_write = cur_prompt
+            else:
+                cache_read = min(prev_prompt, cur_prompt)
+                cache_write = max(0, cur_prompt - prev_prompt)
         total_usd += stats_math.estimate_billed_usd(
-            uncached_input=0,
+            uncached_input=uncached_in,
             cache_write=cache_write,
             cache_read=cache_read,
             output_tokens=out_toks,
@@ -591,16 +603,16 @@ def run_single_task(
     output_tokens = candidate_tokens + thought_tokens
     total_tokens = sum(u["total_tokens"] for u in turn_usages)
 
-    m_lower = model.lower()
-    provider_rate_key = (
-        "gemini-pro" if "pro" in m_lower
-        else "gemini-flash" if "gemini" in m_lower
-        else "claude-opus" if "opus" in m_lower
-        else "claude-haiku" if "haiku" in m_lower
-        else "claude-sonnet"
-    )
+    provider_rate_key = stats_math.resolve_model_rate_key(model)
     provider_usd = compute_turn_billed_usd(turn_usages, provider_rate_key)
     sonnet_cached_usd = compute_turn_billed_usd(turn_usages, "claude-sonnet")
+    has_provider_cache = any(
+        "cache_read_tokens" in u or "cache_write_tokens" in u or "uncached_input_tokens" in u
+        for u in turn_usages
+    )
+    cache_read_tokens = sum(int(u.get("cache_read_tokens", 0)) for u in turn_usages)
+    cache_write_tokens = sum(int(u.get("cache_write_tokens", 0)) for u in turn_usages)
+    uncached_input_tokens = sum(int(u.get("uncached_input_tokens", 0)) for u in turn_usages)
 
     expected = task.get("expected_facts", [])
     lower_ans = final_answer.lower()
@@ -613,6 +625,10 @@ def run_single_task(
         "prompt_tokens": prompt_tokens,
         "output_tokens": output_tokens,
         "total_tokens": total_tokens,
+        "cache_accounting": "provider" if has_provider_cache else "simulated",
+        "uncached_input_tokens": uncached_input_tokens,
+        "cache_write_tokens": cache_write_tokens,
+        "cache_read_tokens": cache_read_tokens,
         "provider_usd": round(provider_usd, 6),
         "sonnet_cached_usd": round(sonnet_cached_usd, 6),
         "shell_calls_count": len(shell_calls),
@@ -773,8 +789,8 @@ def render_markdown(report: dict[str, Any]) -> str:
             "1. **No artificial handicaps:** Every mode had full shell access (`| grep`, `--jq`, `--stat`, `python3 -c`, `/tmp` redirects). `tkr` used the real compiled `tkr hook claude` (`PreToolUse`, `TOKRIM_HOOK=1`) + `tkr hook post` (`PostToolUse`) binaries.",
             "2. **Model caveat:** This run used `" + f"{provider}:{model}" + "`. Frontier coding models (Claude Opus/Sonnet, GPT-5.x) write better one-liner `jq`/`grep` filters than lightweight models, so `prompt_only` may close part of the gap on frontier harnesses. Anyone can reproduce on frontier models with one command:",
             "   ```bash",
-            "   ANTHROPIC_API_KEY=... python3 scripts/bench/prompt_baseline_eval.py --provider anthropic --model claude-sonnet-4-20250514 --runs 3",
-            "   OPENAI_API_KEY=...    python3 scripts/bench/prompt_baseline_eval.py --provider openai --model gpt-4.1 --runs 3",
+            "   ANTHROPIC_API_KEY=... python3 scripts/bench/prompt_baseline_eval.py --provider anthropic --model claude-sonnet-5-6 --runs 3 --out-dir /tmp/peval-claude",
+            "   OPENAI_API_KEY=...    python3 scripts/bench/prompt_baseline_eval.py --provider openai --model gpt-4.1 --runs 3 --out-dir /tmp/peval-openai",
             "   ```",
             "3. **Billing model:** Because prompt-cache read tokens are billed at ~0.1× while output tokens cost 5× on Claude Sonnet 4 (`$3 / $3.75 / $0.30 / $15` per 1M), the USD column models turn-by-turn prefix caching and weights output tokens at 5× so extra turns or verbose filter generation cannot hide behind raw byte counts.",
             "",
@@ -821,6 +837,14 @@ def merge_task_results(
     return [by_id[t["id"]] for t in task_defs if t["id"] in by_id]
 
 
+def resolve_output_paths(out_dir: str) -> tuple[Path, Path, Path, bool]:
+    """Resolves `(json_dir, json_path, md_path, is_custom)` for canonical or isolated runs."""
+    if out_dir:
+        d = Path(out_dir)
+        return d, d / "results.json", d / "prompt_vs_tkr.md", True
+    return OUT_DIR, OUT_JSON, OUT_MD, False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Run unconstrained goal-oriented raw vs prompt_only vs tkr benchmark."
@@ -830,9 +854,17 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--tkr", type=Path, default=DEFAULT_TKR_BIN)
     parser.add_argument("--task", default="", help="Optional comma-separated task IDs (merges into saved results)")
+    parser.add_argument(
+        "--out-dir",
+        default="",
+        help="Write results.json and prompt_vs_tkr.md to a custom directory without touching committed reports",
+    )
+    parser.add_argument("--skip-sync", action="store_true", help="Skip updating REPORT.md and README.md")
     parser.add_argument("--parallel-modes", action="store_true")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+
+    out_dir_path, out_json_path, out_md_path, is_custom_out = resolve_output_paths(args.out_dir)
 
     if not args.tkr.is_file():
         print(f"error: release binary not found at {args.tkr}; run `make build` first", file=sys.stderr)
@@ -869,15 +901,15 @@ def main() -> int:
         return 2
 
     saved_by_id: dict[str, dict[str, Any]] = {}
-    if (args.resume or selected_ids) and OUT_JSON.is_file():
+    if (args.resume or selected_ids) and out_json_path.is_file():
         try:
-            prev = json.loads(OUT_JSON.read_text(encoding="utf-8"))
+            prev = json.loads(out_json_path.read_text(encoding="utf-8"))
             for item in prev.get("tasks", []):
                 saved_by_id[item["id"]] = item
         except Exception:
             pass
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir_path.mkdir(parents=True, exist_ok=True)
     completed: list[dict[str, Any]] = []
 
     for task in selected_tasks:
@@ -925,7 +957,7 @@ def main() -> int:
             "runs_per_mode": args.runs,
             "tasks": merged_now,
         }
-        OUT_JSON.write_text(json.dumps(partial, indent=2) + "\n", encoding="utf-8")
+        out_json_path.write_text(json.dumps(partial, indent=2) + "\n", encoding="utf-8")
 
     final_tasks = merge_task_results(completed, saved_by_id, TASKS) if selected_ids else completed
     report = {
@@ -935,12 +967,13 @@ def main() -> int:
         "runs_per_mode": args.runs,
         "tasks": final_tasks,
     }
-    OUT_JSON.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    OUT_MD.write_text(render_markdown(report), encoding="utf-8")
-    print(f"\n[prompt-eval] wrote {OUT_MD} and {OUT_JSON} ({len(final_tasks)} tasks total)")
-    import sync_reports  # noqa: PLC0415
+    out_json_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    out_md_path.write_text(render_markdown(report), encoding="utf-8")
+    print(f"\n[prompt-eval] wrote {out_md_path} and {out_json_path} ({len(final_tasks)} tasks total)")
+    if not is_custom_out and not args.skip_sync:
+        import sync_reports  # noqa: PLC0415
 
-    sync_reports.sync_all(check_only=False)
+        sync_reports.sync_all(check_only=False)
     return 0
 
 

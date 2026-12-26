@@ -252,6 +252,81 @@ class PromptBaselineEvalTests(unittest.TestCase):
         merged = pe.merge_task_results(fresh, saved, defs)
         self.assertEqual(merged, [{"id": "a", "v": 1}, {"id": "b", "v": 2}, {"id": "c", "v": 1}])
 
+    def test_provider_cache_fields_override_simulation_and_out_dir(self) -> None:
+        import prompt_baseline_eval as pe
+
+        # Real provider cache counts: 1k uncached ($2/M), 4k cache_write ($2.50/M), 20k cache_read ($0.10/M), 1k out ($10/M)
+        # = 0.002 + 0.010 + 0.002 + 0.010 = 0.024
+        usd = pe.compute_turn_billed_usd(
+            [
+                {
+                    "prompt_tokens": 25_000,
+                    "uncached_input_tokens": 1_000,
+                    "cache_write_tokens": 4_000,
+                    "cache_read_tokens": 20_000,
+                    "candidate_tokens": 1_000,
+                    "thought_tokens": 0,
+                }
+            ],
+            "claude-sonnet-5.6",
+        )
+        self.assertAlmostEqual(usd, 0.024, places=6)
+
+        jdir, jpath, mpath, is_custom = pe.resolve_output_paths("/tmp/peval-test")
+        self.assertTrue(is_custom)
+        self.assertEqual(jdir, Path("/tmp/peval-test"))
+        self.assertEqual(jpath, Path("/tmp/peval-test/results.json"))
+        self.assertEqual(mpath, Path("/tmp/peval-test/prompt_vs_tkr.md"))
+        _, c_json, c_md, c_custom = pe.resolve_output_paths("")
+        self.assertFalse(c_custom)
+        self.assertEqual(c_json, pe.OUT_JSON)
+        self.assertEqual(c_md, pe.OUT_MD)
+
+    def test_resolve_model_rate_key_and_anthropic_caching(self) -> None:
+        import agent_eval
+
+        self.assertEqual(stats_math.resolve_model_rate_key("claude-sonnet-5-6"), "claude-sonnet-5.6")
+        self.assertEqual(stats_math.resolve_model_rate_key("claude-opus-5-6"), "claude-opus-5.6")
+        self.assertEqual(stats_math.resolve_model_rate_key("claude-sonnet-5-5"), "claude-sonnet-5.5")
+        self.assertEqual(stats_math.resolve_model_rate_key("claude-opus-5-5"), "claude-opus-5.5")
+        self.assertEqual(stats_math.resolve_model_rate_key("claude-sonnet-4-20250514"), "claude-sonnet")
+        self.assertEqual(stats_math.resolve_model_rate_key("gemini-2.5-pro"), "gemini-pro")
+        self.assertEqual(stats_math.resolve_model_rate_key("gemini-3.1-flash-lite-preview"), "gemini-flash")
+
+        captured: dict[str, object] = {}
+
+        def fake_post(url: str, headers: dict[str, str], payload: dict[str, object]) -> dict[str, object]:
+            captured["url"] = url
+            captured["payload"] = payload
+            return {
+                "usage": {
+                    "input_tokens": 120,
+                    "cache_creation_input_tokens": 800,
+                    "cache_read_input_tokens": 4000,
+                    "output_tokens": 50,
+                },
+                "content": [{"type": "text", "text": "done"}],
+            }
+
+        orig_messages = [{"role": "user", "content": "check repo"}]
+        with mock.patch.object(agent_eval, "_http_post_json", side_effect=fake_post):
+            res = agent_eval.call_llm_turn(
+                "anthropic", "sk-test", "https://api.anthropic.com", "claude-sonnet-5-6", "sys prompt", orig_messages
+            )
+
+        # Caller's original message list is never mutated.
+        self.assertEqual(orig_messages, [{"role": "user", "content": "check repo"}])
+        payload = captured["payload"]
+        assert isinstance(payload, dict)
+        self.assertEqual(payload["system"][0]["cache_control"], {"type": "ephemeral"})
+        self.assertEqual(payload["messages"][0]["content"][0]["cache_control"], {"type": "ephemeral"})
+        # Total prompt tokens sum uncached + cache_write + cache_read.
+        self.assertEqual(res["usage"]["prompt_tokens"], 4920)
+        self.assertEqual(res["usage"]["total_tokens"], 4970)
+        self.assertEqual(res["usage"]["uncached_input_tokens"], 120)
+        self.assertEqual(res["usage"]["cache_write_tokens"], 800)
+        self.assertEqual(res["usage"]["cache_read_tokens"], 4000)
+
 
 if __name__ == "__main__":
     unittest.main()
