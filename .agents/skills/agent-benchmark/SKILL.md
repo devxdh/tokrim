@@ -1,147 +1,202 @@
 ---
 name: agent-benchmark
 description: >-
-  Workflow and report template for running an honest, end-to-end 3-pass
-  comparison (`raw` vs latest `rtk` vs latest `tkr`) directly with your own AI
-  agent or local shell across real multi-tool dev workflows. Outputs
-  `reports/agents/<AGENT>_TEST.md` and `reports/agents/<AGENT>_LOG.md`.
+  Workflow and report template for running honest, paired A/B benchmarks
+  (`raw` vs `tkr`, optional `rtk`) inside real AI coding agents (Claude Code,
+  Codex, Antigravity, Cursor, OpenCode) or via API evals. Outputs
+  `reports/agents/<HOST>_<MODEL>_TEST.md` and `reports/agents/<HOST>_<MODEL>_LOG.md`.
 ---
 
-# Real End-to-End Agent Benchmark (`raw` vs `rtk` vs `tkr`)
+# Real-World Agent Benchmark (`raw` vs `tkr`, optional `rtk`)
 
-Use this skill whenever benchmarking the latest installed `rtk` and `tkr`
-against `raw` bare commands inside a real developer workflow (Antigravity /
-Gemini, Claude Code, Codex, Cursor, OpenCode, etc.).
+Use this skill whenever benchmarking `tokrim` (`tkr`) against bare commands
+(`raw`) — and optionally `rtk` — inside a real coding agent (Claude Code, Codex,
+Antigravity, Cursor, OpenCode) or via the API eval scripts.
+
+**Core principle:** Measure the **paired session bill, turns, and task
+outcome**, never just `tkr`'s own command-output diff. A tool's output cut is a
+claim about its counterfactual — not about what the user actually pays.
 
 ---
 
 ## Three Benchmark Modes (Keep Them Separate)
 
-- **Mode A — Automated Unconstrained Eval (`make prompt-eval`):** Compares `raw` vs steelmanned `prompt_only` vs `tkr` across 12 tasks (zero pipe/redirect bans, 0 extra prompt tokens for `tkr`), reporting cache-aware est. USD, median task USD, turns, and Wilcoxon `p` in `reports/prompt_vs_tkr.md`.
-- **Mode B — Multi-Turn API Token Eval (`make eval`):** Runs `scripts/bench/agent_eval.py` (`raw` vs `rtk` vs `tkr`) against real LLM APIs and records exact provider `usageMetadata` tokens, turns, retries, and `Output Cut`.
-- **Mode C — Interactive Host 3-Pass Benchmark (this guide):** Runs `raw` vs `rtk` vs `tkr` directly inside Antigravity / Claude Code / Codex / Cursor / OpenCode. Measures exact `stdout + stderr` byte cuts, estimated tokens (`bytes / 4`), fact recall, and how each model reads/recovers from compacted output. Never present `bytes / 4` estimates as provider API billing tokens.
+- **Mode A — Live Harness Paired A/B (preferred, this guide):** Runs the same
+  real coding tasks in stock CLI (`raw`) vs `tkr` as shipped (`tkr init
+  --claude`, `--codex`, `--agy`, etc.), plus optional `rtk`. Records real
+  provider `usage` (`input`, `cache_read`, `cache_creation`, `output` tokens),
+  billed USD, turn count, pass/fail, and proof the hook fired.
+- **Mode B — Automated API Evals (`scripts/bench/`):**
+  - `prompt_baseline_eval.py`: unconstrained `raw` vs steelmanned `prompt_only`
+    vs `tkr` (12 tasks, supports `--task`, `--resume`, and `--out-dir`).
+  - `agent_eval.py`: 3-way `raw` vs `rtk` vs `tkr` (requires `rtk` installed).
+- **Mode C — Single-Command Byte-Cut Matrix (optional diagnostic appendix):**
+  Runs identical shell commands across `raw` → `rtk` → `tkr`, measuring combined
+  `stdout + stderr` bytes, `~bytes / 4` estimates, and fact recall. Never
+  present `bytes / 4` estimates as provider API billing tokens.
+
+---
+
+## The Staged Ladder (Follow in Order)
+
+Do not jump straight into a large paid run. Move up the ladder one step at a
+time so wiring bugs and low-ceiling setups are caught cheaply:
+
+1. **Step 0 — Free transcript replay ($0):**
+   If local transcripts exist, run `tkr discover --replay` first. It measures
+   what share of real session tool calls/bytes `tkr` can even touch (built-in
+   `Read`/`Grep`/`Edit` bypass shell hooks) and checks `Outputs grown: 0`.
+2. **Step 1 — 1-task wiring check:**
+   Run one small task in both arms to confirm `raw` is completely unhooked and
+   `tkr` actually fired in the `tkr` arm. Check the CLI version, model ID,
+   effort level, and JSON output fields before spending more.
+3. **Step 2 — Small paired run at `k=3` (minimum credible signal):**
+   Run **4–8 paired tasks** mixing **shell-heavy** and **mixed coding** tasks
+   (see buckets below), ideally **3 attempts per task per arm (`k=3`)**.
+   Single-run (`k=1`) comparisons swing wildly — same-arm variance alone can be
+   ±20% or more, so treat `k=1` only as a smoke check.
+4. **Step 3 — Larger sweep or second effort level (optional):**
+   Only if budget/limits allow, expand the task set or repeat at a second
+   reasoning effort (e.g. `low` vs `high`), because turn-tax behavior can
+   change across effort levels.
 
 ---
 
 ## Rules (Non-Negotiable)
 
-1. **Test identical commands in 3 passes:** `raw` → `rtk` → `tkr`.
-2. **Prevent hook interference on `raw` / `rtk`:** If `tkr`'s auto-rewrite hook is active, prefix `raw` commands with `TOKRIM_BYPASS=1` (or invoke the bare binary directly) so the hook never silently wraps the `raw` pass.
-3. **Invoke both binaries explicitly:** Even if `rtk` or `tkr` is disabled in
-   your agent's hooks, call the exact binary paths (`$(command -v rtk)`,
-   `$(command -v tkr)`) and record both `--version` outputs.
-4. **Measure `stdout + stderr` combined:** Compilers and test runners (`cargo`,
-   `go`, `bun test`, `ninja`, `ctest`, `ruff`) write to `stderr`. Measuring
-   `stdout` alone skews dual-stream comparisons.
-5. **Reset stateful steps before each pass:** For example, run
-   `ninja -C build -t clean` before every `ninja -C build` invocation so all
-   three modes compile the exact same files with the exact same warnings.
-6. **Check accuracy, not just byte size:** Define case-insensitive
-   `expected_facts` for every command (error names, line/file references, test
-   counts such as `0 failed`, captured `print()`/`console.log` text, URLs). Report
-   dropped facts honestly.
-7. **Zero fake mocks:** Run against real repositories (`tokrim` itself, local
-   Docker daemon, public `gh`/`curl`/`wget` endpoints) or real fixture projects
-   (see `scripts/bench/lab/`). Skip cloud CLIs (`aws`, `gcloud`, `az`) when no
-   credentials exist and list them under **Excluded Tools**.
-8. **Always report honest losses:** If `rtk` is smaller on a command while
-   keeping the same facts, list it under **Where `rtk` Is Smaller**.
-9. **Separate output cut from billed cost:** Never present `bytes / 4` or raw
-   command output cuts as API invoice savings. Report **Command Output Cut**,
-   **Delivered Savings (24 KB harness cap)**, and **Paired Median Billed USD**
-   separately (with Wilcoxon signed-rank `p` and exact sign test `p` for quality).
-10. **Treat turn count as a primary KPI:** Flag any task where `tkr` takes more
-    turns than `raw` (`turns_delta > 0`) as a regression to fix, even if output
-    cut is >80% (extra turns re-read cached history and erase small trims).
-11. **Track `>24 KB` truncation rescues and mixed workloads:** Count how many
-    harness cut-offs `tkr` prevented, and include mixed coding tasks
-    (`Read`/`Grep`/`python3` + shell) alongside shell-heavy workflows.
+1. **Pair every arm inside each task:** Run `raw`, `tkr` (and optional `rtk`)
+   for a given task under the **same** pinned CLI version, model, effort level,
+   and clean repo state (e.g. fresh worktree or reset between runs). Never split
+   arms across different people, days, or model versions.
+2. **Prevent hook interference on `raw` (and `rtk`):** Disable `tkr` hooks (or
+   run in an isolated config / `TOKRIM_BYPASS=1` for Mode C commands) so `raw`
+   is genuinely stock out-of-the-box behavior.
+3. **Prove adoption per trial (don't assume it):** For every `tkr` trial,
+   record concrete evidence that the hook/plugin actually ran (hook rewrite
+   count, `stats.tsv` entries, or `.raw` spill paths) so we never confuse
+   *"`tkr` saved nothing"* with *"`tkr` never fired"*.
+   - **Codex note:** if using a repo-local `.codex/hooks.json`, Codex skips it
+     unless the folder is trusted or `--dangerously-bypass-hook-trust` is set.
+4. **Separate shell-heavy vs mixed coding tasks:** Tag every task as either
+   **Shell-Heavy** (`git`, `gh`, `cargo`, `pytest`, `curl`, CI logs) or
+   **Mixed Coding** (built-in `Read`/`Grep`/`Edit` + scripts + targeted shell).
+   Never extrapolate shell-heavy cuts to an entire coding session's bill.
+5. **Measure real usage, cache tokens, and turns:** Record `input_tokens`,
+   `cache_read_tokens`, `cache_creation_tokens`, `output_tokens` (and thinking
+   tokens if reported), billed USD, and **model turn count**. Flag any task
+   where `tkr` takes more turns than `raw` (`turns_delta > 0`) as a regression
+   to investigate — extra turns re-read cached history and erase small trims.
+6. **Handle errored, capped, and incompatible trials honestly:**
+   - If you're on a direct **Claude API key**, you can pass the same generous
+     `--max-budget-usd` ceiling in both arms (`claude -p ... --output-format json`)
+     so a stuck loop can't run up your bill.
+   - Exclude any task pair where either arm crashed at setup, errored out, or
+     hit `--max-budget-usd` from the paired median **and** disclose it clearly
+     under **Excluded / Errored Trials** (never silently drop failures).
+7. **Use paired, outlier-resistant statistics:**
+   - Report **per-task paired medians** (not raw summed totals, which a single
+     long-context outlier can flip).
+   - When `n` is large enough (typically `n >= 6`), report Wilcoxon signed-rank
+     `p` for paired cost/token deltas and an exact two-tailed sign test `p` for
+     pass/fail non-ties (wins / losses / ties).
+8. **Track `>24 KB` truncation rescues and `.raw` recoveries:** Count how many
+   harness output cut-offs `tkr` avoided, and how many times the model had to
+   read/grep a `.raw` file (or re-run a command) because a detail was missing.
+9. **Turn findings into fixes:** Always include a **Shortcomings & Actionable
+   Fixes for `tkr`** section. Ties, losses, broken rewrites, and extra turns
+   are the most valuable output of a benchmark — we use them directly to fix
+   `tkr`.
+10. **Mode C hygiene (when running the optional command matrix):** Measure
+    combined `stdout + stderr`, reset stateful builds (e.g. `ninja -t clean`),
+    invoke exact binary paths and log `--version`, check case-insensitive
+    `expected_facts`, and never fake mocks.
 
 ---
 
 ## Where to Save Output
 
-Save both files under `reports/agents/` using **`<HOST>_<MODEL>`** naming so hosted model runs are never confused with native CLIs (e.g. `AGY_CLAUDE_SONNET_TEST.md`, `AGY_GEMINI_HELIUM_TEST.md`, `CLAUDE_CODE_TEST.md`, `CODEX_CLI_TEST.md`):
+Save both files under `reports/agents/` using **`<HOST>_<MODEL>`** naming (e.g.
+`CLAUDE_CODE_SONNET_5_6_TEST.md`, `CODEX_GPT_6_2_SOL_TEST.md`,
+`AGY_GEMINI_NEON_HIGH_TEST.md`):
 
 - **Report:** `reports/agents/<HOST>_<MODEL>_TEST.md`
 - **Chronological Log:** `reports/agents/<HOST>_<MODEL>_LOG.md`
-  (human-readable record of setup, every command executed, exit code, bytes,
-  est. tokens, latency, missing facts, recovery calls, and output previews)
+  (setup, exact versions, hook-fire proof, per-trial usage/turns/exit/pass-fail,
+  missing facts, `.raw` recalls, errored/capped runs, and any command traces)
+
+If you prefer not to open a PR, you can also attach or paste the results on
+the tracking issue and a maintainer will format them.
 
 ---
 
-## Recommended Multi-Tool Workflow Coverage
-
-Include as many of these as are installed locally:
-
-- **Git:** `status`, `log -n 20`, `diff HEAD~3..HEAD`, `show HEAD`, `branch -a`
-- **Search & Filesystem (`fs`):** `rg -n`, `grep -rn`, `find`, `ls -la`, `tree -L 2`
-- **Rust (`cargo`):** `test --locked`, `clippy --all-targets --locked -- -D warnings`, `fmt --all -- --check`
-- **Session Dedup (`dedup`):** run `cargo test --locked` twice with a unique `TOKRIM_SESSION_ID` set to verify repeat-run collapsing
-- **`.raw` Recovery (`recall`):** inspect a spilled `.raw` file with `grep`/`read` (not re-running the command) to verify hidden middle lines are recovered accurately
-- **Go (`go`):** `test -v` (pass & fail), `test ./...`, `vet`, `build` (with error)
-- **Python:** `pytest -v` (pass & fail with captured `print()`), `ruff check`, `ruff format --check`, `mypy`, `pip list`
-- **JS/TS:** `node --test` (pass & fail), `bun test` (pass & fail), `npx tsc --noEmit`, `npx eslint`, `npx @biomejs/biome check`, `npx prettier --check`, `npm test`, `npx vite build`
-- **C/C++:** clean `ninja -C build`, `ctest --output-on-failure`, `ctest -V`
-- **Docker:** `info`, `info --format json`, `images`, `network ls`
-- **GitHub (`gh`):** `pr list`, `api repos/<owner>/<repo>`, `issue view`, `release view`
-- **Web (`curl` / `wget`):** HTML docs page + JSON API endpoint
-
----
-
-## Report Template (`reports/agents/<AGENT_MODEL>_TEST.md`)
+## Report Template (`reports/agents/<HOST>_<MODEL>_TEST.md`)
 
 ```markdown
-# Real Workflow Comparison: `raw` vs `rtk <ver>` vs `tkr <ver>` (<Agent / Model>)
+# Paired Benchmark: `raw` vs `tkr <ver>` [vs `rtk <ver>`] (<Host> / <Model>)
 
-**Date:** YYYY-MM-DD  
-**Environment:** OS / arch · `<rtk version>` · `<tkr version>`  
-**Workflow:** N identical real-world commands across M tool groups  
-**Execution log:** [`<AGENT_MODEL>_LOG.md`](./<AGENT_MODEL>_LOG.md)
-
----
-
-## At a Glance
-
-| Mode | Combined Output (`stdout+stderr`) | Est. Tokens (`~B/4`) | Cut vs `raw` | Fact Recall | Exit-Code Mismatches | Total Time |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | X B | ~X tok | 0.0% | X/Y | 0 | Xs |
-| `rtk <ver>` | X B | ~X tok | **X%** | X/Y | X | Xs |
-| **`tkr <ver>`** | **X B** | **~X tok** | **X%** | **X/Y** | **0** | **Xs** |
-
-Key takeaways (3–4 short bullets: total cut, head-to-head wins/losses/ties, facts dropped by either tool, and standout wins).
+**Date:** YYYY-MM-DD
+**Contributor:** @handle (optional)
+**Environment:** OS / arch · `<host cli version>` · `<model ID>` · `<effort>` · `tkr <ver>` [· `rtk <ver>`]
+**Methodology:** [`.agents/skills/agent-benchmark/SKILL.md`](../../.agents/skills/agent-benchmark/SKILL.md)
+**Execution log:** [`<HOST>_<MODEL>_LOG.md`](./<HOST>_<MODEL>_LOG.md)
 
 ---
 
-## Savings by Tool Group
+## Step 0: Transcript Replay (`tkr discover --replay`)
 
-| Tool Group | Cmds | Raw | `rtk <ver>` (Cut) | **`tkr <ver>` (Cut)** | Fact Recall (`raw` / `rtk` / `tkr`) |
-| :--- | ---: | ---: | ---: | ---: | :---: |
-| `git` | 5 | ... | ... | ... | ... |
+- Transcripts scanned / eligible tool share / `Outputs grown`: ... *(or "skipped — no local transcripts")*
 
 ---
 
-## Full Command-by-Command Results
+## Paired Live Session Results (`k=N` per task)
 
-| Step | Command | Raw | `rtk` | **`tkr`** | Cut (`rtk` / **`tkr`**) | Facts (`raw`/`rtk`/`tkr`) | Winner |
-| :--- | :--- | ---: | ---: | ---: | :---: | :---: | :---: |
-| ... | ... | ... | ... | ... | ... | ... | ... |
+### Summary (Paired Medians)
+
+| Mode | Clean Pairs | Turns (median Δ) | Uncached Input | Cache Write | Cache Read | Output (Think) | Billed / Est. USD | Truncations | Hook Fires | Pass / Fail |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| `raw` | N | X | X | X | X | X | $X | X | 0 | X/N |
+| **`tkr <ver>`** | **N** | **X (Δ)** | **X** | **X** | **X** | **X** | **$X (Δ%)** | **X** | **X** | **X/N** |
+
+*(When `n >= 6`, add Wilcoxon `p` for paired cost/tokens and exact sign test `p` for quality wins/losses/ties.)*
+
+### Breakdown by Workload Bucket
+
+| Bucket | Tasks | `raw` USD | **`tkr` USD (Δ%)** | Turns (`raw` → `tkr`) | Pass (`raw` → `tkr`) |
+| :--- | ---: | ---: | ---: | :---: | :---: |
+| Shell-Heavy | ... | ... | ... | ... | ... |
+| Mixed Coding | ... | ... | ... | ... | ... |
+
+### Per-Task Results
+
+| Task | Bucket | Mode | Turns | Input | Cache W / R | Output | USD | Truncations | Hook Fires | `.raw` Recalls | Pass? |
+| :--- | :--- | :--- | ---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| ... | ... | `raw` / `tkr` | ... | ... | ... | ... | ... | ... | ... | ... | ... |
 
 ---
 
-## Honest Trade-Offs
+## Honest Takeaways
 
-### Where `tkr` Leads Decisively
+### Where `tkr` Helped
 - ...
 
-### Where `rtk` Is Smaller
+### Where `raw` (or `rtk`) Tied or Won
 - ...
 
-### Actionable Next Optimizations for `tkr`
+### Shortcomings & Actionable Fixes for `tkr`
 1. ...
 
 ---
 
-## Excluded Tools
-- List any skipped tools (e.g. missing binary or cloud credentials).
+## Excluded / Errored / Capped Trials
+- List any tasks excluded because either arm failed setup, hit `--max-budget-usd`, or lacked required tools/credentials (and why).
+
+---
+
+## Optional Appendix: Single-Command Output Matrix (Mode C)
+
+*(Only include if run; note that `~bytes / 4` are output estimates, not API billing tokens.)*
+
+| Tool Group | Cmds | Raw (`stdout+stderr`) | `rtk` (Cut) | **`tkr` (Cut)** | Fact Recall (`raw` / `rtk` / `tkr`) |
+| :--- | ---: | ---: | ---: | ---: | :---: |
+| ... | ... | ... | ... | ... | ... |
 ```
