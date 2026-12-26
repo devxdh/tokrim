@@ -38,7 +38,7 @@
 - **Per-task paired median USD delta:** **-3.0%** (Gem ref) · **-2.5%** (Sonnet 5.6 ref).
 - **Wilcoxon signed-rank (`n=6` task medians):** Post-tool fresh input **`p=0.0360`** (significant) · Gem ref USD `p=0.0592` · Sonnet 5.6 ref USD `p=0.1422`.
 - **Quality (exact two-tailed sign test):** `0` better / `0` worse / `6` tied (`18/18` pass in both arms, `p=1.0000`). *(Note: our initial regex `0\s+failed` flagged markdown backticks around `0` in `git_cargo_triage` r1/r3 in both arms; manual verification confirmed all 36 responses answered every fact accurately.)*
-- **Turn tax:** **0 tasks** had `turns_delta > 0` across all 6 paired medians (and `tkr` saved `-1` turn on both `git_cargo_triage` and `gh_web_audit`).
+- **Turn tax:** **0 tasks** had `turns_delta > 0` across all 6 paired medians (and `tkr` saved 1 turn on both `git_cargo_triage` and `gh_web_audit`).
 
 ### Breakdown by Workload Bucket (Sum of Task Medians)
 
@@ -70,14 +70,14 @@
 
 ### Where `tkr` Helped
 - **`gh_web_audit` (Shell-Heavy — decisive 3/3 win):** In every `raw` run, `curl -sL https://docs.rs/serde/latest/serde/` overflowed Antigravity's output limit and forced an extra `read_file` turn on the truncated output file (3 turns). `tkr` compacted `gh api` JSON and converted `docs.rs` HTML to clean Markdown, eliminating all 3 truncations, cutting turns `3 → 2`, cutting post-tool fresh input by **-80.0%** (`11,397 → 2,275`), cache reads by **-57.2%**, and est. cost by **-39.7% (Gem) / -35.1% (Sonnet 5.6)**.
-- **`git_cargo_triage` (Shell-Heavy — decisive 3/3 win):** Compacted `cargo test --locked --test offline` (`ok: 210 passed, 0 failed`), cutting median turns `3 → 2`, post-tool fresh input by **-47.0%** (`8,393 → 4,449`), cache reads by **-55.9%**, and est. cost by **-23.3% (Gem) / -17.7% (Sonnet 5.6)**.
-- **`repo_search_and_clippy` (Shell-Heavy — modest clean win):** Both arms took 2 turns with 0 truncations; `tkr` cut post-tool fresh input **-8.9%** and est. cost **-4.1% (Gem) / -3.6% (Sonnet 5.6)**.
+- **`git_cargo_triage` (Shell-Heavy — decisive 3/3 win):** Compacted `cargo test --locked --test offline` (`ok: 210 passed, 0 failed`), cutting median turns `3 → 2`, post-tool fresh input by **47.0%** (`8,393 → 4,449`), cache reads by **55.9%**, and est. cost by **23.3% (Gem) / 17.7% (Sonnet 5.6)**.
+- **`repo_search_and_clippy` (Shell-Heavy — modest clean win):** Both arms took 2 turns with 0 truncations; `tkr` cut post-tool fresh input by **8.9%** and est. cost by **4.1% (Gem) / 3.6% (Sonnet 5.6)**.
 - **Zero turn tax & zero quality loss:** Across all 18 paired runs, `tkr` never added a turn over `raw` on any task median (`16 → 14` total turns), never triggered a `.raw` recall, and matched `18/18` task pass.
 
 ### Where `raw` Tied or Won
 - **Mixed Coding bucket (`-0.7%` Gem / `-0.2%` Sonnet 5.6 overall):** When a task is dominated by built-in `read_file` and small targeted `cargo test` commands, `tkr` is essentially neutral — confirming Step 0's `19%` shell-surface ceiling. Do not extrapolate Shell-Heavy (`-24.3%`) savings to file-read-heavy coding sessions.
 - **`mixed_codebase_debug` (`+0.3%` Gem / `+0.4%` Sonnet 5.6 slight loss):** `raw` `$0.0464` vs `tkr` `$0.0466` (Gem). `tkr`'s slim 1-line plugin rule (~85 tokens on Turn 1) plus 2 Antigravity `A pre-tool hook changed the arguments` notices (~18 tokens each) slightly outweighed the tiny byte trim on a 1-test `cargo test` run and a 3-line `rg` search.
-- **`mixed_script_and_repeat_test` (`-0.5%` Gem / `+0.7%` Sonnet 5.6 tie):** Both arms took 3 turns; `tkr` cut post-tool fresh input by `-2.8%` and cache reads by `-12.6%`, while stochastic output/thinking tokens (`1,001 → 1,099`) kept total USD virtually flat.
+- **`mixed_script_and_repeat_test` (`-0.5%` Gem / `+0.7%` Sonnet 5.6 tie):** Both arms took 3 turns; `tkr` cut post-tool fresh input by `2.8%` and cache reads by `12.6%`, while stochastic output/thinking tokens (`1,001 → 1,099`) kept total USD virtually flat.
 
 ### Shortcomings & Actionable Fixes for `tkr`
 1. **Antigravity tiny-command rewrite tax (`src/hook.rs::is_tiny_antigravity_noop`):** On Antigravity, every rewritten `run_command` injects an ~18-token harness notice (`A pre-tool hook changed the arguments...`). Right now `is_tiny_antigravity_noop` only skips `git branch`, `git status -s`, and bare `ls` — it still rewrites narrow single-test commands (`cargo test --locked --test offline <single_test>`) whose raw output is <500 B, adding ~18 tokens of notice for ~0 bytes saved. Expanding `is_tiny_antigravity_noop` to skip targeted single-test invocations would eliminate the `+0.3%` micro-tax on `mixed_codebase_debug`.
