@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.1](https://github.com/devxdh/tokrim/compare/v1.32.0...v1.32.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **opencode:** support opencode 2.x plugin api ([#179](https://github.com/devxdh/tokrim/issues/179)) ([979ef28](https://github.com/devxdh/tokrim/commit/979ef289bb4cacfc906e2f3c2ea2e7539311d892))
+
 ## [1.32.0](https://github.com/devxdh/tokrim/compare/v1.31.2...v1.32.0) (2026-12-26)
 
 
