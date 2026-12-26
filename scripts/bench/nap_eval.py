@@ -122,6 +122,127 @@ def build_cases() -> list[dict]:
         "\ttests/auth_test.rs\n\n"
         "no changes added to commit (use \"git add\" and/or \"git commit -a\")\n"
     )
+    truncated_json_schema = json.dumps(
+        {
+            "repository": "devxdh/tokrim",
+            "total_count": 48,
+            "entries": [
+                {
+                    "id": i,
+                    "service": f"svc-{i}",
+                    "region": "us-east-1",
+                    "healthy": i != 2,
+                    "latency_ms": 12 + i,
+                    "owner": "platform",
+                    "metadata": {"empty": None, "tags": []},
+                }
+                for i in range(1, 49)
+            ],
+        }
+    )
+    docker_oom_inspect = json.dumps(
+        [
+            {
+                "Id": "a1b2c3d4e5f6" * 5,
+                "Name": "/billing-worker",
+                "State": {
+                    "Status": "exited",
+                    "Running": False,
+                    "OOMKilled": True,
+                    "ExitCode": 137,
+                    "Error": "",
+                    "FinishedAt": "2026-12-25T09:12:44Z",
+                },
+                "Config": {
+                    "Image": "ghcr.io/org/billing:v2.4.1",
+                    "Env": [f"VAR_{i}=value_{i}" for i in range(1, 35)],
+                },
+            }
+        ]
+    )
+    gh_pr_checks = (
+        "build-linux\tpass\t1m12s\thttps://github.com/org/repo/actions/runs/100/job/1\n"
+        "build-macos\tpass\t2m05s\thttps://github.com/org/repo/actions/runs/100/job/2\n"
+        "build-windows\tpass\t2m40s\thttps://github.com/org/repo/actions/runs/100/job/3\n"
+        "clippy-lint\tpass\t0m48s\thttps://github.com/org/repo/actions/runs/100/job/4\n"
+        "musl-smoke\tfail\t0m31s\thttps://github.com/org/repo/actions/runs/100/job/555\n"
+        "docs-check\tpass\t0m22s\thttps://github.com/org/repo/actions/runs/100/job/6\n"
+    )
+    tsc_errors = (
+        "src/api/client.ts(14,5): error TS2322: Type 'string' is not assignable to type 'number'.\n"
+        "src/api/client.ts(28,9): error TS2322: Type 'string' is not assignable to type 'number'.\n"
+        "src/auth/jwt.ts(91,17): error TS2339: Property 'expiresAt' does not exist on type 'Session'.\n"
+        + "".join(f"info: checked module_{i}.ts ok\n" for i in range(1, 30))
+        + "Found 3 errors in 2 files.\n"
+    )
+    go_test_fail = (
+        "".join(f"ok  \tgithub.com/org/app/pkg/mod{i}\t0.01{i}s\n" for i in range(1, 18))
+        + "--- FAIL: TestRetryBackoff (0.02s)\n"
+        + "    retry_test.go:63: expected max delay 500ms, got 1200ms\n"
+        + "FAIL\tgithub.com/org/app/pkg/retry\t0.045s\n"
+    )
+    vitest_fail = (
+        "".join(f" ✓ tests/unit_{i}.test.ts (5 tests) 12ms\n" for i in range(1, 22))
+        + " ❯ tests/cache.test.ts (2 tests | 1 failed) 18ms\n"
+        + "   × evicts stale entries after ttl\n"
+        + "     → expected 0 to be 1\n"
+        + "     at tests/cache.test.ts:47:20\n"
+        + " Test Files  1 failed | 21 passed (22)\n"
+    )
+    pytest_captured_stdout = (
+        "============================= test session starts ==============================\n"
+        + "".join(f"tests/test_math.py::test_case_{i} PASSED\n" for i in range(1, 25))
+        + "tests/test_billing.py::test_tax_rounding FAILED\n"
+        + "=================================== FAILURES ===================================\n"
+        + "______________________________ test_tax_rounding _______________________________\n"
+        + "    def test_tax_rounding():\n"
+        + ">       assert total == 1085\n"
+        + "E       assert 1086 == 1085\n"
+        + "----------------------------- Captured stdout call -----------------------------\n"
+        + "DEBUG_ROUNDING_MODE=HALF_UP_LEGACY\n"
+        + "tests/test_billing.py:77: AssertionError\n"
+    )
+    rg_context_search = (
+        "".join(f"src/noise_{i}.rs:{i}: // unrelated helper comment line {i}\n" for i in range(1, 25))
+        + "src/retry.rs:41-const DEFAULT_ATTEMPTS: usize = 3;\n"
+        + "src/retry.rs:42:pub const MAX_BACKOFF_MS: u64 = 4500;\n"
+        + "src/retry.rs:43-const JITTER_PCT: u8 = 10;\n"
+    )
+    multi_file_diff = (
+        "diff --git a/package-lock.json b/package-lock.json\n"
+        "--- a/package-lock.json\n+++ b/package-lock.json\n@@ -1,4 +1,4 @@\n"
+        + "".join(f"+  \"pkg-{i}\": \"1.0.{i}\",\n" for i in range(1, 90))
+        + "diff --git a/src/router.rs b/src/router.rs\n"
+        + "--- a/src/router.rs\n+++ b/src/router.rs\n@@ -12,3 +12,3 @@\n"
+        + "-pub const DEFAULT_PORT: u16 = 3000;\n"
+        + "+pub const DEFAULT_PORT: u16 = 8080;\n"
+        + "diff --git a/src/auth.rs b/src/auth.rs\n"
+        + "--- a/src/auth.rs\n+++ b/src/auth.rs\n@@ -50,3 +50,3 @@\n"
+        + "-pub const TOKEN_TTL_SECS: u64 = 300;\n"
+        + "+pub const TOKEN_TTL_SECS: u64 = 900;\n"
+    )
+    html_docs_page = (
+        "<html><head><title>Tokrim Config</title><style>body{color:red}</style></head>"
+        "<body><nav><a href='/'>Home</a><a href='/docs'>Docs</a></nav>"
+        "<main><h1>Environment Variables</h1>"
+        "<p>Set <code>TOKRIM_MIN_BYTES</code> to control the minimum raw byte floor before compaction triggers.</p>"
+        + "".join(f"<p>Filler documentation paragraph {i} describing standard setup steps.</p>" for i in range(1, 25))
+        + "</main><footer>Copyright 2026</footer></body></html>"
+    )
+    gh_pr_markdown = (
+        "title:\tFix OOM in worker pool\nstate:\tOPEN\nauthor:\talice\n--\n"
+        "<!-- bot banner -->\n"
+        "[![codecov](https://codecov.io/badge.svg)](https://codecov.io)\n\n"
+        "## Summary\nFixes worker memory leak by bounding `MAX_QUEUE_DEPTH` to `256`.\n\n"
+        "<details><summary>Coverage report</summary>\n"
+        + "".join(f"| file_{i}.rs | 98% |\n" for i in range(1, 30))
+        + "</details>\n"
+    )
+    drain_cluster_log = (
+        "".join(f"2026-12-25T10:00:{i:02d}Z INFO worker={i} synced batch_{i} ok\n" for i in range(1, 35))
+        + "2026-12-25T10:00:55Z ERROR database connection refused on host db-primary-02:5432\n"
+        + "".join(f"2026-12-25T10:01:{i:02d}Z INFO worker={i} synced batch_{i} ok\n" for i in range(1, 25))
+    )
     return [
         {
             "id": "cargo_pass_next_action",
@@ -170,6 +291,78 @@ def build_cases() -> list[dict]:
             "pipe_flag": "--log",
             "prompt": "Check git status. Which tracked file is modified? Return JSON: {\"action\": \"diff\", \"target\": \"<file path>\"}.",
             "raw": git_status,
+        },
+        {
+            "id": "json_truncated_unhealthy_service",
+            "pipe_flag": "--json",
+            "prompt": "Inspect this JSON response. Which service name has healthy=false? Return JSON: {\"action\": \"answer\", \"target\": \"<service>\"}.",
+            "raw": truncated_json_schema,
+        },
+        {
+            "id": "docker_oom_exit_code",
+            "pipe_flag": "--json",
+            "prompt": "Inspect this docker inspect output. What ExitCode caused billing-worker to stop? Return JSON: {\"action\": \"answer\", \"target\": \"<exit_code>\"}.",
+            "raw": docker_oom_inspect,
+        },
+        {
+            "id": "gh_pr_checks_failing_job",
+            "pipe_flag": "--list",
+            "prompt": "Check the CI results. Which check name failed? Return JSON: {\"action\": \"inspect\", \"target\": \"<check name>\"}.",
+            "raw": gh_pr_checks,
+        },
+        {
+            "id": "tsc_missing_property_file",
+            "pipe_flag": "--log",
+            "prompt": "Check the TypeScript errors. Which file has error TS2339? Return JSON: {\"action\": \"edit\", \"target\": \"<file path>\"}.",
+            "raw": tsc_errors,
+        },
+        {
+            "id": "go_test_failing_file",
+            "pipe_flag": "--log",
+            "prompt": "Check the go test output. Which test file reported the failure? Return JSON: {\"action\": \"edit\", \"target\": \"<file name>\"}.",
+            "raw": go_test_fail,
+        },
+        {
+            "id": "vitest_failing_file",
+            "pipe_flag": "--log",
+            "prompt": "Check the vitest output. Which test file failed? Return JSON: {\"action\": \"edit\", \"target\": \"<file path>\"}.",
+            "raw": vitest_fail,
+        },
+        {
+            "id": "pytest_captured_stdout_mode",
+            "pipe_flag": "--log",
+            "prompt": "Check the pytest failure output. What value was printed for DEBUG_ROUNDING_MODE? Return JSON: {\"action\": \"answer\", \"target\": \"<value>\"}.",
+            "raw": pytest_captured_stdout,
+        },
+        {
+            "id": "rg_context_constant_value",
+            "pipe_flag": "--log",
+            "prompt": "Check the search output. What is the numeric value of MAX_BACKOFF_MS? Return JSON: {\"action\": \"answer\", \"target\": \"<value>\"}.",
+            "raw": rg_context_search,
+        },
+        {
+            "id": "multi_file_diff_token_ttl",
+            "pipe_flag": "--diff",
+            "prompt": "Review this diff. What is the new value of TOKEN_TTL_SECS? Return JSON: {\"action\": \"answer\", \"target\": \"<value>\"}.",
+            "raw": multi_file_diff,
+        },
+        {
+            "id": "html_docs_env_var",
+            "pipe_flag": "--html",
+            "prompt": "Read the docs page. Which environment variable controls the minimum raw byte floor? Return JSON: {\"action\": \"answer\", \"target\": \"<ENV_VAR>\"}.",
+            "raw": html_docs_page,
+        },
+        {
+            "id": "gh_pr_markdown_queue_depth",
+            "pipe_flag": "--md",
+            "prompt": "Read the PR description. What numeric value is MAX_QUEUE_DEPTH bounded to? Return JSON: {\"action\": \"answer\", \"target\": \"<value>\"}.",
+            "raw": gh_pr_markdown,
+        },
+        {
+            "id": "drain_log_db_host_error",
+            "pipe_flag": "--log",
+            "prompt": "Check the service log. Which database host:port refused the connection? Return JSON: {\"action\": \"investigate\", \"target\": \"<host:port>\"}.",
+            "raw": drain_cluster_log,
         },
     ]
 
@@ -351,6 +544,9 @@ def main() -> int:
 
     matched = sum(1 for c in results if c["nap_preserved"])
     print(f"\n[nap] score: {matched}/{len(results)} ({matched / len(results) * 100:.1f}%) -> {OUT_MD}")
+    import sync_reports  # noqa: PLC0415
+
+    sync_reports.sync_all(check_only=False)
     return 0 if matched == len(results) else 1
 
 

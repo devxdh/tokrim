@@ -28,6 +28,30 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: python3 -m unittest discover -s scripts/bench -p "test_*.py" -v
       - run: python3 scripts/bench/sync_reports.py --check
+      - run: bash -n install.sh
+
+  musl-smoke:
+    name: Static Linux musl smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: musl-smoke
+      - name: Build and verify static binary
+        run: |
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          file target/x86_64-unknown-linux-musl/release/tkr
+          if ldd target/x86_64-unknown-linux-musl/release/tkr 2>&1 | grep -q "libc.so"; then
+            echo "ERROR: expected static musl binary" >&2
+            exit 1
+          fi
+          target/x86_64-unknown-linux-musl/release/tkr --version
 
   test:
     name: Test (${{ matrix.os }})

@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.31.1](https://github.com/devxdh/tokrim/compare/v1.31.0...v1.31.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* improve update/init/doctor CLI UX and clarify benchmark tables ([#173](https://github.com/devxdh/tokrim/issues/173)) ([1faf8bd](https://github.com/devxdh/tokrim/commit/1faf8bdc6621b416792f3c60fba90abf7984021b))
+
+## [1.31.0](https://github.com/devxdh/tokrim/compare/v1.30.2...v1.31.0) (2026-12-25)
+
+
+### Features
+
+* harden dedup/discover/hooks and add wrapped base64 and diff context compaction ([#171](https://github.com/devxdh/tokrim/issues/171)) ([5c704de](https://github.com/devxdh/tokrim/commit/5c704dec3559c2710b0d30894b9ed93ff843ab72))
+
+## [1.30.2](https://github.com/devxdh/tokrim/compare/v1.30.1...v1.30.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **claude:** preserve PostToolUse shapes, use exec-form hooks, and skip Monitor ([#168](https://github.com/devxdh/tokrim/issues/168)) ([3d85359](https://github.com/devxdh/tokrim/commit/3d85359e74ab93de4c51e67b24bf3248972c2979))
+
+## [1.30.1](https://github.com/devxdh/tokrim/compare/v1.30.0...v1.30.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **hook:** stop auto-approving claude code commands with no allow rule ([#164](https://github.com/devxdh/tokrim/issues/164)) ([de45f18](https://github.com/devxdh/tokrim/commit/de45f185211c2dbab34edbeaa4512afdf61d738f))
+
+## [1.30.0](https://github.com/devxdh/tokrim/compare/v1.29.0...v1.30.0) (2026-12-25)
+
+
+### Features
+
+* ship static musl Linux builds, fix Codex hooks, add two-regime outlier compaction and prompt-only eval ([#165](https://github.com/devxdh/tokrim/issues/165)) ([dc1037b](https://github.com/devxdh/tokrim/commit/dc1037b6cb237d8647e79080b7bdd82e18bb4fee))
+
 ## [1.29.0](https://github.com/devxdh/tokrim/compare/v1.28.0...v1.29.0) (2026-12-25)
 
 

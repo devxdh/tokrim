@@ -5,8 +5,8 @@
 //! `rewrite`, `mcp` stdio) or `--json` output.
 
 use std::io::{self, IsTerminal, Write};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -110,6 +110,7 @@ fn levenshtein(a: &str, b: &str) -> usize {
 /// and clears the line. When `stderr` is not a TTY or `NO_COLOR` is set, this is a no-op.
 pub struct Spinner {
     stop: Arc<AtomicBool>,
+    message: Arc<Mutex<String>>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -120,16 +121,22 @@ impl Spinner {
             && io::stderr().is_terminal()
             && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
         let stop = Arc::new(AtomicBool::new(false));
+        let message = Arc::new(Mutex::new(message.into()));
         if !active {
-            return Self { stop, handle: None };
+            return Self {
+                stop,
+                message,
+                handle: None,
+            };
         }
 
-        let msg = message.into();
         let stop_flag = Arc::clone(&stop);
+        let msg_shared = Arc::clone(&message);
         let handle = thread::spawn(move || {
             let mut idx = 0usize;
             while !stop_flag.load(Ordering::Relaxed) {
                 let frame = SPINNER_FRAMES[idx % SPINNER_FRAMES.len()];
+                let msg = msg_shared.lock().map(|g| g.clone()).unwrap_or_default();
                 let _ = write!(io::stderr(), "\r\x1b[2K\x1b[36m{frame}\x1b[0m {msg}");
                 let _ = io::stderr().flush();
                 idx += 1;
@@ -141,7 +148,15 @@ impl Spinner {
 
         Self {
             stop,
+            message,
             handle: Some(handle),
+        }
+    }
+
+    /// Updates the message shown next to the active spinner.
+    pub fn set_message(&self, message: impl Into<String>) {
+        if let Ok(mut guard) = self.message.lock() {
+            *guard = message.into();
         }
     }
 

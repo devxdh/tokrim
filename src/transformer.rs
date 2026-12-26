@@ -174,16 +174,36 @@ pub fn apply_pipeline_with_pointer(
     }
 
     // Never inflate output beyond raw when raw already fits inside the inline budget,
-    // and skip low-ROI micro-trims on small outputs so familiar short output stays verbatim
-    // (avoiding extra turns or pointer overhead on tiny everyday commands).
+    // and enforce a "First, Do No Harm" minimum-ROI floor so small everyday commands
+    // pass through 100% verbatim instead of risking extra agent turns for trivial cuts.
+    // Users can override the raw floor via `TOKRIM_MIN_BYTES` (e.g. `4096` or `0`).
     if raw.len() <= cfg.max_output_bytes {
+        let min_bytes_override = std::env::var("TOKRIM_MIN_BYTES")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok());
+        if let Some(floor) = min_bytes_override
+            && raw.len() < floor
+        {
+            return PipelineOutput {
+                bytes: redact_low_roi_bytes(raw),
+                spilled: false,
+                stderr_pointer: None,
+            };
+        }
         let saved = raw.len().saturating_sub(transformed.output.len());
         let pct = (saved * 100).checked_div(raw.len()).unwrap_or(0);
         let is_test_runner = matches!(
             pipeline,
             Pipeline::Cargo | Pipeline::Go | Pipeline::Pytest | Pipeline::JsTest
         );
+        let from_hook = crate::runner::is_hook_mode();
+        let hook_low_roi = from_hook
+            && min_bytes_override != Some(0)
+            && raw.len() < 1_536
+            && saved < 512
+            && pct < 60;
         let low_roi = transformed.output.len() >= raw.len()
+            || hook_low_roi
             || (is_test_runner && saved < 128 && raw.len() < 1_024)
             || (!is_test_runner && raw.len() < 1_024 && pct < 35)
             || (!is_test_runner && saved < 64 && raw.len() < 4_096);

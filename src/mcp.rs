@@ -34,10 +34,14 @@ pub fn run_mcp(args: &[String]) -> i32 {
             }
             "init" => return init::run_mcp_init(&args[1..]),
             other => {
-                eprintln!(
-                    "tkr mcp: unknown subcommand '{}' (expected none, `init`, or `--help`)",
-                    other
-                );
+                let subs = ["init", "help"];
+                if let Some(sug) = crate::ui::did_you_mean(other, &subs) {
+                    eprintln!("tkr mcp: unknown subcommand '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!(
+                        "tkr mcp: unknown subcommand '{other}' (expected none, `init`, or `--help`)"
+                    );
+                }
                 return 2;
             }
         }

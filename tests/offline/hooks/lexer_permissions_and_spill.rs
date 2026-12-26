@@ -1,12 +1,9 @@
-//! Phase 1 offline regression tests:
-//! - POSIX shell lexer & command-substitution safety
-//! - Claude Code permission-rule guard (Deny > Defer > Ask > Allow > Default)
-//! - Deterministic content-addressed `.raw` spill filenames
-//! - `base64-elide` across JSON, Markdown/HTML, logs, and UTF-8 boundaries
+//! Offline tests for the shell lexer, Claude Code permission guard,
+//! content-addressed `.raw` spill filenames, and base64 folding.
 
 use std::fs;
-use std::path::PathBuf;
 
+use crate::common::temp_dir;
 use tokrim::hook;
 use tokrim::hook::permissions::{PermissionVerdict, check_claude_permissions};
 use tokrim::router::JsonProfile;
@@ -15,17 +12,6 @@ use tokrim::transformer::base64;
 use tokrim::transformer::json::JsonTransformer;
 use tokrim::transformer::logs::LogsTransformer;
 use tokrim::transformer::{TransformContext, Transformer};
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "tokrim-phase1-{}-{:016x}",
-        label,
-        fastrand::u64(..)
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 #[test]
 fn hook_lexer_rejects_command_substitution_and_preserves_quoted_ops() {
@@ -100,6 +86,44 @@ fn claude_permission_guard_enforces_deny_defer_ask_and_allow() {
     assert_eq!(
         check_claude_permissions("cargo test --locked", Some(&home), Some(&cwd)),
         PermissionVerdict::Allow
+    );
+    // Allow requires every command in the chain to match an allow rule
+    assert_eq!(
+        check_claude_permissions("git status && cargo test --locked", Some(&home), Some(&cwd)),
+        PermissionVerdict::Allow
+    );
+    assert_eq!(
+        check_claude_permissions("git status && make deploy", Some(&home), Some(&cwd)),
+        PermissionVerdict::Default
+    );
+    // `2>&1` is part of the command, not a separator, and must not hide what follows it
+    assert_eq!(
+        check_claude_permissions("cargo test 2>&1", Some(&home), Some(&cwd)),
+        PermissionVerdict::Allow
+    );
+    assert_eq!(
+        check_claude_permissions("cargo test 2>&1>/dev/null", Some(&home), Some(&cwd)),
+        PermissionVerdict::Allow
+    );
+    assert_eq!(
+        check_claude_permissions(
+            "cargo test 2>&1>/dev/null && make deploy",
+            Some(&home),
+            Some(&cwd)
+        ),
+        PermissionVerdict::Default
+    );
+    assert_eq!(
+        check_claude_permissions(
+            "cargo test 2>&1 && rm -rf /tmp/foo",
+            Some(&home),
+            Some(&cwd)
+        ),
+        PermissionVerdict::Deny
+    );
+    assert_eq!(
+        check_claude_permissions("cargo test 2>&1& rm -rf /tmp/foo", Some(&home), Some(&cwd)),
+        PermissionVerdict::Deny
     );
     // Unmatched command returns Default
     assert_eq!(
@@ -198,4 +222,85 @@ fn base64_elide_compacts_json_logs_and_respects_code_fences_and_utf8() {
     let log_out = String::from_utf8(log_res.output).unwrap();
     assert!(log_out.contains("[base64: image/png, "));
     assert!(log_out.contains("ERROR failed to render"));
+
+    // 5. RFC 2045 / GitHub 60-char line-wrapped base64 folds cleanly too.
+    let wrapped: String = (0..22)
+        .map(|i| {
+            format!(
+                "TUlUIExpY2Vuc2UgQ29weXJpZ2h0IDIwMjYgVG9raW8gQ29udHJpYnV0b3{:02}\n",
+                i
+            )
+        })
+        .collect();
+    assert!(wrapped.len() >= 1200);
+    let wrapped_out = base64::elide(&wrapped);
+    assert!(
+        wrapped_out.starts_with("[base64: "),
+        "expected wrapped base64 to fold, got: {wrapped_out}"
+    );
+
+    // Wrapped blocks in Markdown/HTML fold outside fences and stay intact inside them.
+    let md_wrapped = format!("License:\n{wrapped}\nDone.\n");
+    let md_wrapped_out = base64::elide_markdown_outside_code_fences(&md_wrapped);
+    assert!(
+        md_wrapped_out.contains("[base64: "),
+        "expected wrapped markdown base64 to fold, got: {md_wrapped_out}"
+    );
+    assert!(md_wrapped_out.contains("License:\n"));
+    assert!(md_wrapped_out.contains("Done.\n"));
+    let fenced_wrapped = format!("```text\n{wrapped}```\n");
+    assert_eq!(
+        base64::elide_markdown_outside_code_fences(&fenced_wrapped),
+        fenced_wrapped,
+        "fenced wrapped base64 must be preserved verbatim"
+    );
+}
+
+#[test]
+fn dedup_strips_calm_passing_pointer_with_varying_raw_hash() {
+    use tokrim::dedup::{DedupConfig, DedupInput, DedupOutcome, apply_dedup};
+
+    let dir = temp_dir("dedup-calm-ptr");
+    let cfg = DedupConfig {
+        dir: dir.clone(),
+        session_id: "sess-calm".to_string(),
+        ttl_secs: 600,
+        max_streak: 2,
+        min_raw_bytes: 512,
+    };
+    let args = vec!["test".to_string(), "--locked".to_string()];
+    let run1 = b"ok: 203 passed, 0 failed\n[tkr: 207 passing lines hidden | raw: /tmp/cargo-aaaa1111.raw]\nok (0.32s)\n";
+    let run2 = b"ok: 203 passed, 0 failed\n[tkr: 207 passing lines hidden | raw: /tmp/cargo-bbbb2222.raw]\nok (0.33s)\n";
+
+    let first = apply_dedup(
+        &cfg,
+        &DedupInput {
+            cwd: "/repo",
+            tool: "cargo",
+            args: &args,
+            exit_code: 0,
+            raw_bytes: 18_000,
+            compacted_stdout: run1,
+            compacted_stderr: b"",
+        },
+    );
+    assert_eq!(first, DedupOutcome::Full);
+
+    let second = apply_dedup(
+        &cfg,
+        &DedupInput {
+            cwd: "/repo",
+            tool: "cargo",
+            args: &args,
+            exit_code: 0,
+            raw_bytes: 18_000,
+            compacted_stdout: run2,
+            compacted_stderr: b"",
+        },
+    );
+    assert!(
+        matches!(second, DedupOutcome::Unchanged { .. }),
+        "expected Unchanged across varying calm pointer hashes, got: {second:?}"
+    );
+    let _ = fs::remove_dir_all(&dir);
 }

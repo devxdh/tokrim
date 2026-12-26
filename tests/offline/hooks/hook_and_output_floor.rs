@@ -1,7 +1,5 @@
-//! Offline regression tests for the completed Phase 2–5 wiring:
-//! - Claude Code `apply_hook` registers both `PreToolUse` and `PostToolUse`, and `remove_hook` removes both
-//! - `rewrite_command` auto-rewrites commands matched by embedded MIT TOML filters
-//! - `tkr stats` JSON/text exposes `recalls` when present
+//! Offline tests for Claude Code `PreToolUse`/`PostToolUse` setup,
+//! declarative filter hook rewrites, recall stats, and output floors.
 
 use std::fs;
 
@@ -145,4 +143,109 @@ fn tiny_test_runner_output_passes_through_verbatim() {
     let out = apply_pipeline_with_pointer(Pipeline::Cargo, "cargo", &args, raw.to_vec());
     assert_eq!(out.bytes, raw);
     assert!(!out.spilled);
+}
+
+#[test]
+fn hook_mode_passes_small_moderate_cut_through_verbatim() {
+    use tokrim::router::Pipeline;
+    use tokrim::runner::set_hook_mode;
+    use tokrim::transformer::apply_pipeline_with_pointer;
+
+    // ~1.0 KB of distinct log lines where stripping ISO timestamps trims ~35% (~336 B,
+    // which is < 512 B saved and < 60%): under hook mode, Do-No-Harm passes it through
+    // verbatim so tiny commands never cause turn tax.
+    let messages = [
+        "bootstrapped HTTP listener on bind address 0.0.0.0:8080",
+        "loaded TLS certificate bundle from /etc/ssl/certs",
+        "initialized connection pool max_idle=12 max_open=48",
+        "applied schema migration v042_add_session_tokens",
+        "registered webhook handler for release-published",
+        "warming LRU cache for repository metadata index",
+        "started background metrics exporter on port 9091",
+        "verified upstream health probe latency=4.2ms ok",
+        "mounted static asset directory /var/www/public",
+        "enabled graceful shutdown signal trap SIGTERM",
+        "configured rate limiter burst=200 window=60s",
+        "server ready accepting inbound client traffic",
+    ];
+    let mut raw = String::new();
+    for (i, msg) in messages.iter().enumerate() {
+        raw.push_str(&format!("2026-12-25T10:00:{i:02}Z INFO {msg}\n"));
+    }
+    assert!(raw.len() > 800 && raw.len() < 1_536, "len={}", raw.len());
+
+    set_hook_mode(true);
+    let args = vec!["logs".to_string()];
+    let out = apply_pipeline_with_pointer(Pipeline::Logs, "docker", &args, raw.as_bytes().to_vec());
+    set_hook_mode(false);
+
+    assert_eq!(
+        out.bytes,
+        raw.as_bytes(),
+        "expected verbatim passthrough in hook mode"
+    );
+    assert!(!out.spilled);
+}
+
+#[test]
+fn min_bytes_env_override_respects_floor() {
+    use std::process::Command;
+
+    // Run `tkr pipe` with TOKRIM_MIN_BYTES=10000 on a 2 KB log payload: must pass through verbatim.
+    let raw = "2026-12-25T10:00:00Z INFO repeating step ok\n".repeat(50);
+    assert!(raw.len() > 1_500 && raw.len() < 10_000);
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    let mut child = Command::new(bin)
+        .args(["pipe", "--logs"])
+        .env("TOKRIM_MIN_BYTES", "10000")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn tkr pipe");
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(raw.as_bytes())
+            .unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, raw.as_bytes());
+
+    // The floor must still redact credentials instead of returning raw secrets.
+    let token = "aaaaaaaaaaaaaaaaaaaa";
+    let secret_line = format!("Authorization: BEARER {token}\n");
+    let mut child = Command::new(bin)
+        .args(["pipe", "--logs"])
+        .env("TOKRIM_MIN_BYTES", "10000")
+        .env("TOKRIM_REDACT", "1")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn tkr pipe");
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(secret_line.as_bytes())
+            .unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains("[REDACTED:BEARER_TOKEN]"),
+        "floor bypassed redaction: {stdout:?}"
+    );
+    assert!(!stdout.contains(token), "floor leaked token: {stdout:?}");
 }

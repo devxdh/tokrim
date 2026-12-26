@@ -1,9 +1,9 @@
 ---
 name: cost-accuracy-audit
 description: >-
-  Zero-cost empirical audit workflow for verifying tokrim's real delivered savings,
-  accuracy, repeat-run cutting, and zero-turn-tax invariants against local Claude Code
-  and Antigravity transcripts before tuning filters or making public claims.
+  Empirical audit workflow for verifying tokrim's real delivered savings,
+  accuracy, next-action preservation, repeat-run cutting, and zero-turn-tax
+  invariants before tuning filters or making public claims.
 ---
 
 # Cost, Accuracy & Zero-Turn-Tax Audit
@@ -33,16 +33,19 @@ Check four numbers:
 - Compare raw savings vs `Delivered*` (24 KB cap).
 - If any tool shows a **high `.raw` recall rate (`>= 20%` across `>= 5` spills)**, **loosen** its filter rather than tightening it—agents are re-reading dropped details and paying extra-turn cache tolls.
 
-## 3. Diagnose Turn Regressions (`turns_delta > 0`)
+## 3. Verify Next-Action Preservation & Prompt-Only Baseline
 
-When running `make eval PARALLEL=1`:
-- Inspect any task where `tkr` took more turns than `raw`.
-- Common culprits:
-  1. Alarming spill pointers (`-265 lines`) on clean passing runs triggering speculative `.raw` reads → use calm passing-lines pointers.
-  2. Missing required summary facts (`0 failed`, exit code, error line) → keep decision-critical lines verbatim.
-  3. Repeated identical runs not collapsing → verify `TOKRIM_SESSION_ID` propagation and `src/dedup.rs` eligibility.
+- **CoACT NAP gate (`make nap`):** confirms `20/20` (100%) exact next-action preservation vs `raw` at `temperature=0.0`.
+- **Unconstrained `raw` vs `prompt_only` vs `tkr` (`make prompt-eval RUNS=3 PARALLEL=1`):** tests 12 tasks (including 4 unseen holdouts) with zero pipe/redirect bans and 0 extra prompt tokens for `tkr`. Check cache-aware est. billed USD (5× output weight), median task USD, turn count, Wilcoxon `p`, and fact accuracy.
 
-## 4. Prompt-Cache Safety Check
+## 4. Diagnose Turn Regressions (`turns_delta > 0`)
 
-- Never mutate historical messages.
-- Keep `SLIM_RULE_BLOCK` and `CODE_MODE_BLOCK` 100% static (zero timestamps, counters, or version numbers) so system-prompt caches stay byte-identical across turns.
+Inspect any task where `tkr` took more turns than `raw` or `prompt_only`:
+1. Alarming spill pointers (`-265 lines`) on clean passing runs triggering speculative `.raw` reads → use calm passing-lines pointers.
+2. Missing decision-critical lines (`0 failed`, exit code, outlier JSON item, error line) → fix universally in the pipeline (never overfit a single command).
+3. Repeated identical runs not collapsing → verify `TOKRIM_SESSION_ID` propagation and `src/dedup.rs` eligibility.
+4. Small low-ROI outputs perturbed → verify the hook output floor (`TOKRIM_MIN_BYTES`) and confidence-tiered `PostToolUse` gate (`src/posthook.rs`).
+
+## 5. Prompt-Cache Safety Check
+
+- Keep `SLIM_RULE_BLOCK` and `CODE_MODE_BLOCK` in `src/init/rules.rs` 100% static (no timestamps, versions, or dynamic counters that break prompt-cache prefixes).

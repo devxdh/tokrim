@@ -1,4 +1,4 @@
-.PHONY: help check fmt lint test test-bench build bench eval eval-resume nap sync-reports verify-reports audit
+.PHONY: help check fmt lint test test-bench build bench eval eval-resume prompt-eval nap sync-reports verify-reports audit
 
 TOOL ?=
 RUNS ?= 1
@@ -37,8 +37,13 @@ eval-resume: build ## Resume agent_eval from saved checkpoints (optional TOOL=<i
 	python3 scripts/bench/agent_eval.py --resume --runs $(RUNS) $(if $(PARALLEL),--parallel-modes,) $(if $(TOOL),--tool $(TOOL),)
 	python3 scripts/bench/sync_reports.py
 
-nap: build ## Run CoACT Next-Action Preservation (NAP) gate against Gemini API
+nap: build ## Run CoACT Next-Action Preservation (NAP) gate against Gemini API and sync reports
 	python3 scripts/bench/nap_eval.py
+	python3 scripts/bench/sync_reports.py
+
+prompt-eval: build ## Run unconstrained raw vs prompt_only vs tkr eval (RUNS=3 PARALLEL=1) and sync reports
+	python3 scripts/bench/prompt_baseline_eval.py --runs $(RUNS) $(if $(PARALLEL),--parallel-modes,) $(if $(TOOL),--task $(TOOL),)
+	python3 scripts/bench/sync_reports.py
 
 sync-reports: ## Update HTML marker blocks in REPORT.md from saved JSON results
 	python3 scripts/bench/sync_reports.py

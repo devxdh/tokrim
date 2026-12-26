@@ -14,7 +14,7 @@ pub(super) const RULE_BLOCK: &str = "\
 /// Compact, 100% static rule block used when a native hook or plugin already rewrites
 /// commands automatically. Stays byte-identical across runs to preserve LLM prompt caches.
 pub const SLIM_RULE_BLOCK: &str = "\
-- **TKR Auto-Hook Active:** Noisy outputs are compacted automatically. Trust `[tkr: unchanged ...]` notices, and if a detail is missing, `grep` or read the `raw: /path/to/file.raw` file before re-running.\n";
+- **TKR Auto-Hook Active:** Outputs auto-compact; grep/read `raw:` files instead of re-running.\n";
 
 pub(super) const HEADER: &str = "## Token-Saving CLI & Web Rules\n";
 
@@ -22,8 +22,8 @@ pub(super) const CODE_MODE_HEADER: &str = "\n## Code Mode (Max Token Efficiency)
 
 pub(super) const CODE_MODE_BLOCK: &str = "\
 - **Scripted Batching Over Multi-Turn Loops:** When inspecting, transforming, or aggregating data across multiple files, endpoints, or PRs, write a single short script (piped through `| tkr pipe` if large) that filters and prints only the distilled summary—avoid sequential round-trip tool calls.\n\
-- **Targeted Reads Only:** Search for symbols first (e.g. `rg -n`), then read only the needed line range instead of dumping entire large files.\n\
-- **Batch Independent Calls:** Issue independent file reads and shell commands in parallel in a single turn.\n\
+- **Targeted Reads Only:** Use `tkr outline <file>` before reading files over ~300 lines, or locate symbols with `rg -n` / `grep -E` first, then read only the needed line range instead of dumping entire files.\n\
+- **Batch Independent Calls:** Issue independent file reads and shell commands in parallel in a single turn, and prefer `grep -E` over multiple `cat | grep` calls.\n\
 - **Targeted Tests:** Run single test files or filtered test flags (`cargo test <name>`, `go test -run <name>`) so passing test logs don't flood context.\n";
 
 /// HTML comment tag wrapping `tkr` rules for safe in-place updates and removal.

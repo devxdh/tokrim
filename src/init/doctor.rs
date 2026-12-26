@@ -29,39 +29,78 @@ fn find_tkr_binaries_in_path() -> Vec<std::path::PathBuf> {
         return found;
     };
     for dir in std::env::split_paths(&path_var) {
-        let cand = dir.join("tkr");
-        if runner::is_executable(&cand) {
-            let canon = fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
-            if !seen_canon.contains(&canon) {
-                seen_canon.push(canon);
-                found.push(cand);
+        let candidates = {
+            #[cfg(windows)]
+            {
+                [dir.join("tkr.exe"), dir.join("tkr")]
+            }
+            #[cfg(not(windows))]
+            {
+                [dir.join("tkr")]
+            }
+        };
+        for cand in candidates {
+            if runner::is_executable(&cand) {
+                let canon = fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
+                if !seen_canon.contains(&canon) {
+                    seen_canon.push(canon);
+                    found.push(cand);
+                }
             }
         }
     }
     found
 }
 
-/// Runs `tkr doctor [--fix] [--dry-run] [--json] [--quiet|-q]` to verify upstream binaries,
+/// Runs `tkr doctor [--fix] [--dry-run] [--json] [--quiet|-q] [--no-color]` to verify upstream binaries,
 /// environment, and active agent setups across all supported agents.
 pub fn run_doctor_with_args(args: &[String]) -> i32 {
     if args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
         println!(
-            "Usage: tkr doctor [--fix] [--dry-run] [--json] [--quiet|-q]\n\n\
+            "Usage: tkr doctor [--fix] [--dry-run] [--json] [--quiet|-q] [--no-color]\n\n\
              Checks upstream tools, shell PATH, Tab completions, rtk coexistence, and agent setup.\n\n\
              Options:\n  \
-               --fix      Auto-repair stale rules/hooks (existing agents only), rtk exclusions, and completions\n  \
-               --dry-run  Preview what --fix would do without changing files\n  \
-               --json     Print machine-readable JSON output\n  \
+               --fix        Auto-repair stale rules/hooks (existing agents only), rtk exclusions, and completions\n  \
+               --dry-run    Preview what --fix would do without changing files\n  \
+               --json       Print machine-readable JSON output\n  \
                -q, --quiet  Print only warnings and exit non-zero if any exist\n  \
+               --no-color   Disable ANSI colors\n  \
                -h, --help   Print help"
         );
         return 0;
     }
 
-    let as_json = args.iter().any(|a| a == "--json");
-    let quiet = args.iter().any(|a| matches!(a.as_str(), "--quiet" | "-q"));
-    let do_fix = args.iter().any(|a| a == "--fix");
-    let dry_run = args.iter().any(|a| a == "--dry-run");
+    let mut as_json = false;
+    let mut quiet = false;
+    let mut do_fix = false;
+    let mut dry_run = false;
+    let mut no_color = false;
+    for arg in args {
+        match arg.as_str() {
+            "--json" => as_json = true,
+            "--quiet" | "-q" => quiet = true,
+            "--fix" => do_fix = true,
+            "--dry-run" => dry_run = true,
+            "--no-color" => no_color = true,
+            other => {
+                let flags = [
+                    "--fix",
+                    "--dry-run",
+                    "--json",
+                    "--quiet",
+                    "-q",
+                    "--no-color",
+                    "--help",
+                ];
+                if let Some(sug) = ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr doctor: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr doctor: unknown option '{other}'");
+                }
+                return 2;
+            }
+        }
+    }
 
     let env_kind = detect_environment();
     let path_ok = is_tkr_in_noninteractive_shell();
@@ -92,6 +131,7 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
     });
 
     let mut warnings: Vec<String> = Vec::new();
+    let mut extra_warnings: Vec<String> = Vec::new();
     if !path_ok {
         warnings.push(
             "tkr is not in non-interactive shell PATH (run `tkr init --hook` or add ~/.local/bin to PATH)".to_string(),
@@ -103,10 +143,12 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
-        warnings.push(format!(
+        let msg = format!(
             "multiple tkr binaries found on PATH ({}); remove stale copies so hooks and CLI run the same version",
             joined.join(", ")
-        ));
+        );
+        warnings.push(msg.clone());
+        extra_warnings.push(msg);
     }
     if !rtk_missing.is_empty() {
         warnings.push(format!(
@@ -166,10 +208,10 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         if super::hooks::is_hook_installed(h, AgentTarget::Cursor)
             && crate::mcp::init::is_mcp_configured(h, crate::mcp::init::McpAgent::Cursor)
         {
-            warnings.push(
-                "cursor: both tkr hook and tkr MCP are enabled (duplicate schema token cost; run `tkr mcp init --remove --agent cursor`)"
-                    .to_string(),
-            );
+            let msg = "cursor: both tkr hook and tkr MCP are enabled (duplicate schema token cost; run `tkr mcp init --remove --agent cursor`)"
+                .to_string();
+            warnings.push(msg.clone());
+            extra_warnings.push(msg);
         }
     }
 
@@ -179,10 +221,12 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         for t in detailed.by_tool {
             if t.spills >= 5 && t.recalls * 100 >= t.spills * 20 {
                 let pct = (t.recalls * 100) / t.spills;
-                warnings.push(format!(
+                let msg = format!(
                     "{}: high .raw recall rate ({}% — {}/{} spills recalled; consider loosening its filter)",
                     t.tool, pct, t.recalls, t.spills
-                ));
+                );
+                warnings.push(msg.clone());
+                extra_warnings.push(msg);
             }
         }
     }
@@ -237,7 +281,7 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         return if warnings.is_empty() { 0 } else { 1 };
     }
 
-    let p = ui::Palette::for_stdout(false);
+    let p = ui::Palette::for_stdout(no_color);
     println!(
         "{}tkr {} doctor{}\n",
         p.bold,
@@ -270,14 +314,14 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
     for &tool in SUPPORTED_BINARIES {
         match runner::find_upstream_binary(tool) {
             Some(bin_path) => println!(
-                "  {}[ok]{}    {:<8} -> {}",
+                "  {}[ok]{}    {:<14} -> {}",
                 p.green,
                 p.reset,
                 tool,
                 bin_path.display()
             ),
             None => println!(
-                "  {}[miss]{}  {:<8} not found in PATH",
+                "  {}[miss]{}  {:<14} not found in PATH",
                 p.dim, p.reset, tool
             ),
         }
@@ -348,13 +392,16 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
     println!("\n{}Agent configurations:{}", p.bold, p.reset);
     for (name, status, hook_state, fix) in &agent_rows {
         let hook_note = match hook_state.as_deref() {
+            Some("off") if status == "not installed" => String::new(),
             Some(h) => format!(", hook: {h}"),
             None => String::new(),
         };
-        let status_color = match status.as_str() {
-            "configured" => p.green,
-            "not detected" => p.dim,
-            _ => p.yellow,
+        let status_color = if status.starts_with("configured") && fix.is_none() {
+            p.green
+        } else if status == "not installed" {
+            p.dim
+        } else {
+            p.yellow
         };
         println!(
             "  {:<12} {}{}{}{}",
@@ -370,6 +417,13 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
 
     if let Some(proj) = project_agents_status {
         println!("\n{}Project AGENTS.md:{} {proj}", p.bold, p.reset);
+    }
+
+    if !extra_warnings.is_empty() {
+        println!("\n{}Warnings:{}", p.bold, p.reset);
+        for w in &extra_warnings {
+            println!("  {}[warn]{}  {w}", p.yellow, p.reset);
+        }
     }
 
     let has_stale_agents = agent_rows
@@ -392,13 +446,7 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
                     p.cyan, p.reset
                 );
             } else {
-                let mut init_args = vec!["--upgrade-existing".to_string(), "--yes".to_string()];
-                if agent_rows
-                    .iter()
-                    .any(|(_, _, hook, _)| hook.as_deref() == Some("off"))
-                {
-                    init_args.push("--hook".to_string());
-                }
+                let init_args = vec!["--upgrade-existing".to_string(), "--yes".to_string()];
                 let rc = super::run_init(&init_args);
                 if rc == 0 {
                     println!(

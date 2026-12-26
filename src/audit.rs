@@ -133,10 +133,13 @@ pub fn run_audit(args: &[String]) -> i32 {
         return 2;
     }
 
-    let show_spinner =
-        !opts.json && (opts.checks || opts.with_tests || opts.online || opts.custom_cmd.is_some());
+    let show_spinner = !opts.json
+        && !opts.no_color
+        && (opts.checks || opts.with_tests || opts.online || opts.custom_cmd.is_some());
     let spinner = ui::Spinner::start("Running tkr audit...", show_spinner);
-    let report = run_audit_with_options(&opts);
+    let report = run_audit_with_progress(&opts, |step| {
+        spinner.set_message(format!("Running tkr audit ({step})..."));
+    });
     spinner.stop();
     let show_sample = opts.sample || opts.file.is_some() || opts.custom_cmd.is_some();
 
@@ -275,6 +278,23 @@ fn parse_args(args: &[String]) -> Result<AuditOptions, String> {
                 timeout_secs = Some(parse_timeout(&arg["--timeout=".len()..])?);
             }
             _ if arg.starts_with('-') => {
+                let flags = [
+                    "--checks",
+                    "--with-tests",
+                    "--online",
+                    "--sample",
+                    "--share",
+                    "--out",
+                    "--file",
+                    "--rate",
+                    "--timeout",
+                    "--json",
+                    "--no-color",
+                    "--help",
+                ];
+                if let Some(sug) = ui::did_you_mean(arg, &flags) {
+                    return Err(format!("unknown option '{arg}'. Did you mean '{sug}'?"));
+                }
                 return Err(format!("unknown option '{arg}'"));
             }
             path_arg => {
@@ -888,13 +908,18 @@ fn find_also_available(sig: &RepoSignals, ran_or_skipped: &BTreeSet<String>) -> 
 
 /// Runs the audit for any mode (`dir` scan, `--file`, or `-- <cmd...>`).
 pub fn run_audit_with_options(opts: &AuditOptions) -> AuditReport {
+    run_audit_with_progress(opts, |_| {})
+}
+
+fn run_audit_with_progress(opts: &AuditOptions, on_step: impl Fn(&str)) -> AuditReport {
     if let Some(ref file_path) = opts.file {
         return run_file_audit(file_path, opts);
     }
     if let Some(ref custom) = opts.custom_cmd {
+        on_step(&custom.join(" "));
         return run_custom_cmd_audit(custom, opts);
     }
-    run_audit_in_dir(opts)
+    run_audit_in_dir_with_progress(opts, on_step)
 }
 
 fn run_file_audit(path: &Path, opts: &AuditOptions) -> AuditReport {
@@ -1057,15 +1082,21 @@ fn run_custom_cmd_audit(custom: &[String], opts: &AuditOptions) -> AuditReport {
 
 /// Runs the directory audit in `opts.dir` and returns the collected report.
 pub fn run_audit_in_dir(opts: &AuditOptions) -> AuditReport {
+    run_audit_in_dir_with_progress(opts, |_| {})
+}
+
+fn run_audit_in_dir_with_progress(opts: &AuditOptions, on_step: impl Fn(&str)) -> AuditReport {
     let start = Instant::now();
     let sig = RepoSignals::detect(&opts.dir);
     let detected = sig.kind_labels();
     let (cmds, mut skipped) = build_plan(&opts.dir, &sig, opts);
+    let total_cmds = cmds.len();
     let mut entries = Vec::new();
     let mut seen_tools = BTreeSet::new();
     let mut may_write_cache_tools = Vec::new();
 
-    for cmd in cmds {
+    for (idx, cmd) in cmds.into_iter().enumerate() {
+        on_step(&format!("{}/{total_cmds}: {}", idx + 1, cmd.label));
         seen_tools.insert(cmd.tool.as_str().to_string());
         let Some(bin) = runner::find_upstream_binary(cmd.tool.as_str()) else {
             skipped.push(SkippedEntry {

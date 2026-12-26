@@ -54,7 +54,10 @@ pub fn handle_claude_post_with_stats(val: &Value) -> Option<String> {
 
 fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     let tool_name = val.get("tool_name").and_then(Value::as_str)?;
-    let raw_text = extract_response_text(val.get("tool_response")?)?;
+    if is_protected_file_tool(tool_name) {
+        return None;
+    }
+    let tool_response = val.get("tool_response")?;
     let cmd = val
         .get("tool_input")
         .and_then(|ti| ti.get("command"))
@@ -63,8 +66,45 @@ fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     let sid = extract_session_id(val);
     let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
 
-    let updated = compact_post_payload(tool_name, cmd, &raw_text, sid, cwd, record_stats)?;
-    Some(build_claude_post_response(updated))
+    // For Bash/PowerShell object responses, also redact leaked secrets on `stderr`
+    // without ever compacting or dropping error lines.
+    let redacted_stderr = tool_response
+        .as_object()
+        .and_then(|obj| obj.get("stderr").and_then(Value::as_str))
+        .and_then(|err_text| match redact::redact_secrets(err_text) {
+            std::borrow::Cow::Owned(redacted) => Some(redacted),
+            std::borrow::Cow::Borrowed(_) => None,
+        });
+
+    let extracted = extract_claude_response(tool_name, tool_response);
+    let updated_primary = extracted.as_ref().and_then(|(raw_text, _)| {
+        compact_post_payload(tool_name, cmd, raw_text, sid, cwd, record_stats)
+    });
+
+    if updated_primary.is_none() && redacted_stderr.is_none() {
+        return None;
+    }
+
+    let mut out_val = match (extracted, updated_primary) {
+        (Some((_, target)), Some(updated)) => {
+            build_claude_output_value(tool_response, target, updated)
+        }
+        _ => tool_response.clone(),
+    };
+    if let Some(clean_err) = redacted_stderr
+        && let Some(map) = out_val.as_object_mut()
+    {
+        map.insert("stderr".to_string(), Value::String(clean_err));
+    }
+    Some(
+        json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "updatedToolOutput": out_val,
+            }
+        })
+        .to_string(),
+    )
 }
 
 /// Handles a GitHub Copilot CLI `postToolUse` payload (`modifiedResult.textResultForLlm`).
@@ -279,6 +319,13 @@ fn handle_post_bash(
     if raw_text.len() < MIN_POST_BASH_BYTES {
         return did_redact.then(|| redacted.into_owned());
     }
+    // Tier-B confidence guard: under 16 KB, never disturb commands that carry explicit
+    // user/agent output filters (`|`, `--jq`, `--format`, `--template`, `jsonpath`) or
+    // multi-line compound scripts (`\n`), where heuristic compaction can drop one subcommand's
+    // snippet and force an extra turn.
+    if raw_text.len() < 16_384 && is_filtered_or_compound_cmd(cmd) {
+        return did_redact.then(|| redacted.into_owned());
+    }
     // Never double-compact commands already wrapped by `tkr` or containing a `tkr` pointer.
     if already_tkr_wrapped(cmd, raw_text) {
         return did_redact.then(|| redacted.into_owned());
@@ -340,8 +387,20 @@ fn handle_post_bash(
 
     let saved = raw_text.len().saturating_sub(final_text.len());
     let pct = (saved * 100).checked_div(raw_text.len()).unwrap_or(0);
-    // Strict minimum-ROI gate: never perturb Bash output unless compaction materially pays off.
-    if saved < MIN_POST_BASH_SAVED_BYTES || pct < MIN_POST_BASH_SAVED_PCT {
+    // Confidence-tiered minimum-ROI gate: for heuristic Logs compaction under 16 KB,
+    // require strong noise reduction (>= 50% and >= 4 KB saved) so heterogeneous outputs
+    // stay verbatim unless compaction genuinely pays off.
+    let min_saved = if matches!(pipeline, Pipeline::Logs) && raw_text.len() < 16_384 {
+        4_096
+    } else {
+        MIN_POST_BASH_SAVED_BYTES
+    };
+    let min_pct = if matches!(pipeline, Pipeline::Logs) && raw_text.len() < 16_384 {
+        50
+    } else {
+        MIN_POST_BASH_SAVED_PCT
+    };
+    if saved < min_saved || pct < min_pct {
         return did_redact.then(|| redacted.into_owned());
     }
 
@@ -357,14 +416,90 @@ fn handle_post_bash(
     Some(final_text)
 }
 
-fn build_claude_post_response(updated: String) -> String {
-    json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PostToolUse",
-            "updatedToolOutput": updated,
+/// Tracks which field or slot was extracted from Claude Code's `tool_response` so
+/// `updatedToolOutput` preserves the tool's original output shape.
+enum ClaudeResponseTarget {
+    PlainString,
+    ObjectField(&'static str),
+    ContentBlockText(usize),
+    RawJson,
+}
+
+fn extract_claude_response(
+    tool_name: &str,
+    resp: &Value,
+) -> Option<(String, ClaudeResponseTarget)> {
+    if let Some(s) = resp.as_str() {
+        return Some((s.to_string(), ClaudeResponseTarget::PlainString));
+    }
+    if let Some(obj) = resp.as_object() {
+        let is_shell = matches!(
+            tool_name,
+            "Bash" | "bash" | "PowerShell" | "powershell" | "exec" | "shell" | "run_shell_command"
+        );
+        let fields: &[&'static str] = if is_shell {
+            &["stdout"]
+        } else {
+            &["stdout", "content", "body", "result"]
+        };
+        for &field in fields {
+            if let Some(s) = obj.get(field).and_then(Value::as_str) {
+                return Some((s.to_string(), ClaudeResponseTarget::ObjectField(field)));
+            }
         }
-    })
-    .to_string()
+        // Do not stringify shell metadata objects when no string `stdout` is present.
+        if is_shell {
+            return None;
+        }
+        return serde_json::to_string(resp)
+            .ok()
+            .map(|s| (s, ClaudeResponseTarget::RawJson));
+    }
+    if let Some(arr) = resp.as_array() {
+        if let Some((idx, text)) = arr.iter().enumerate().find_map(|(i, item)| {
+            let is_text = item.get("type").and_then(Value::as_str) == Some("text");
+            let text = item.get("text").and_then(Value::as_str)?;
+            is_text.then_some((i, text))
+        }) {
+            return Some((
+                text.to_string(),
+                ClaudeResponseTarget::ContentBlockText(idx),
+            ));
+        }
+        return serde_json::to_string(resp)
+            .ok()
+            .map(|s| (s, ClaudeResponseTarget::RawJson));
+    }
+    None
+}
+
+fn build_claude_output_value(
+    original: &Value,
+    target: ClaudeResponseTarget,
+    updated: String,
+) -> Value {
+    match target {
+        ClaudeResponseTarget::PlainString => Value::String(updated),
+        ClaudeResponseTarget::ObjectField(field) => {
+            let mut cloned = original.clone();
+            if let Some(map) = cloned.as_object_mut() {
+                map.insert(field.to_string(), Value::String(updated));
+            }
+            cloned
+        }
+        ClaudeResponseTarget::ContentBlockText(idx) => {
+            let mut cloned = original.clone();
+            if let Some(item) = cloned.as_array_mut().and_then(|arr| arr.get_mut(idx))
+                && let Some(map) = item.as_object_mut()
+            {
+                map.insert("text".to_string(), Value::String(updated));
+            }
+            cloned
+        }
+        ClaudeResponseTarget::RawJson => {
+            serde_json::from_str::<Value>(&updated).unwrap_or(Value::String(updated))
+        }
+    }
 }
 
 fn is_protected_file_tool(tool_name: &str) -> bool {
@@ -383,6 +518,15 @@ fn is_protected_file_tool(tool_name: &str) -> bool {
             | "NotebookEdit"
             | "apply_patch"
     )
+}
+
+fn is_filtered_or_compound_cmd(cmd: &str) -> bool {
+    cmd.contains('|')
+        || cmd.contains('\n')
+        || cmd.contains("--jq")
+        || cmd.contains("--format")
+        || cmd.contains("--template")
+        || cmd.contains("jsonpath")
 }
 
 fn already_tkr_wrapped(cmd: &str, raw_text: &str) -> bool {

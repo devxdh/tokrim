@@ -6,7 +6,7 @@
 //! supported upstream binaries and reports which agent configs and hooks are active.
 
 use std::fs;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 mod doctor;
@@ -397,18 +397,14 @@ pub fn run_init(args: &[String]) -> i32 {
         return 0;
     }
 
-    // Preview which targets actually need changes before asking for confirmation.
-    let mut pending: Vec<(AgentTarget, PathBuf)> = Vec::new();
+    // Dry-run inspect all requested targets upfront so prompts show exact pending changes
+    // before writing anything, and already-configured setups never prompt unnecessarily.
+    let mut pending_rules: Vec<(AgentTarget, PathBuf)> = Vec::new();
+    let mut already_rules: Vec<(AgentTarget, PathBuf)> = Vec::new();
     for &target in &targets {
         match apply_to_target(&home, target, true) {
-            Ok(InitOutcome::WouldModify(p)) => pending.push((target, p)),
-            Ok(InitOutcome::AlreadyPresent(p)) => {
-                println!(
-                    "[ok]      {} already configured ({})",
-                    target.name(),
-                    p.display()
-                );
-            }
+            Ok(InitOutcome::WouldModify(p)) => pending_rules.push((target, p)),
+            Ok(InitOutcome::AlreadyPresent(p)) => already_rules.push((target, p)),
             Ok(_) => {}
             Err(e) => {
                 eprintln!("tkr init: failed for {}: {}", target.name(), e);
@@ -417,90 +413,14 @@ pub fn run_init(args: &[String]) -> i32 {
         }
     }
 
-    let mut declined_rules = false;
-    if !pending.is_empty() {
-        if dry_run {
-            for (target, p) in &pending {
-                println!("[dry-run] would update {} ({})", target.name(), p.display());
-            }
-        } else {
-            let mut proceed = auto_yes;
-            if !auto_yes {
-                println!("The following config files will be updated:");
-                for (target, p) in &pending {
-                    println!("  - {} ({})", target.name(), p.display());
-                }
-                proceed = confirm("Proceed? [Y/n]: ", true);
-                if !proceed {
-                    declined_rules = true;
-                    println!(
-                        "\nSkipped editing files. Paste these lines into your agent config:\n"
-                    );
-                    println!("{}{}", HEADER, RULE_BLOCK);
-                }
-            }
-
-            if proceed {
-                for (target, _) in &pending {
-                    match apply_to_target(&home, *target, false) {
-                        Ok(InitOutcome::Created(p)) => {
-                            println!("[created] {} ({})", target.name(), p.display())
-                        }
-                        Ok(InitOutcome::Appended(p)) => {
-                            println!("[updated] {} ({})", target.name(), p.display())
-                        }
-                        Ok(InitOutcome::Updated(p)) => {
-                            println!(
-                                "[upgraded] {} to v{} ({})",
-                                target.name(),
-                                env!("CARGO_PKG_VERSION"),
-                                p.display()
-                            )
-                        }
-                        Ok(InitOutcome::Removed(p)) => {
-                            println!("[removed] {} ({})", target.name(), p.display())
-                        }
-                        Ok(InitOutcome::AlreadyPresent(p)) => {
-                            println!(
-                                "[ok]      {} already configured ({})",
-                                target.name(),
-                                p.display()
-                            )
-                        }
-                        Ok(InitOutcome::WouldModify(_)) => {}
-                        Err(e) => {
-                            eprintln!("tkr init: failed for {}: {}", target.name(), e);
-                            return 1;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
+    let mut pending_code_mode: Vec<(AgentTarget, PathBuf)> = Vec::new();
+    let mut already_code_mode: Vec<(AgentTarget, PathBuf)> = Vec::new();
     if include_code_mode {
         for &target in &targets {
-            match apply_code_mode_to_target(&home, target, dry_run) {
-                Ok(InitOutcome::Created(p))
-                | Ok(InitOutcome::Appended(p))
-                | Ok(InitOutcome::Updated(p)) => {
-                    println!("[codemode] configured {} ({})", target.name(), p.display())
-                }
-                Ok(InitOutcome::AlreadyPresent(p)) => {
-                    println!(
-                        "[ok]       {} Code Mode already present ({})",
-                        target.name(),
-                        p.display()
-                    )
-                }
-                Ok(InitOutcome::WouldModify(p)) => {
-                    println!(
-                        "[dry-run]  would add Code Mode to {} ({})",
-                        target.name(),
-                        p.display()
-                    )
-                }
-                Ok(InitOutcome::Removed(_)) => {}
+            match apply_code_mode_to_target(&home, target, true) {
+                Ok(InitOutcome::WouldModify(p)) => pending_code_mode.push((target, p)),
+                Ok(InitOutcome::AlreadyPresent(p)) => already_code_mode.push((target, p)),
+                Ok(_) => {}
                 Err(e) => {
                     eprintln!("tkr init: failed Code Mode for {}: {}", target.name(), e);
                     return 1;
@@ -529,6 +449,159 @@ pub fn run_init(args: &[String]) -> i32 {
         })
         .collect();
 
+    let mut pending_hooks: Vec<(AgentTarget, PathBuf)> = Vec::new();
+    let mut already_hooks: Vec<(AgentTarget, PathBuf)> = Vec::new();
+    for &target in &hook_targets {
+        // Under `--upgrade-existing`, only refresh hooks that are already installed.
+        if upgrade_existing && !install_hook && !hooks::is_hook_installed(&home, target) {
+            continue;
+        }
+        match apply_hook(&home, target, true) {
+            Ok(InitOutcome::WouldModify(p)) => pending_hooks.push((target, p)),
+            Ok(InitOutcome::AlreadyPresent(p)) => already_hooks.push((target, p)),
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("tkr init: failed to inspect {} hook: {}", target.name(), e);
+                return 1;
+            }
+        }
+    }
+
+    let mut pending_rtk: Option<PathBuf> = None;
+    let mut already_rtk: Option<PathBuf> = None;
+    let rtk_cfg = exclude_rtk.then(|| rtk::resolve_rtk_config_path(&home));
+    if let Some(ref cfg_path) = rtk_cfg {
+        match rtk::apply_rtk_exclusions_to_path(cfg_path, true) {
+            Ok(InitOutcome::WouldModify(p)) => pending_rtk = Some(p),
+            Ok(InitOutcome::AlreadyPresent(p)) => already_rtk = Some(p),
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("tkr init: failed to inspect rtk config: {}", e);
+                return 1;
+            }
+        }
+    }
+
+    if dry_run {
+        for (target, p) in &already_rules {
+            println!(
+                "[ok]      {} already configured ({})",
+                target.name(),
+                p.display()
+            );
+        }
+        for (target, p) in &pending_rules {
+            println!("[dry-run] would update {} ({})", target.name(), p.display());
+        }
+        for (target, p) in &already_code_mode {
+            println!(
+                "[ok]       {} Code Mode already present ({})",
+                target.name(),
+                p.display()
+            );
+        }
+        for (target, p) in &pending_code_mode {
+            println!(
+                "[dry-run]  would add Code Mode to {} ({})",
+                target.name(),
+                p.display()
+            );
+        }
+        if install_hook {
+            for &target in &targets {
+                if target == AgentTarget::Windsurf {
+                    println!(
+                        "[info]    {} uses instruction files only (no command-rewrite hook)",
+                        target.name()
+                    );
+                }
+            }
+            for (target, p) in &already_hooks {
+                println!(
+                    "[ok]      {} hook already configured ({})",
+                    target.name(),
+                    p.display()
+                );
+            }
+            for (target, p) in &pending_hooks {
+                println!(
+                    "[dry-run] would install {} hook ({})",
+                    target.name(),
+                    p.display()
+                );
+            }
+        }
+        if let Some(ref p) = already_rtk {
+            println!(
+                "[ok]      rtk already excludes all tkr-owned tools ({})",
+                p.display()
+            );
+        }
+        if let Some(ref p) = pending_rtk {
+            println!(
+                "[dry-run] would add tkr-owned tools to [hooks].exclude_commands in {}",
+                p.display()
+            );
+        }
+        return 0;
+    }
+
+    // Collect all user confirmations BEFORE writing or printing final status lines so
+    // prompts never interleave with `[ok]` / `[created]` results.
+    let auto_upgrade_hooks = upgrade_existing && !pending_hooks.is_empty();
+    let hooks_included_in_primary = install_hook || auto_upgrade_hooks;
+    let has_primary_work = !pending_rules.is_empty()
+        || !pending_code_mode.is_empty()
+        || pending_rtk.is_some()
+        || (hooks_included_in_primary && !pending_hooks.is_empty());
+
+    if has_primary_work && !auto_yes {
+        println!("The following files will be updated:");
+        for (target, p) in &pending_rules {
+            println!("  - {} rules ({})", target.name(), p.display());
+        }
+        for (target, p) in &pending_code_mode {
+            println!("  - {} Code Mode ({})", target.name(), p.display());
+        }
+        if hooks_included_in_primary {
+            for (target, p) in &pending_hooks {
+                println!("  - {} hook ({})", target.name(), p.display());
+            }
+        }
+        if let Some(ref p) = pending_rtk {
+            println!("  - rtk exclusions ({})", p.display());
+        }
+        if !confirm("Proceed? [Y/n]: ", true) {
+            if !pending_rules.is_empty() {
+                println!("\nSkipped editing files. Paste these lines into your agent config:\n");
+                println!("{}{}", HEADER, RULE_BLOCK);
+            } else {
+                println!("Skipped editing files.");
+            }
+            return 0;
+        }
+    }
+
+    let want_hooks = if hooks_included_in_primary {
+        true
+    } else if !auto_yes && !upgrade_existing && !pending_hooks.is_empty() {
+        let names: Vec<&str> = pending_hooks.iter().map(|(t, _)| t.name()).collect();
+        println!("Automatic command-rewrite hooks can also be installed:");
+        for (target, p) in &pending_hooks {
+            println!("  - {} ({})", target.name(), p.display());
+        }
+        let prompt = format!(
+            "Install automatic tkr hooks for {}? [y/N]: ",
+            names.join(", ")
+        );
+        confirm(&prompt, false)
+    } else {
+        false
+    };
+
+    // Apply hooks BEFORE writing rules so newly hooked targets receive the slim rule block
+    // in a single pass rather than writing full rules and immediately overwriting them.
+    let mut newly_hooked: Vec<AgentTarget> = Vec::new();
     if install_hook {
         for &target in &targets {
             if target == AgentTarget::Windsurf {
@@ -540,32 +613,19 @@ pub fn run_init(args: &[String]) -> i32 {
         }
     }
 
-    let want_hook = if install_hook {
-        true
-    } else if !dry_run && !auto_yes && !hook_targets.is_empty() {
-        confirm(
-            "Also install automatic tkr hooks/plugins (Antigravity/Claude/Cursor/Codex/Gemini CLI/Copilot/OpenClaw/Cline/OpenCode/Pi)? [y/N]: ",
-            false,
-        )
-    } else {
-        false
-    };
-
-    if want_hook {
-        for target in hook_targets {
-            match apply_hook(&home, target, dry_run) {
+    if want_hooks {
+        for (target, _) in &pending_hooks {
+            match apply_hook(&home, *target, false) {
                 Ok(InitOutcome::Created(p))
                 | Ok(InitOutcome::Appended(p))
                 | Ok(InitOutcome::Updated(p)) => {
                     println!("[hook]    configured {} ({})", target.name(), p.display());
-                    if target == AgentTarget::Codex && !dry_run {
+                    if *target == AgentTarget::Codex {
                         println!(
                             "[info]    open Codex and run `/hooks` once to trust tokrim's hook"
                         );
                     }
-                    if !dry_run && !declined_rules {
-                        let _ = apply_to_target(&home, target, false);
-                    }
+                    newly_hooked.push(*target);
                 }
                 Ok(InitOutcome::AlreadyPresent(p)) => {
                     println!(
@@ -574,25 +634,102 @@ pub fn run_init(args: &[String]) -> i32 {
                         p.display()
                     )
                 }
-                Ok(InitOutcome::WouldModify(p)) => {
-                    println!(
-                        "[dry-run] would install {} hook ({})",
-                        target.name(),
-                        p.display()
-                    )
-                }
-                Ok(InitOutcome::Removed(_)) => {}
+                Ok(InitOutcome::WouldModify(_)) | Ok(InitOutcome::Removed(_)) => {}
                 Err(e) => {
                     eprintln!("tkr init: failed to install {} hook: {}", target.name(), e);
                     return 1;
                 }
             }
         }
+        for (target, p) in &already_hooks {
+            println!(
+                "[ok]      {} hook already configured ({})",
+                target.name(),
+                p.display()
+            );
+        }
+    } else if !already_hooks.is_empty() && !upgrade_existing {
+        for (target, p) in &already_hooks {
+            println!(
+                "[ok]      {} hook already configured ({})",
+                target.name(),
+                p.display()
+            );
+        }
     }
 
-    if exclude_rtk {
-        let rtk_cfg = rtk::resolve_rtk_config_path(&home);
-        match rtk::apply_rtk_exclusions_to_path(&rtk_cfg, dry_run) {
+    for &target in &targets {
+        let was_pending = pending_rules.iter().any(|(t, _)| *t == target);
+        let got_hook = newly_hooked.contains(&target);
+        if !was_pending && !got_hook {
+            if let Some((_, p)) = already_rules.iter().find(|(t, _)| *t == target) {
+                println!(
+                    "[ok]      {} already configured ({})",
+                    target.name(),
+                    p.display()
+                );
+            }
+            continue;
+        }
+        match apply_to_target(&home, target, false) {
+            Ok(InitOutcome::Created(p)) => {
+                println!("[created] {} ({})", target.name(), p.display())
+            }
+            Ok(InitOutcome::Appended(p)) => {
+                println!("[updated] {} ({})", target.name(), p.display())
+            }
+            Ok(InitOutcome::Updated(p)) => {
+                println!(
+                    "[upgraded] {} to v{} ({})",
+                    target.name(),
+                    env!("CARGO_PKG_VERSION"),
+                    p.display()
+                )
+            }
+            Ok(InitOutcome::Removed(p)) => {
+                println!("[removed] {} ({})", target.name(), p.display())
+            }
+            Ok(InitOutcome::AlreadyPresent(p)) => {
+                println!(
+                    "[ok]      {} already configured ({})",
+                    target.name(),
+                    p.display()
+                )
+            }
+            Ok(InitOutcome::WouldModify(_)) => {}
+            Err(e) => {
+                eprintln!("tkr init: failed for {}: {}", target.name(), e);
+                return 1;
+            }
+        }
+    }
+
+    if include_code_mode {
+        for &target in &targets {
+            match apply_code_mode_to_target(&home, target, false) {
+                Ok(InitOutcome::Created(p))
+                | Ok(InitOutcome::Appended(p))
+                | Ok(InitOutcome::Updated(p)) => {
+                    println!("[codemode] configured {} ({})", target.name(), p.display())
+                }
+                Ok(InitOutcome::AlreadyPresent(p)) => {
+                    println!(
+                        "[ok]       {} Code Mode already present ({})",
+                        target.name(),
+                        p.display()
+                    )
+                }
+                Ok(InitOutcome::WouldModify(_)) | Ok(InitOutcome::Removed(_)) => {}
+                Err(e) => {
+                    eprintln!("tkr init: failed Code Mode for {}: {}", target.name(), e);
+                    return 1;
+                }
+            }
+        }
+    }
+
+    if let Some(ref cfg_path) = rtk_cfg {
+        match rtk::apply_rtk_exclusions_to_path(cfg_path, false) {
             Ok(InitOutcome::Created(p))
             | Ok(InitOutcome::Appended(p))
             | Ok(InitOutcome::Updated(p)) => {
@@ -604,13 +741,7 @@ pub fn run_init(args: &[String]) -> i32 {
                     p.display()
                 );
             }
-            Ok(InitOutcome::WouldModify(p)) => {
-                println!(
-                    "[dry-run] would add tkr-owned tools to [hooks].exclude_commands in {}",
-                    p.display()
-                );
-            }
-            Ok(InitOutcome::Removed(_)) => {}
+            Ok(InitOutcome::WouldModify(_)) | Ok(InitOutcome::Removed(_)) => {}
             Err(e) => {
                 eprintln!("tkr init: failed to update rtk config: {}", e);
                 return 1;
@@ -618,7 +749,7 @@ pub fn run_init(args: &[String]) -> i32 {
         }
     }
 
-    if !dry_run && !upgrade_existing {
+    if !upgrade_existing {
         if let Some(env_kind) = detect_environment() {
             println!(
                 "[info]    detected {env_kind} environment — run `tkr doctor` to verify remote setup"
@@ -635,17 +766,49 @@ pub fn run_init(args: &[String]) -> i32 {
 }
 
 fn confirm(prompt: &str, default_yes: bool) -> bool {
-    print!("{}", prompt);
-    let _ = io::stdout().flush();
-    let mut line = String::new();
-    if io::stdin().lock().read_line(&mut line).is_err() {
-        return false;
-    }
-    let ans = line.trim().to_ascii_lowercase();
-    if ans.is_empty() {
-        default_yes
-    } else {
-        ans == "y" || ans == "yes"
+    let is_tty = io::stdin().is_terminal();
+    let mut stdin = io::stdin().lock();
+    let mut current_prompt = prompt.to_string();
+
+    loop {
+        print!("{current_prompt}");
+        let _ = io::stdout().flush();
+
+        let mut line = String::new();
+        match stdin.read_line(&mut line) {
+            Ok(0) => {
+                // Immediate EOF (e.g. `< /dev/null` or Ctrl+D): never mutate files silently.
+                println!();
+                eprintln!(
+                    "tkr init: no interactive input received; re-run with --yes to apply changes without prompting."
+                );
+                return false;
+            }
+            Err(_) => {
+                println!();
+                return false;
+            }
+            Ok(_) => {
+                if !is_tty {
+                    println!();
+                }
+            }
+        }
+
+        let ans = line.trim().to_ascii_lowercase();
+        match ans.as_str() {
+            "" => return default_yes,
+            "y" | "yes" => return true,
+            "n" | "no" => return false,
+            _ if is_tty => {
+                current_prompt = if default_yes {
+                    "Please answer y or n [Y/n]: ".to_string()
+                } else {
+                    "Please answer y or n [y/N]: ".to_string()
+                };
+            }
+            _ => return false,
+        }
     }
 }
 
@@ -722,78 +885,23 @@ fn run_project_init(
     auto_yes: bool,
     include_code_mode: bool,
 ) -> i32 {
-    match apply_to_file(agents_md, false, true) {
-        Ok(InitOutcome::AlreadyPresent(p)) => {
-            println!(
-                "[ok]      project AGENTS.md already configured ({})",
-                p.display()
-            );
-            if !include_code_mode {
-                return 0;
-            }
-        }
-        Ok(InitOutcome::WouldModify(p)) => {
-            if dry_run {
-                println!("[dry-run] would update project AGENTS.md ({})", p.display());
-                return 0;
-            }
-            if !auto_yes {
-                println!("The following project file will be updated:");
-                println!("  - {}", p.display());
-                if !confirm("Proceed? [Y/n]: ", true) {
-                    println!(
-                        "\nSkipped editing file. Paste these lines into {}:\n",
-                        p.display()
-                    );
-                    println!("{}{}", HEADER, RULE_BLOCK);
-                    return 0;
-                }
-            }
-        }
-        Ok(_) => {}
+    let rules_state = match apply_to_file(agents_md, false, true) {
+        Ok(o) => o,
         Err(e) => {
             eprintln!("tkr init: failed for {}: {}", agents_md.display(), e);
             return 1;
         }
-    }
-
-    match apply_to_file(agents_md, false, false) {
-        Ok(InitOutcome::Created(p)) => println!("[created] project AGENTS.md ({})", p.display()),
-        Ok(InitOutcome::Appended(p)) => println!("[updated] project AGENTS.md ({})", p.display()),
-        Ok(InitOutcome::Updated(p)) => {
-            println!(
-                "[upgraded] project AGENTS.md to v{} ({})",
-                env!("CARGO_PKG_VERSION"),
-                p.display()
-            )
-        }
-        Ok(InitOutcome::AlreadyPresent(_))
-        | Ok(InitOutcome::WouldModify(_))
-        | Ok(InitOutcome::Removed(_)) => {}
-        Err(e) => {
-            eprintln!("tkr init: failed for {}: {}", agents_md.display(), e);
-            return 1;
-        }
-    }
-
-    if include_code_mode {
+    };
+    let cm_state = if include_code_mode {
         match apply_section_to_file(
             agents_md,
             CODE_MODE_HEADER,
             CODE_MODE_BLOCK,
             "Code Mode",
             false,
-            dry_run,
+            true,
         ) {
-            Ok(InitOutcome::Created(p))
-            | Ok(InitOutcome::Appended(p))
-            | Ok(InitOutcome::Updated(p)) => {
-                println!("[codemode] added Code Mode to {}", p.display())
-            }
-            Ok(InitOutcome::AlreadyPresent(p)) => {
-                println!("[ok]       Code Mode already present ({})", p.display())
-            }
-            Ok(InitOutcome::WouldModify(_)) | Ok(InitOutcome::Removed(_)) => {}
+            Ok(o) => Some(o),
             Err(e) => {
                 eprintln!(
                     "tkr init: failed Code Mode for {}: {}",
@@ -802,6 +910,117 @@ fn run_project_init(
                 );
                 return 1;
             }
+        }
+    } else {
+        None
+    };
+
+    let rules_pending = matches!(rules_state, InitOutcome::WouldModify(_));
+    let cm_pending = matches!(cm_state, Some(InitOutcome::WouldModify(_)));
+
+    if dry_run {
+        match &rules_state {
+            InitOutcome::AlreadyPresent(p) => {
+                println!(
+                    "[ok]      project AGENTS.md already configured ({})",
+                    p.display()
+                );
+            }
+            InitOutcome::WouldModify(p) => {
+                println!("[dry-run] would update project AGENTS.md ({})", p.display());
+            }
+            _ => {}
+        }
+        match &cm_state {
+            Some(InitOutcome::AlreadyPresent(p)) => {
+                println!("[ok]       Code Mode already present ({})", p.display());
+            }
+            Some(InitOutcome::WouldModify(p)) => {
+                println!(
+                    "[dry-run]  would add Code Mode to project AGENTS.md ({})",
+                    p.display()
+                );
+            }
+            _ => {}
+        }
+        return 0;
+    }
+
+    if (rules_pending || cm_pending) && !auto_yes {
+        println!("The following project file will be updated:");
+        println!("  - {}", agents_md.display());
+        if !confirm("Proceed? [Y/n]: ", true) {
+            if rules_pending {
+                println!(
+                    "\nSkipped editing file. Paste these lines into {}:\n",
+                    agents_md.display()
+                );
+                println!("{}{}", HEADER, RULE_BLOCK);
+            } else {
+                println!("Skipped editing file.");
+            }
+            return 0;
+        }
+    }
+
+    if rules_pending {
+        match apply_to_file(agents_md, false, false) {
+            Ok(InitOutcome::Created(p)) => {
+                println!("[created] project AGENTS.md ({})", p.display())
+            }
+            Ok(InitOutcome::Appended(p)) => {
+                println!("[updated] project AGENTS.md ({})", p.display())
+            }
+            Ok(InitOutcome::Updated(p)) => {
+                println!(
+                    "[upgraded] project AGENTS.md to v{} ({})",
+                    env!("CARGO_PKG_VERSION"),
+                    p.display()
+                )
+            }
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("tkr init: failed for {}: {}", agents_md.display(), e);
+                return 1;
+            }
+        }
+    } else if let InitOutcome::AlreadyPresent(p) = rules_state {
+        println!(
+            "[ok]      project AGENTS.md already configured ({})",
+            p.display()
+        );
+    }
+
+    if include_code_mode {
+        if cm_pending {
+            match apply_section_to_file(
+                agents_md,
+                CODE_MODE_HEADER,
+                CODE_MODE_BLOCK,
+                "Code Mode",
+                false,
+                false,
+            ) {
+                Ok(InitOutcome::Created(p))
+                | Ok(InitOutcome::Appended(p))
+                | Ok(InitOutcome::Updated(p)) => {
+                    println!("[codemode] added Code Mode to {}", p.display())
+                }
+                Ok(InitOutcome::AlreadyPresent(p)) => {
+                    println!("[ok]       Code Mode already present ({})", p.display())
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    eprintln!(
+                        "tkr init: failed Code Mode for {}: {}",
+                        agents_md.display(),
+                        e
+                    );
+                    return 1;
+                }
+            }
+        } else if let Some(InitOutcome::AlreadyPresent(p)) = cm_state {
+            println!("[ok]       Code Mode already present ({})", p.display());
         }
     }
 
@@ -821,20 +1040,25 @@ fn print_help() {
          Adds tkr rules to AI coding agent global config files.\n\
          Without flags, updates only agents whose config directory already exists.\n\n\
          Options:\n  \
-           --all        Configure all supported agents\n  \
-           --agy        Antigravity (~/.gemini/config/plugins/tokrim/rules/AGENTS.md)\n  \
-           --claude     Claude Code (~/.claude/CLAUDE.md)\n  \
-           --codex      OpenAI Codex CLI (~/.codex/AGENTS.md)\n  \
-           --opencode   OpenCode (~/.config/opencode/AGENTS.md)\n  \
-           --pi         Pi (~/.pi/agent/AGENTS.md)\n  \
-           --cursor     Cursor (~/.cursor/rules/tokrim.mdc)\n  \
-           --windsurf   Windsurf (~/.codeium/windsurf/memories/global_rules.md)\n  \
-           --project    Append tkr rules to ./AGENTS.md (for Groq CLI, Aider, etc.)\n  \
-           --hook         Also install PreToolUse hook (Antigravity & Claude Code)\n  \
-           --exclude-rtk  Add tkr-owned tools to rtk's [hooks].exclude_commands\n  \
-           --remove       Remove version-tagged tkr rules from agent config files\n  \
-           --code-mode    Also add agent-agnostic Code Mode efficiency rules\n  \
-           --yes, -y      Skip confirmation prompt\n  \
-           --dry-run      Preview changes without writing files"
+           --all              Configure all supported agents\n  \
+           --agy              Antigravity (~/.gemini/config/plugins/tokrim/rules/AGENTS.md)\n  \
+           --claude           Claude Code (~/.claude/CLAUDE.md)\n  \
+           --codex            OpenAI Codex CLI (~/.codex/AGENTS.md)\n  \
+           --gemini-cli       Gemini CLI (~/.gemini/GEMINI.md)\n  \
+           --copilot          GitHub Copilot CLI (~/.copilot/copilot-instructions.md)\n  \
+           --openclaw         OpenClaw (~/.openclaw/AGENTS.md)\n  \
+           --cline            Cline (~/.cline/AGENTS.md)\n  \
+           --opencode         OpenCode (~/.config/opencode/AGENTS.md)\n  \
+           --pi               Pi (~/.pi/agent/AGENTS.md)\n  \
+           --cursor           Cursor (~/.cursor/rules/tokrim.mdc)\n  \
+           --windsurf         Windsurf (~/.codeium/windsurf/memories/global_rules.md)\n  \
+           --project          Append tkr rules to ./AGENTS.md (for Groq CLI, Aider, etc.)\n  \
+           --hook             Also install automatic command-rewrite hooks/plugins\n  \
+           --exclude-rtk      Add tkr-owned tools to rtk's [hooks].exclude_commands\n  \
+           --upgrade-existing Refresh rules/hooks only for already-configured agents\n  \
+           --remove           Remove version-tagged tkr rules and hooks\n  \
+           --code-mode        Also add agent-agnostic Code Mode efficiency rules\n  \
+           --yes, -y          Skip confirmation prompts\n  \
+           --dry-run          Preview changes without writing files"
     );
 }

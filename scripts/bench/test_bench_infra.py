@@ -114,6 +114,41 @@ class SyncReportsTests(unittest.TestCase):
         self.assertNotIn("\nold\n", updated)
         self.assertIn("<!-- BEGIN:DEMO -->\nnew content\n<!-- END:DEMO -->\nFooter\n", updated)
 
+    def test_sync_file_fails_closed_when_required_marker_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = Path(tmp) / "REPORT.md"
+            doc.write_text("# Report\n<!-- BEGIN:A -->\nold\n<!-- END:A -->\n", encoding="utf-8")
+            changed, missing = sync_reports.sync_file(
+                doc,
+                {"A": "new", "B": "missing"},
+                check_only=True,
+                require_all=True,
+            )
+            self.assertEqual(changed, ["REPORT.md"])
+            self.assertEqual(missing, ["REPORT.md:B"])
+
+    def test_render_overview_prompt_and_nap_from_committed_json(self) -> None:
+        prompt_eval = sync_reports.load_prompt_eval_results()
+        nap_eval = sync_reports.load_nap_eval_results()
+        tools = sync_reports.load_bench_results()
+        eval_tasks = sync_reports.load_agent_eval_results()
+        self.assertIsNotNone(prompt_eval)
+        self.assertIsNotNone(nap_eval)
+        overview = sync_reports.render_report_overview(prompt_eval, eval_tasks, nap_eval, tools)
+        self.assertIn("Prompting vs. `tkr`", overview)
+        self.assertIn("`raw` vs. `rtk` vs. `tkr`", overview)
+        self.assertIn("Same-action check", overview)
+        self.assertIn("Single-command cuts", overview)
+        prompt_md = sync_reports.render_prompt_eval_summary(prompt_eval)
+        self.assertIn("Wilcoxon", prompt_md)
+        self.assertIn("saved", prompt_md)
+        self.assertIn("cheaper", prompt_md)
+        nap_md = sync_reports.render_nap_summary(nap_eval)
+        self.assertIn("Exact Match", nap_md)
+        readme_block = sync_reports.render_readme_prompt_and_nap(prompt_eval, nap_eval)
+        self.assertIn("reports/prompt_vs_tkr.md", readme_block)
+        self.assertIn("reports/nap_eval.md", readme_block)
+
 
 class StatsMathTests(unittest.TestCase):
     def test_summarize_and_paired_t_stat(self) -> None:
@@ -186,7 +221,36 @@ class NapEvalTests(unittest.TestCase):
         self.assertFalse(nap_eval.actions_match(raw_act, ("read", "src/parser.rs")))
         bad = nap_eval.parse_action_json("not json")
         self.assertFalse(nap_eval.actions_match(bad, bad))
-        self.assertGreaterEqual(len(nap_eval.build_cases()), 8)
+        self.assertGreaterEqual(len(nap_eval.build_cases()), 20)
+
+
+class PromptBaselineEvalTests(unittest.TestCase):
+    def test_turn_billed_usd_and_markdown_render(self) -> None:
+        import prompt_baseline_eval as pe
+
+        # Turn 1: 10k prompt (cache write @ $3.75/M) + 500 out (@ $15/M) = 0.0375 + 0.0075 = 0.045
+        # Turn 2: 12k prompt (10k cache read @ $0.30/M + 2k cache write @ $3.75/M) + 500 out (@ $15/M)
+        #       = 0.003 + 0.0075 + 0.0075 = 0.018 -> total = 0.063
+        usd = pe.compute_turn_billed_usd(
+            [
+                {"prompt_tokens": 10_000, "candidate_tokens": 500, "thought_tokens": 0},
+                {"prompt_tokens": 12_000, "candidate_tokens": 500, "thought_tokens": 0},
+            ],
+            "claude-sonnet",
+        )
+        self.assertAlmostEqual(usd, 0.063, places=6)
+        self.assertGreaterEqual(len(pe.TASKS), 8)
+        # Ensure zero artificial pipe/redirect bans in any task prompt.
+        for t in pe.TASKS:
+            self.assertNotIn("no pipes", t["prompt"].lower())
+            self.assertNotIn("do not redirect", t["prompt"].lower())
+
+        # Selective --task merge preserves untouched tasks in canonical order.
+        defs = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+        saved = {"a": {"id": "a", "v": 1}, "b": {"id": "b", "v": 1}, "c": {"id": "c", "v": 1}}
+        fresh = [{"id": "b", "v": 2}]
+        merged = pe.merge_task_results(fresh, saved, defs)
+        self.assertEqual(merged, [{"id": "a", "v": 1}, {"id": "b", "v": 2}, {"id": "c", "v": 1}])
 
 
 if __name__ == "__main__":

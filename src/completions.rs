@@ -11,6 +11,10 @@ use crate::router::PRIMARY_BINARIES;
 
 const BUILTINS: &[&str] = &[
     "audit",
+    "discover",
+    "outline",
+    "map",
+    "trust",
     "pipe",
     "recall",
     "init",
@@ -24,6 +28,10 @@ const BUILTINS: &[&str] = &[
 ];
 
 const AUDIT_FLAGS: &str = "--checks --with-tests --online --sample --share --out --file --rate --timeout --json --no-color --help";
+const DISCOVER_FLAGS: &str = "--replay --since --limit --json --help";
+const OUTLINE_FLAGS: &str = "--max-lines --help";
+const MAP_FLAGS: &str = "--max-bytes --help";
+const TRUST_FLAGS: &str = "--revoke --list --help";
 const INIT_FLAGS: &str = "--all --agy --antigravity --claude --codex --opencode --cursor --windsurf --pi --project --hook --code-mode --remove --exclude-rtk --upgrade-existing --yes --dry-run --help";
 const STATS_FLAGS: &str = "--tool --since --rate --share --markdown --card --svg --png --out --json --no-color --reset --help";
 const DOCTOR_FLAGS: &str = "--fix --dry-run --json --quiet -q --help";
@@ -55,6 +63,10 @@ pub fn generate(shell: &str) -> Option<String> {
     else
         case "${{COMP_WORDS[1]}}" in
             audit)       COMPREPLY=( $(compgen -W "{AUDIT_FLAGS}" -- "${{cur}}") ) ;;
+            discover)    COMPREPLY=( $(compgen -W "{DISCOVER_FLAGS}" -- "${{cur}}") ) ;;
+            outline)     COMPREPLY=( $(compgen -W "{OUTLINE_FLAGS}" -- "${{cur}}") ) ;;
+            map)         COMPREPLY=( $(compgen -W "{MAP_FLAGS}" -- "${{cur}}") ) ;;
+            trust)       COMPREPLY=( $(compgen -W "{TRUST_FLAGS}" -- "${{cur}}") ) ;;
             pipe)        COMPREPLY=( $(compgen -W "{PIPE_FLAGS}" -- "${{cur}}") ) ;;
             init)        COMPREPLY=( $(compgen -W "{INIT_FLAGS}" -- "${{cur}}") ) ;;
             stats)       COMPREPLY=( $(compgen -W "{STATS_FLAGS}" -- "${{cur}}") ) ;;
@@ -77,6 +89,10 @@ complete -F _tkr_completions tkr
             }
             lines.push_str(
                 "    'audit:Test tkr on your local repo'\n\
+                 'discover:Scan and replay agent transcripts for missed savings'\n\
+                 'outline:Extract structural symbol signatures from a source file'\n\
+                 'map:Print a compact repo symbol map'\n\
+                 'trust:Trust or revoke repo-local .tokrim/filters.toml'\n\
                  'pipe:Auto-compact stdin from scripts'\n\
                  'recall:Search or slice spilled .raw recovery files'\n\
                  'init:Configure AI agent rules and hooks'\n\
@@ -112,6 +128,10 @@ complete -F _tkr_completions tkr
                 "complete -c tkr -f\ncomplete -c tkr -n '__fish_use_subcommand' -a '{words}'\n"
             );
             out.push_str(&fish_flags("audit", AUDIT_FLAGS));
+            out.push_str(&fish_flags("discover", DISCOVER_FLAGS));
+            out.push_str(&fish_flags("outline", OUTLINE_FLAGS));
+            out.push_str(&fish_flags("map", MAP_FLAGS));
+            out.push_str(&fish_flags("trust", TRUST_FLAGS));
             out.push_str(&fish_flags("pipe", PIPE_FLAGS));
             out.push_str(&fish_flags("init", INIT_FLAGS));
             out.push_str(&fish_flags("stats", STATS_FLAGS));
@@ -317,11 +337,19 @@ fn remove_zshrc_snippet(home: &Path, dry_run: bool) -> Result<bool, String> {
     remove_tagged_block(&home.join(".zshrc"), dry_run)
 }
 
-/// Installs the completion script for `shell` into the user's standard completion directory.
-/// For `zsh`, also enables `~/.zfunc` in `~/.zshrc` automatically with a removable block.
-/// For `powershell`, adds a removable tagged block to `$PROFILE`.
-/// Never requires sudo and never modifies AI agent config files.
-pub fn install_for_shell(shell: &str, dry_run: bool) -> Result<PathBuf, String> {
+/// Outcome of installing shell completions for a shell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompletionInstallOutcome {
+    Installed(PathBuf),
+    AlreadyUpToDate(PathBuf),
+}
+
+/// Installs the completion script for `shell` into the user's standard completion directory,
+/// distinguishing fresh/updated writes from already-up-to-date files.
+pub fn install_for_shell_detailed(
+    shell: &str,
+    dry_run: bool,
+) -> Result<CompletionInstallOutcome, String> {
     let Some(script) = generate(shell) else {
         return Err(format!(
             "unsupported shell '{shell}' (expected bash, zsh, fish, powershell)"
@@ -336,11 +364,28 @@ pub fn install_for_shell(shell: &str, dry_run: bool) -> Result<PathBuf, String> 
         ));
     };
     if matches!(shell.to_ascii_lowercase().as_str(), "powershell" | "pwsh") {
+        let block = format!("{ZSH_BLOCK_START}\n{script}\n{ZSH_BLOCK_END}\n");
+        let existing = fs::read_to_string(&path).unwrap_or_default();
+        if existing.contains(&block) {
+            return Ok(CompletionInstallOutcome::AlreadyUpToDate(path));
+        }
         upsert_tagged_block(&path, &script, dry_run)?;
-        return Ok(path);
+        return Ok(CompletionInstallOutcome::Installed(path));
     }
+
+    let script_matches = fs::read_to_string(&path)
+        .map(|existing| existing == script)
+        .unwrap_or(false);
+    let zsh_ready = !shell.eq_ignore_ascii_case("zsh")
+        || fs::read_to_string(home.join(".zshrc"))
+            .map(|c| c.contains(ZSH_BLOCK_START))
+            .unwrap_or(false);
+    if script_matches && zsh_ready {
+        return Ok(CompletionInstallOutcome::AlreadyUpToDate(path));
+    }
+
     if dry_run {
-        return Ok(path);
+        return Ok(CompletionInstallOutcome::Installed(path));
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -351,7 +396,19 @@ pub fn install_for_shell(shell: &str, dry_run: bool) -> Result<PathBuf, String> 
     if shell.eq_ignore_ascii_case("zsh") {
         let _ = ensure_zshrc_snippet(&home, false)?;
     }
-    Ok(path)
+    Ok(CompletionInstallOutcome::Installed(path))
+}
+
+/// Installs the completion script for `shell` into the user's standard completion directory.
+/// For `zsh`, also enables `~/.zfunc` in `~/.zshrc` automatically with a removable block.
+/// For `powershell`, adds a removable tagged block to `$PROFILE`.
+/// Never requires sudo and never modifies AI agent config files.
+pub fn install_for_shell(shell: &str, dry_run: bool) -> Result<PathBuf, String> {
+    match install_for_shell_detailed(shell, dry_run)? {
+        CompletionInstallOutcome::Installed(p) | CompletionInstallOutcome::AlreadyUpToDate(p) => {
+            Ok(p)
+        }
+    }
 }
 
 /// Removes the user-level completion file (or tagged profile block) for `shell` if present.
@@ -400,13 +457,37 @@ pub fn run_completions(args: &[String]) -> i32 {
         return 0;
     }
 
-    let install = args.iter().any(|a| a == "--install");
-    let remove = args.iter().any(|a| a == "--remove");
-    let dry_run = args.iter().any(|a| a == "--dry-run");
-    let explicit_shell = args
-        .iter()
-        .find(|a| !a.starts_with('-'))
-        .map(String::as_str);
+    let mut install = false;
+    let mut remove = false;
+    let mut dry_run = false;
+    let mut explicit_shell: Option<&str> = None;
+
+    for arg in args {
+        match arg.as_str() {
+            "--install" => install = true,
+            "--remove" => remove = true,
+            "--dry-run" => dry_run = true,
+            other if other.starts_with('-') => {
+                let flags = ["--install", "--remove", "--dry-run", "--help"];
+                if let Some(sug) = crate::ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr completions: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr completions: unknown option '{other}'");
+                }
+                return 2;
+            }
+            shell if explicit_shell.is_none() => explicit_shell = Some(shell),
+            extra => {
+                eprintln!("tkr completions: unexpected argument '{extra}'");
+                return 2;
+            }
+        }
+    }
+
+    if install && remove {
+        eprintln!("tkr completions: cannot combine --install and --remove");
+        return 2;
+    }
 
     let detected = detect_shell();
     if install {
@@ -416,8 +497,15 @@ pub fn run_completions(args: &[String]) -> i32 {
             );
             return 2;
         };
-        match install_for_shell(shell, dry_run) {
-            Ok(path) => {
+        match install_for_shell_detailed(shell, dry_run) {
+            Ok(CompletionInstallOutcome::AlreadyUpToDate(path)) => {
+                println!(
+                    "[ok]      {shell} completions already up to date ({})",
+                    path.display()
+                );
+                return 0;
+            }
+            Ok(CompletionInstallOutcome::Installed(path)) => {
                 if dry_run {
                     println!(
                         "[dry-run] would install {shell} Tab completions to {}",

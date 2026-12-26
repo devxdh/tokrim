@@ -183,7 +183,7 @@ pub fn apply_dedup(cfg: &DedupConfig, input: &DedupInput<'_>) -> DedupOutcome {
     let combined = combine_streams(compacted_stdout, compacted_stderr);
     let stable: String = combined
         .lines()
-        .filter(|l| !l.starts_with("[tkr: compacted "))
+        .filter(|l| !l.starts_with("[tkr: "))
         .collect::<Vec<_>>()
         .join("\n");
     let normalized = normalize_volatile_timings(&stable);

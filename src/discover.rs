@@ -57,6 +57,8 @@ pub struct ReplaySummary {
     pub harness_truncated_in_log: usize,
     /// Count of large built-in file reads (>= 12 KB) where `tkr outline` could cut exploration tokens.
     pub large_read_results: usize,
+    /// Top files (>= 12 KB) read in full (`(path, max_bytes)`), sorted descending by bytes.
+    pub top_large_reads: Vec<(String, usize)>,
     /// Count of results where `tkr` output was larger than raw (target: 0).
     pub grew_count: usize,
 }
@@ -77,18 +79,55 @@ pub fn run_discover(args: &[String]) -> i32 {
         return 0;
     }
 
-    let as_json = args.iter().any(|a| a == "--json");
-    let no_color = args.iter().any(|a| a == "--no-color");
-    let do_replay = args.iter().any(|a| a == "--replay");
+    let mut as_json = false;
+    let mut no_color = false;
+    let mut do_replay = false;
     let mut days: u64 = 7;
 
     let mut i = 0;
     while i < args.len() {
-        if args[i] == "--days"
-            && let Some(v) = args.get(i + 1).and_then(|s| s.parse::<u64>().ok())
-        {
-            days = v.max(1);
-            i += 1;
+        let arg = args[i].as_str();
+        match arg {
+            "--json" => as_json = true,
+            "--no-color" => no_color = true,
+            "--replay" => do_replay = true,
+            "--days" => {
+                let Some(raw) = args.get(i + 1) else {
+                    eprintln!("tkr discover: missing value for --days");
+                    return 2;
+                };
+                match raw.parse::<u64>() {
+                    Ok(v) if v >= 1 => days = v,
+                    _ => {
+                        eprintln!(
+                            "tkr discover: invalid --days value '{raw}' (expected a positive integer)"
+                        );
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
+            _ if arg.starts_with("--days=") => {
+                let raw = &arg["--days=".len()..];
+                match raw.parse::<u64>() {
+                    Ok(v) if v >= 1 => days = v,
+                    _ => {
+                        eprintln!(
+                            "tkr discover: invalid --days value '{raw}' (expected a positive integer)"
+                        );
+                        return 2;
+                    }
+                }
+            }
+            other => {
+                let flags = ["--days", "--replay", "--json", "--no-color", "--help"];
+                if let Some(sug) = ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr discover: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr discover: unknown option '{other}'");
+                }
+                return 2;
+            }
         }
         i += 1;
     }
@@ -148,6 +187,11 @@ pub fn run_discover(args: &[String]) -> i32 {
                 "truncations_prevented": rp.truncations_prevented,
                 "harness_truncated_in_log": rp.harness_truncated_in_log,
                 "large_read_results": rp.large_read_results,
+                "top_large_reads": rp
+                    .top_large_reads
+                    .iter()
+                    .map(|(path, bytes)| json!({ "path": path, "bytes": bytes }))
+                    .collect::<Vec<_>>(),
                 "grew_count": rp.grew_count,
             });
         }
@@ -233,6 +277,12 @@ pub fn run_discover(args: &[String]) -> i32 {
             rp.large_read_results,
             rp.grew_count
         );
+        if !rp.top_large_reads.is_empty() {
+            println!("  Largest full reads (try `tkr outline <file>`):");
+            for (path, bytes) in &rp.top_large_reads {
+                println!("    {:>6.1} KB  {path}", *bytes as f64 / 1024.0);
+            }
+        }
     }
     if !report.top_missed.is_empty() {
         println!("\n{}Top missed commands:{}", p.bold, p.reset);
@@ -257,29 +307,94 @@ pub fn scan_session_files(files: &[PathBuf], top_n: usize) -> DiscoverReport {
             continue;
         };
         report.files_scanned += 1;
-        for line in content.lines() {
-            let Ok(val) = serde_json::from_str::<Value>(line) else {
-                continue;
-            };
-            let mut cmds = Vec::new();
-            extract_tool_activity(&val, &mut cmds, &mut report);
-            for cmd in cmds {
+        // Track pending Antigravity `run_command` calls so hook-rewritten executions
+        // (`A pre-tool hook changed ...`) are credited to `already_wrapped` rather than `missed`.
+        let mut agy_pending_cmds: std::collections::VecDeque<Option<String>> =
+            std::collections::VecDeque::new();
+
+        let classify_cmd =
+            |cmd: &str,
+             hook_rewritten: bool,
+             report: &mut DiscoverReport,
+             missed_counts: &mut BTreeMap<String, usize>| {
                 let trimmed = cmd.trim();
                 if trimmed.is_empty() {
-                    continue;
+                    return;
                 }
                 report.total_commands += 1;
                 let first_tok = trimmed.split_whitespace().next().unwrap_or("");
                 let base = first_tok.rsplit(['/', '\\']).next().unwrap_or(first_tok);
-                if base == "tkr" || base == "tkr.exe" {
+                if hook_rewritten || base == "tkr" || base == "tkr.exe" {
                     report.already_wrapped += 1;
-                    continue;
+                    return;
                 }
-                if hook::rewrite_command(trimmed).is_some() {
+                if let Some(rewritten) = hook::rewrite_command(trimmed) {
                     report.missed_total += 1;
-                    let key = summarize_command(trimmed);
+                    let key = summarize_rewritten_command(&rewritten, trimmed);
                     *missed_counts.entry(key).or_insert(0) += 1;
                 }
+            };
+
+        for line in content.lines() {
+            let Ok(val) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            if val.get("type").and_then(Value::as_str) == Some("PLANNER_RESPONSE")
+                && let Some(calls) = val.get("tool_calls").and_then(Value::as_array)
+            {
+                // Flush any unresolved commands from a prior interrupted turn.
+                while let Some(pending) = agy_pending_cmds.pop_front() {
+                    if let Some(cmd) = pending {
+                        classify_cmd(&cmd, false, &mut report, &mut missed_counts);
+                    }
+                }
+                for call in calls {
+                    let Some(name) = call.get("name").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if matches!(name, "Bash" | "run_command" | "shell") {
+                        let cmd = call
+                            .get("args")
+                            .or_else(|| call.get("input"))
+                            .and_then(|a| {
+                                a.get("CommandLine")
+                                    .or_else(|| a.get("command"))
+                                    .and_then(Value::as_str)
+                            })
+                            .map(unquote_arg);
+                        agy_pending_cmds.push_back(cmd);
+                    } else {
+                        if name == "WebFetch" || name.starts_with("mcp__") {
+                            report.posthook_eligible += 1;
+                        } else if is_builtin_file_tool(name) {
+                            report.builtin_file_tools += 1;
+                        }
+                        agy_pending_cmds.push_back(None);
+                    }
+                }
+                continue;
+            }
+            if val.get("type").and_then(Value::as_str) == Some("GENERIC")
+                && let Some(pending) = agy_pending_cmds.pop_front()
+            {
+                if let Some(cmd) = pending {
+                    let body = val.get("content").and_then(Value::as_str).unwrap_or("");
+                    let hook_rewritten =
+                        body.contains("A pre-tool hook changed") || body.contains("[tkr: ");
+                    classify_cmd(&cmd, hook_rewritten, &mut report, &mut missed_counts);
+                }
+                continue;
+            }
+
+            let mut cmds = Vec::new();
+            extract_tool_activity(&val, &mut cmds, &mut report);
+            for cmd in cmds {
+                classify_cmd(&cmd, false, &mut report, &mut missed_counts);
+            }
+        }
+        while let Some(pending) = agy_pending_cmds.pop_front() {
+            if let Some(cmd) = pending {
+                classify_cmd(&cmd, false, &mut report, &mut missed_counts);
             }
         }
     }
@@ -295,6 +410,7 @@ pub fn scan_session_files(files: &[PathBuf], top_n: usize) -> DiscoverReport {
 /// simulating `tkr` `PreToolUse` and `PostToolUse` compaction under a 24 KB harness cap.
 pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
     let mut summary = ReplaySummary::default();
+    let mut large_read_files: BTreeMap<String, usize> = BTreeMap::new();
     let cap = DELIVERED_CAP_BYTES as usize;
 
     for path in files {
@@ -324,6 +440,9 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
                             .and_then(|a| {
                                 a.get("CommandLine")
                                     .or_else(|| a.get("command"))
+                                    .or_else(|| a.get("Path"))
+                                    .or_else(|| a.get("file_path"))
+                                    .or_else(|| a.get("path"))
                                     .and_then(Value::as_str)
                             })
                             .map(unquote_arg)
@@ -365,6 +484,12 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
             }
             if matches!(tool_name.as_str(), "Read" | "read" | "read_file") && raw_len >= 12_000 {
                 summary.large_read_results += 1;
+                if !cmd.is_empty() {
+                    let entry = large_read_files.entry(cmd.clone()).or_insert(0);
+                    if raw_len > *entry {
+                        *entry = raw_len;
+                    }
+                }
             }
             summary.raw_chars += raw_len;
             let deliv_raw = raw_len.min(cap);
@@ -385,6 +510,10 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
             summary.weighted_after_chars += (deliv_after as u128) * remaining_turns;
         }
     }
+    let mut top_reads: Vec<(String, usize)> = large_read_files.into_iter().collect();
+    top_reads.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    top_reads.truncate(3);
+    summary.top_large_reads = top_reads;
     summary
 }
 
@@ -524,6 +653,9 @@ fn collect_replay_pairs(
                     .and_then(|i| {
                         i.get("command")
                             .or_else(|| i.get("CommandLine"))
+                            .or_else(|| i.get("file_path"))
+                            .or_else(|| i.get("Path"))
+                            .or_else(|| i.get("path"))
                             .and_then(Value::as_str)
                     })
                     .unwrap_or("");
@@ -568,6 +700,43 @@ fn summarize_command(cmd: &str) -> String {
         Some(sub) if !sub.starts_with('-') => format!("{first} {sub}"),
         _ => first.to_string(),
     }
+}
+
+/// Extracts the first actually-rewritten `tkr <tool> [sub]` segment so chained commands like
+/// `git checkout main && git status` report `git status` instead of the bypassed `git checkout`.
+fn summarize_rewritten_command(rewritten: &str, original: &str) -> String {
+    let tokens: Vec<&str> = rewritten.split_whitespace().collect();
+    for (idx, tok) in tokens.iter().enumerate() {
+        let base = tok.rsplit(['/', '\\']).next().unwrap_or(tok);
+        if (base == "tkr" || base == "tkr.exe") && idx + 1 < tokens.len() {
+            let tool = tokens[idx + 1];
+            let sub = tokens
+                .get(idx + 2)
+                .copied()
+                .filter(|s| !s.starts_with('-') && !matches!(*s, "&&" | "||" | ";" | "|"));
+            return match sub {
+                Some(s) => format!("{tool} {s}"),
+                None => tool.to_string(),
+            };
+        }
+    }
+    summarize_command(original)
+}
+
+fn is_builtin_file_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "Read"
+            | "Edit"
+            | "Write"
+            | "MultiEdit"
+            | "Grep"
+            | "Glob"
+            | "read_file"
+            | "edit_file"
+            | "write_file"
+            | "search_web"
+    )
 }
 
 fn extract_tool_activity(val: &Value, out: &mut Vec<String>, report: &mut DiscoverReport) {

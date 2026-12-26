@@ -287,11 +287,18 @@ fn init_hook_installs_agy_plugin_and_merges_claude_settings_safely() {
     assert_eq!(pre[0]["hooks"][0]["command"], "existing-hook");
     let claude_cmd = pre[1]["hooks"][0]["command"].as_str().unwrap();
     assert!(
-        claude_cmd.ends_with("tkr hook claude")
-            || claude_cmd.ends_with("tkr.exe\" hook claude")
-            || claude_cmd.ends_with("tkr.exe hook claude"),
-        "unexpected hook command: {}",
+        claude_cmd.ends_with("tkr") || claude_cmd.ends_with("tkr.exe"),
+        "unexpected exec-form hook command: {}",
         claude_cmd
+    );
+    assert_eq!(
+        pre[1]["hooks"][0]["args"],
+        serde_json::json!(["hook", "claude"])
+    );
+    let post = merged["hooks"]["PostToolUse"].as_array().unwrap();
+    assert_eq!(
+        post[0]["hooks"][0]["args"],
+        serde_json::json!(["hook", "post"])
     );
 
     // Idempotent on second run
@@ -755,7 +762,8 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
     assert!(cursor_raw.contains("echo keep-cursor"));
     assert!(cursor_raw.contains("hook cursor"));
 
-    // Codex (root-level PreToolUse)
+    // Codex migrates legacy root-level PreToolUse into `hooks.PreToolUse` (Codex `deny_unknown_fields`)
+    // while preserving unrelated user hooks.
     assert!(matches!(
         apply_hook(&dir, AgentTarget::Codex, false).unwrap(),
         InitOutcome::Appended(_)
@@ -766,7 +774,11 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
     ));
     let codex_val: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.join(".codex/hooks.json")).unwrap()).unwrap();
-    assert_eq!(codex_val["PreToolUse"].as_array().unwrap().len(), 2);
+    assert!(codex_val.get("PreToolUse").is_none());
+    assert_eq!(
+        codex_val["hooks"]["PreToolUse"].as_array().unwrap().len(),
+        2
+    );
 
     // OpenCode plugin
     assert!(matches!(

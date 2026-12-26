@@ -299,9 +299,46 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
         return 0;
     }
 
-    let dry_run = args.iter().any(|a| a == "--dry-run");
-    let remove = args.iter().any(|a| a == "--remove");
-    let print_only = args.iter().any(|a| a == "--print");
+    let mut dry_run = false;
+    let mut remove = false;
+    let mut print_only = false;
+    let mut agent_arg: Option<String> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        match arg {
+            "--dry-run" => dry_run = true,
+            "--remove" => remove = true,
+            "--print" => print_only = true,
+            "--agent" => {
+                let Some(val) = args.get(i + 1).filter(|v| !v.starts_with('-')) else {
+                    eprintln!("tkr mcp init: missing value for --agent");
+                    return 2;
+                };
+                agent_arg = Some(val.clone());
+                i += 1;
+            }
+            _ if arg.starts_with("--agent=") => {
+                let val = &arg["--agent=".len()..];
+                if val.is_empty() {
+                    eprintln!("tkr mcp init: missing value for --agent");
+                    return 2;
+                }
+                agent_arg = Some(val.to_string());
+            }
+            other => {
+                let flags = ["--agent", "--dry-run", "--remove", "--print", "--help"];
+                if let Some(sug) = crate::ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr mcp init: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr mcp init: unknown option '{other}'");
+                }
+                return 2;
+            }
+        }
+        i += 1;
+    }
 
     if print_only {
         let bin = hooks::resolve_tkr_binary_path();
@@ -316,8 +353,6 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
         println!("{}", serde_json::to_string_pretty(&snippet).unwrap());
         return 0;
     }
-
-    let agent_arg = parse_flag_value(args, "--agent");
     let Some(home) = init::home_dir() else {
         eprintln!("tkr mcp init: could not determine home directory");
         return 1;
@@ -437,20 +472,4 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
     }
 
     exit_code
-}
-
-fn parse_flag_value(args: &[String], flag: &str) -> Option<String> {
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == flag {
-            return args.get(i + 1).cloned();
-        }
-        if let Some(rest) = args[i].strip_prefix(flag)
-            && let Some(val) = rest.strip_prefix('=')
-        {
-            return Some(val.to_string());
-        }
-        i += 1;
-    }
-    None
 }

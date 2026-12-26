@@ -1,3 +1,4 @@
+use crate::common::{fixture, s};
 use std::fs;
 use std::process::Command;
 use tokrim::router::{
@@ -5,17 +6,6 @@ use tokrim::router::{
     should_bypass,
 };
 use tokrim::transformer::{TransformContext, Transformer};
-
-fn s(slice: &[&str]) -> Vec<String> {
-    slice.iter().map(|v| (*v).to_string()).collect()
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("tests/fixtures");
-    path.push(name);
-    std::fs::read(path).expect("fixture missing")
-}
 
 #[test]
 fn router_parses_explicit_and_shim_invocations() {
@@ -1215,7 +1205,7 @@ fn hook_cursor_codex_and_rewrite_cli() {
         r#"{"permission":"allow"}"#
     );
 
-    // Codex PreToolUse rewrite (root-level permissionDecision + updatedInput)
+    // Codex PreToolUse rewrite (`hookSpecificOutput` envelope matching openai/codex output_parser.rs)
     let mut child = Command::new(bin)
         .args(["hook", "codex"])
         .stdin(Stdio::piped())
@@ -1231,9 +1221,10 @@ fn hook_cursor_codex_and_rewrite_cli() {
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(val["permissionDecision"], "allow");
+    assert_eq!(val["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    assert_eq!(val["hookSpecificOutput"]["permissionDecision"], "allow");
     assert_eq!(
-        val["updatedInput"]["command"],
+        val["hookSpecificOutput"]["updatedInput"]["command"],
         "TOKRIM_HOOK=1 tkr cargo test --locked"
     );
 

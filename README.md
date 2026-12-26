@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="#install">Install</a> &bull;
-  <a href="#proof-not-promises">Proof</a> &bull;
+  <a href="#benchmarks">Benchmarks</a> &bull;
   <a href="#supported-tools">Tools</a> &bull;
   <a href="#questions">FAQ</a> &bull;
   <a href="./REPORT.md">Reports</a>
@@ -26,28 +26,30 @@
   <img src="./assets/demo/tkr-demo.gif" alt="tkr init --hook sets up AI agents, Claude Code runs cargo test, git log, and gh api through tkr automatically, and tkr stats shows 91% output cut across 1,995 real runs." width="820">
 </p>
 
-Coding agents waste your token limit on passing tests, repeated compiler errors, bot comments, and raw web pages. **tokrim** (`tkr`) sits in front of 40 common tools, strips the clutter on your machine, and keeps what your agent actually needs: errors, line numbers, code, diffs, and valid JSON.
+Coding agents waste your token limit on passing tests, repeated compiler errors, bot comments, and raw web pages. **tokrim** (`tkr`) sits in front of 49 common tools, strips the clutter on your machine, and keeps what your agent actually needs: errors, line numbers, code, diffs, and valid JSON.
 
-No account. No proxy server. No extra AI calls. No telemetry. Pure MIT.
+Runs locally on your machine. No account, no proxy server, no extra AI calls, and no telemetry. MIT licensed.
 
 ---
 
-## Proof, not promises
+## Benchmarks
 
-We tested `tkr` head-to-head against both bare commands (`raw`) and `rtk` on real tasks and real command output:
+Full results and methodology: [`REPORT.md`](./REPORT.md).
 
-<!-- BEGIN:TKR_README_AGENT_EVAL -->
-| 14 real coding tasks (Gemini API) | Total API Tokens | Output Cut | Cut-off Outputs | Repeated Calls | Accuracy |
+We tested `tkr` against bare commands (`raw`) and telling the agent to filter output itself (`prompt_only`), with no extra prompt instructions for `tkr`:
+
+<!-- BEGIN:TKR_README_BENCH_SUMMARY -->
+| Mode (12 coding tasks, 3 runs each) | Total Tokens | Est. Cost | Median / Task | Turns | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 217,054 (baseline) | 0.0% | 13 | 1 | 31/35 |
-| `rtk` | 323,661 (49.1% worse) | 12.3% | 12 | 2 | 32/35 |
-| **`tkr`** | **128,683 (40.7% saved)** | **87.2%** | **0** | **1** | **33/35** |
+| `raw` (no tool) | 318,373 | $0.3201 | $0.0148 | 62 | 28/33 |
+| `prompt_only` (tell agent to filter) | 195,504 (38.6% saved) | $0.2319 (27.6% cheaper) | $0.0100 | 62 | 33/33 |
+| **`tkr`** | **62,416 (80.4% saved)** | **$0.1240 (61.3% cheaper)** | **$0.0083** | **58** | **32/33** |
 
-- **60.2% fewer total API tokens than `rtk`** on the same 14 tasks, with **87.2% raw output cut** and 0 cut-off outputs. [See full `REPORT.md`](./REPORT.md) · [full agent trace (`reports/agent_eval.md`)](./reports/agent_eval.md).
-<!-- END:TKR_README_AGENT_EVAL -->
-- **Latest head-to-head (`rtk 1.4.0` vs `tkr 1.7.0`, 36 identical commands):** `tkr` cut **77.9%** vs `rtk` **36.2%** (**65.3% smaller output**) and kept **52/55 facts** vs `rtk` **49/55**. [Read the report](./reports/agents/GEMINI_HELIUM_TEST.md) or [inspect the raw log](./reports/agents/GEMINI_HELIUM_LOG.md).
-- **Next-Action Preservation (CoACT NAP gate):** [Read `reports/nap_eval.md`](./reports/nap_eval.md) (verifies `tkr` compaction preserves the exact immediate next action vs `raw` at `temperature=0.0`).
-- **Full command-output report:** [Open `REPORT.md`](./REPORT.md) or [jump to the full table](#full-benchmark-and-switching-from-rtk).
+- **46.5% cheaper than `prompt_only`** (`p=0.0059`, cache-aware Sonnet 4 pricing, [task logs](./reports/prompt_vs_tkr.md)).
+- **Same-action check:** **20/20 (100%)** exact match vs `raw` with **55.8%** fewer prompt tokens ([details](./reports/nap_eval.md)).
+- **Single-command cuts:** **90.9%** smaller output across 83 commands · **60.2% fewer** tokens than `rtk` ([comparison below](#full-benchmark-and-switching-from-rtk)).
+- **Live agent harness runs:** Real sessions in Antigravity (Gemini Neon High, Claude Opus 5.5) ([reports/agents/](./reports/agents/README.md)).
+<!-- END:TKR_README_BENCH_SUMMARY -->
 
 ---
 
@@ -89,7 +91,7 @@ Run this once after installing:
 
 ```bash
 tkr init          # auto-detects installed agents and adds rules
-tkr init --hook   # also installs auto-rewrite hooks/plugins (Antigravity, Claude, Cursor, Codex, OpenCode, Pi)
+tkr init --hook   # also installs auto-rewrite hooks/plugins (see table below)
 ```
 
 Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`, or `curl`, `tkr` cleans the output automatically.
@@ -123,9 +125,9 @@ tkr init --remove            # cleanly remove tkr rules
 tkr completions --install    # turn on Tab completion (bash, zsh, fish, PowerShell)
 tkr doctor                   # check PATH, hooks, completions, and high recall-rate warnings
 tkr doctor --fix             # repair stale rules, rtk exclusions, and completions
-tkr discover --replay        # replay your past local sessions offline ($0, 24 KB delivered + resend-weighted cap)
-tkr outline <file...>        # extract symbol declarations with exact line numbers for targeted reads
-tkr map [dir]                # print a bounded (<= 4 KB) noise-pruned repository symbol map
+tkr discover --replay        # check what tkr would have saved on your past sessions (offline, free)
+tkr outline <file...>        # list functions and types with line numbers for targeted reads
+tkr map [dir]                # print a compact map of files and symbols in a repo
 tkr update                   # upgrade tkr and refresh saved rules and completions
 ```
 
@@ -211,7 +213,7 @@ Run `tkr stats` anytime to see real numbers from your own machine:
 
 Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` by default (override with `--rate <preset|$/1M>`, e.g. `sonnet`, `helium`, `opus`, `haiku`). Supports `--tool <name>`, `--since <window>`, `--rate <preset|$/1M>`, `--share`, `--json`, `--no-color`, and `--reset`.
 
-Export a shareable PNG or SVG card anytime (PNG is default and saves to `tkr-stats.png`, auto-numbering if it already exists; uses local `rsvg-convert`, `magick`, `inkscape`, or `convert` with zero extra dependencies):
+Export a shareable PNG or SVG card anytime (PNG is default and saves to `tkr-stats.png`, auto-numbering if it already exists; uses local `rsvg-convert`, `magick`, `inkscape`, or `convert`):
 
 ```bash
 tkr stats --card --rate helium
@@ -225,11 +227,23 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 
 **Why `rtk` users switch:**
 - **Single license, single binary:** `tokrim` is 100% MIT. No separate BUSL-1.1 proxy or engine tier, and no commercial upsell banners in `tkr stats`.
-- **Zero telemetry:** nothing leaves your machine, not even opt-in metrics.
+- **No telemetry:** nothing leaves your machine, not even opt-in metrics.
 - **Full recovery on every trim:** failing `pytest` `print()` output stays visible, and every shortened run links directly to its full `.raw` file.
-- **You likely do not need both:** `tkr` already covers 40 common tools. If there is a command you rely on that `tkr` does not support yet, [open an issue](https://github.com/devxdh/tokrim/issues/new) and we will do our best to add it. Still want both installed? Run `tkr init --exclude-rtk` so they do not wrap the same commands twice.
+- **You likely do not need both:** `tkr` already covers 49 common tools (52 commands). If there is a command you rely on that `tkr` does not support yet, [open an issue](https://github.com/devxdh/tokrim/issues/new) and we will do our best to add it. Still want both installed? Run `tkr init --exclude-rtk` so they do not wrap the same commands twice.
 
-*Note on methodology and real bills:* **Command output cut** measures how much text `tkr` removes before your agent reads it — it is **not** your total API invoice cut. In mixed coding sessions where built-in `Read`, `Edit`, and `Grep` dominate, any CLI hook only sees the shell/MCP/web slice (and prompt-cached history is already ~90% discounted, so avoiding extra turns matters more than trimming tiny outputs). `tkr` handles this by leaving small/low-ROI outputs raw, covering large (`>= 4 KB`) uncovered Bash scripts plus MCP/`WebFetch` via `PostToolUse`, reporting a realistic 24 KB-capped `Delivered*` line in `tkr stats`, and letting you measure your own exact ceiling offline for `$0` with `tkr discover --replay`.
+*How to read these numbers:* Cutting command output by 90% does not cut your whole AI bill by 90%. In sessions spent mostly reading and editing files, `tkr` only trims the terminal, web, and MCP parts—and leaves small outputs untouched so it never gets in the way. Run `tkr discover --replay` to check what it would have saved on your own past sessions, offline and free.
+
+<!-- BEGIN:TKR_README_AGENT_EVAL -->
+| Mode (14 coding tasks, Gemini API) | Total Tokens | Output Cut | Cut-offs | Repeated Calls | Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `raw` (no tool) | 217,054 | 0.0% | 13 | 1 | 31/35 |
+| `rtk` | 323,661 (49.1% more) | 12.3% | 12 | 2 | 32/35 |
+| **`tkr`** | **128,683 (40.7% saved)** | **87.2%** | **0** | **1** | **33/35** |
+
+- **60.2% fewer total tokens than `rtk`** on the same 14 tasks, with **87.2%** smaller output and 0 cut-off outputs ([run logs](./reports/agent_eval.md)).
+<!-- END:TKR_README_AGENT_EVAL -->
+
+- **Live Antigravity (`agy 1.6.4` · Gemini Neon High, 38 commands + 4 sessions):** `tkr 1.30.2` cut **82.3%** vs `rtk 1.4.0` **53.8%**, kept **56/58** facts (100% of `raw`, `rtk` dropped 4), and grew no outputs (`rtk` grew 5). [Report](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md) · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md).
 
 <!-- BEGIN:TKR_README_BENCH_TABLE -->
 <details>
@@ -246,7 +260,7 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 | **`pytest`** | 4 | 1 KB | 53.7% | **93.2%** | [reports/pytest.md](./reports/pytest.md) |
 | **`cargo`** | 4 | 90 KB | 19.9% | **95.2%** | [reports/cargo.md](./reports/cargo.md) |
 | **`jstest`** | 4 | 5 KB | 33.9% | **65.9%** | [reports/jstest.md](./reports/jstest.md) |
-| **`jsdiag`** | 4 | 34 KB | -0.2% | **92.6%** | [reports/jsdiag.md](./reports/jsdiag.md) |
+| **`jsdiag`** | 4 | 34 KB | 0.2% larger | **92.6%** | [reports/jsdiag.md](./reports/jsdiag.md) |
 | **`jspkg`** | 5 | 3 KB | 1.2% | **51.9%** | [reports/jspkg.md](./reports/jspkg.md) |
 | **`go`** | 5 | 4 KB | 76.6% | **80.7%** | [reports/go.md](./reports/go.md) |
 | **`pytool`** | 5 | 8 KB | 50.0% | **69.0%** | [reports/pytool.md](./reports/pytool.md) |
@@ -289,7 +303,7 @@ You can run `tkr` automatically via `tkr init`, or put `tkr` in front of any com
 No. Error messages, failing tests, stack traces, and captured `print()` lines from failing tests stay in the output. Even on huge logs, `tkr` keeps the error section in view and saves the full raw text to disk.
 
 **Does it slow anything down?**  
-No. It is a single compiled Rust binary (~545 KB) running locally with no network calls or background processes.
+No. It is a single small compiled Rust binary running locally with no network calls or background processes. Linux release binaries are statically linked (`musl`) so they work in Alpine and older containers without glibc issues.
 
 **What about JavaScript-heavy websites?**  
 `curl` only fetches initial HTML. If a page renders exclusively in JavaScript, `tkr` falls back to its title and meta description.
@@ -306,8 +320,10 @@ Prefix a command with `TOKRIM_BYPASS=1` or run the bare command directly.
 | Variable | Default | What it does |
 | :--- | :--- | :--- |
 | `TOKRIM_BYPASS` | off | Set to `1` to pass raw output through untouched. |
+| `TOKRIM_MIN_BYTES` | `1536` (in hook mode) | Minimum output size in bytes before trimming triggers (e.g. `4096` or `0`). |
 | `TOKRIM_MAX_BYTES` | `20480` | Soft limit (20 KB) before large outputs are shortened and backed up. |
 | `TOKRIM_SPILL_DIR` | system temp dir | Custom folder for `.raw` backup files. |
+| `TOKRIM_REDACT` | on | Set to `0` to turn off automatic secret and private-key redaction. |
 | `TOKRIM_STRIP_BOT_FOOTERS` | off | Set to `1` to strip repeated promo footers from bots like CodeRabbit and Dosu. |
 | `TOKRIM_NO_UPDATE_CHECK` | off | Set to `1` (or `NO_UPDATE_NOTIFIER=1` / `CI=true`) to silence update notices. |
 

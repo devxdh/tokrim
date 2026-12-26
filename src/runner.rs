@@ -74,15 +74,19 @@ pub fn set_hook_mode(enabled: bool) {
     HOOK_MODE_OVERRIDE.store(enabled, Ordering::Relaxed);
 }
 
+/// Returns true when this process was invoked by an agent hook (`TOKRIM_HOOK=1` or `--hook`).
+pub fn is_hook_mode() -> bool {
+    HOOK_MODE_OVERRIDE.load(Ordering::Relaxed)
+        || std::env::var_os(HOOK_ENV).is_some_and(|v| v == "1")
+}
+
 /// Returns true if the user sent `stdout` to a file (`> out.txt`), whose data must stay unaltered.
 ///
 /// Why: Claude Code captures Bash output in a regular file, so `stdout_is_regular_file` alone cannot
 /// tell that capture from a redirect. The hook never rewrites commands with redirects, so a file
 /// behind a call marked with [`HOOK_ENV`] (or `--hook`) is always the capture.
 pub fn stdout_is_user_redirect() -> bool {
-    let from_hook = HOOK_MODE_OVERRIDE.load(Ordering::Relaxed)
-        || std::env::var_os(HOOK_ENV).is_some_and(|v| v == "1");
-    !from_hook && stdout_is_regular_file()
+    !is_hook_mode() && stdout_is_regular_file()
 }
 
 /// Returns true if standard output is redirected to a regular file (`> out.txt`).

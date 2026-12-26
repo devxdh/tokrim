@@ -31,6 +31,10 @@ pub fn run_recall(args: &[String]) -> i32 {
     let dir = resolve_spill_dir();
     let target = args[0].as_str();
     if target == "list" || target == "--list" {
+        if let Some(extra) = args.get(1) {
+            eprintln!("tkr recall list: unexpected argument '{extra}'");
+            return 2;
+        }
         let entries = list_spills(&dir, 20);
         if entries.is_empty() {
             println!("No .raw spill files found in {}", dir.display());
@@ -129,7 +133,21 @@ pub fn run_recall(args: &[String]) -> i32 {
                 query = Some(other);
             }
             other => {
-                eprintln!("tkr recall: unknown option '{other}'");
+                let flags = [
+                    "--errors",
+                    "--context",
+                    "--lines",
+                    "--tail",
+                    "--around",
+                    "--json-path",
+                    "--max-bytes",
+                    "--help",
+                ];
+                if let Some(sug) = crate::ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr recall: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr recall: unknown option '{other}'");
+                }
                 return 2;
             }
         }

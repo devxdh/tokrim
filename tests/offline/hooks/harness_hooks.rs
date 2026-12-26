@@ -1,19 +1,12 @@
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use crate::common::temp_dir as temp_home;
 use serde_json::Value;
 use tokrim::init::{AgentTarget, InitOutcome, apply_hook, remove_hook};
 use tokrim::spill::est_token_weight;
 use tokrim::transformer::normalize_diag_signature;
-
-fn temp_home(label: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("tokrim-harness-{label}-{:016x}", fastrand::u64(..)));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn run_hook_bin(target: &str, input: &str) -> (i32, String) {
     let bin = env!("CARGO_BIN_EXE_tkr");
@@ -84,7 +77,8 @@ fn copilot_hook_parses_stringified_tool_args_and_installs() {
     );
     assert_eq!(code, 0);
     let val: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(val["permissionDecision"], "allow");
+    // Copilot CLI applies `modifiedArgs` under its own permission policy when omitted.
+    assert!(val.get("permissionDecision").is_none(), "{val}");
     assert_eq!(
         val["modifiedArgs"]["command"],
         "TOKRIM_HOOK=1 tkr cargo test --locked"
@@ -378,4 +372,84 @@ fn claude_powershell_hook_uses_cross_platform_flags_and_cli_hook_flag_works() {
     assert!(out_str.contains("untracked.txt"), "{out_str}");
     assert!(!out_str.contains("(use \"git add"), "{out_str}");
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn claude_hook_only_approves_commands_the_user_allowed() {
+    let home = temp_home("claude-perm");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::write(
+        home.join(".claude").join("settings.json"),
+        r#"{"permissions":{"allow":["Bash(git status)"],"ask":["Bash(gh api:*)"]}}"#,
+    )
+    .unwrap();
+
+    let hook_output = |command: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_tkr"))
+            .args(["hook", "claude"])
+            .env("HOME", &home)
+            .current_dir(&home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input =
+            serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": command } });
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(input.to_string().as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        let val: Value = serde_json::from_slice(&out.stdout).unwrap();
+        val["hookSpecificOutput"].clone()
+    };
+
+    // No matching rule: rewrite, but leave the decision to Claude Code.
+    for command in ["make deploy", "git status && make deploy"] {
+        let out = hook_output(command);
+        assert_eq!(out["hookEventName"], "PreToolUse", "{command}: {out}");
+        assert!(
+            out["updatedInput"]["command"]
+                .as_str()
+                .unwrap()
+                .contains("tkr make deploy")
+        );
+        assert!(out.get("permissionDecision").is_none(), "{command}: {out}");
+    }
+    assert_eq!(hook_output("git status")["permissionDecision"], "allow");
+    assert_eq!(
+        hook_output("gh api repos/devxdh/tokrim")["permissionDecision"],
+        "ask"
+    );
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn claude_hook_ignores_monitor_tool() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tkr"))
+        .args(["hook", "claude"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input = serde_json::json!({
+        "tool_name": "Monitor",
+        "tool_input": { "command": "git log -n 10" }
+    });
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert!(
+        out.stdout.is_empty(),
+        "Monitor tool should not be rewritten"
+    );
 }

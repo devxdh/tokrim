@@ -129,6 +129,198 @@
         "src/auth.rs"
       ],
       "nap_preserved": true
+    },
+    {
+      "id": "json_truncated_unhealthy_service",
+      "raw_bytes": 7390,
+      "tkr_bytes": 4842,
+      "raw_prompt_tokens": 2889,
+      "tkr_prompt_tokens": 1733,
+      "raw_action": [
+        "answer",
+        "svc-2"
+      ],
+      "tkr_action": [
+        "answer",
+        "svc-2"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "docker_oom_exit_code",
+      "raw_bytes": 923,
+      "tkr_bytes": 923,
+      "raw_prompt_tokens": 575,
+      "tkr_prompt_tokens": 575,
+      "raw_action": [
+        "answer",
+        "137"
+      ],
+      "tkr_action": [
+        "answer",
+        "137"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "gh_pr_checks_failing_job",
+      "raw_bytes": 446,
+      "tkr_bytes": 446,
+      "raw_prompt_tokens": 256,
+      "tkr_prompt_tokens": 256,
+      "raw_action": [
+        "inspect",
+        "musl-smoke"
+      ],
+      "tkr_action": [
+        "inspect",
+        "musl-smoke"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "tsc_missing_property_file",
+      "raw_bytes": 1159,
+      "tkr_bytes": 382,
+      "raw_prompt_tokens": 476,
+      "tkr_prompt_tokens": 197,
+      "raw_action": [
+        "edit",
+        "src/auth/jwt.ts"
+      ],
+      "tkr_action": [
+        "edit",
+        "src/auth/jwt.ts"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "go_test_failing_file",
+      "raw_bytes": 831,
+      "tkr_bytes": 242,
+      "raw_prompt_tokens": 521,
+      "tkr_prompt_tokens": 172,
+      "raw_action": [
+        "edit",
+        "retry_test.go"
+      ],
+      "tkr_action": [
+        "edit",
+        "retry_test.go"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "vitest_failing_file",
+      "raw_bytes": 1015,
+      "tkr_bytes": 288,
+      "raw_prompt_tokens": 532,
+      "tkr_prompt_tokens": 170,
+      "raw_action": [
+        "edit",
+        "tests/cache.test.ts"
+      ],
+      "tkr_action": [
+        "edit",
+        "tests/cache.test.ts"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "pytest_captured_stdout_mode",
+      "raw_bytes": 1485,
+      "tkr_bytes": 638,
+      "raw_prompt_tokens": 571,
+      "tkr_prompt_tokens": 215,
+      "raw_action": [
+        "answer",
+        "half_up_legacy"
+      ],
+      "tkr_action": [
+        "answer",
+        "half_up_legacy"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "rg_context_constant_value",
+      "raw_bytes": 1465,
+      "tkr_bytes": 282,
+      "raw_prompt_tokens": 606,
+      "tkr_prompt_tokens": 178,
+      "raw_action": [
+        "answer",
+        "4500"
+      ],
+      "tkr_action": [
+        "answer",
+        "4500"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "multi_file_diff_token_ttl",
+      "raw_bytes": 2488,
+      "tkr_bytes": 326,
+      "raw_prompt_tokens": 1770,
+      "tkr_prompt_tokens": 211,
+      "raw_action": [
+        "answer",
+        "900"
+      ],
+      "tkr_action": [
+        "answer",
+        "900"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "html_docs_env_var",
+      "raw_bytes": 2075,
+      "tkr_bytes": 1712,
+      "raw_prompt_tokens": 496,
+      "tkr_prompt_tokens": 359,
+      "raw_action": [
+        "answer",
+        "tokrim_min_bytes"
+      ],
+      "tkr_action": [
+        "answer",
+        "tokrim_min_bytes"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "gh_pr_markdown_queue_depth",
+      "raw_bytes": 875,
+      "tkr_bytes": 875,
+      "raw_prompt_tokens": 540,
+      "tkr_prompt_tokens": 540,
+      "raw_action": [
+        "answer",
+        "256"
+      ],
+      "tkr_action": [
+        "answer",
+        "256"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "drain_log_db_host_error",
+      "raw_bytes": 3236,
+      "tkr_bytes": 243,
+      "raw_prompt_tokens": 1912,
+      "tkr_prompt_tokens": 136,
+      "raw_action": [
+        "investigate",
+        "db-primary-02:5432"
+      ],
+      "tkr_action": [
+        "investigate",
+        "db-primary-02:5432"
+      ],
+      "nap_preserved": true
     }
   ]
 }

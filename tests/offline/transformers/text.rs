@@ -1,17 +1,7 @@
+use crate::common::{fixture, s};
 use tokrim::transformer::logs::LogsTransformer;
 use tokrim::transformer::markdown::MarkdownTransformer;
 use tokrim::transformer::{TransformContext, Transformer};
-
-fn s(slice: &[&str]) -> Vec<String> {
-    slice.iter().map(|v| (*v).to_string()).collect()
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("tests/fixtures");
-    path.push(name);
-    std::fs::read(path).expect("fixture missing")
-}
 
 #[test]
 fn markdown_compacts_gh_pr_view_and_preserves_code_and_details() {
@@ -217,6 +207,38 @@ fn html_pre_multibyte_and_base64_code_fence_regressions() {
     let out = String::from_utf8(res.output).expect("valid utf8");
     assert!(out.contains(&payload), "pre payload was modified: {out}");
     assert!(!out.contains("[base64:"), "pre payload was elided: {out}");
+}
+
+#[test]
+fn markdown_normalizes_embedded_html_without_touching_generics_or_code_fences() {
+    let raw = concat!(
+        "<blockquote>\n",
+        "<h2>Release 2.0</h2>\n",
+        "<ul>\n",
+        "<li>Fixed <code>Vec&lt;String&gt;</code> parsing (<a href=\"https://redirect.github.com/org/repo/issues/99\">#99</a>) (<a href=\"https://github.com/org/repo/commit/1234567890abcdef\"><code>1234567</code></a>)</li>\n",
+        "<li>See <a href=\"https://docs.rs/memchr\">memchr docs</a> for Vec<String> and Option<T>.</li>\n",
+        "</ul>\n",
+        "</blockquote>\n",
+        "```html\n",
+        "<p><strong>untouched inside fence</strong></p>\n",
+        "```\n",
+    );
+    let out = tokrim::transformer::markdown::compact(raw);
+    assert!(out.contains("## Release 2.0"), "got:\n{out}");
+    assert!(
+        out.contains("- Fixed `Vec&lt;String&gt;` parsing (#99) (`1234567`)"),
+        "got:\n{out}"
+    );
+    assert!(
+        out.contains("[memchr docs](https://docs.rs/memchr) for Vec<String> and Option<T>."),
+        "got:\n{out}"
+    );
+    assert!(!out.contains("<blockquote>"), "got:\n{out}");
+    assert!(!out.contains("redirect.github.com"), "got:\n{out}");
+    assert!(
+        out.contains("<p><strong>untouched inside fence</strong></p>"),
+        "fence body mutated:\n{out}"
+    );
 }
 
 #[test]
@@ -1509,4 +1531,89 @@ fn diff_large_multi_file_prepends_compact_file_index() {
     let out = String::from_utf8(res.output).unwrap();
     assert!(out.starts_with("[tkr: diff index (4 files): "), "{out}");
     assert!(out.contains("src/mod_3.rs (+80/-0)"), "{out}");
+}
+
+#[test]
+fn markdown_strips_empty_github_template_sections_outside_code_fences() {
+    let md = "\
+### Bug description
+
+Crash when input is empty.
+
+### Screenshots
+
+_No response_
+
+### Additional context
+
+N/A
+
+### Example
+
+```markdown
+### Example template
+
+_No response_
+```
+";
+    let res = MarkdownTransformer.transform(
+        md.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["issue", "view", "42"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("### Bug description"), "{out}");
+    assert!(out.contains("Crash when input is empty."), "{out}");
+    assert!(!out.contains("### Screenshots"), "{out}");
+    assert!(!out.contains("### Additional context"), "{out}");
+    assert!(
+        out.contains("```markdown\n### Example template\n\n_No response_\n```"),
+        "fenced code block must stay untouched: {out}"
+    );
+}
+
+#[test]
+fn diff_large_single_file_tightens_unchanged_context_while_keeping_all_changes() {
+    use tokrim::transformer::diff::DiffTransformer;
+
+    let mut raw = String::from(
+        "commit 1234567890abcdef1234567890abcdef12345678\nAuthor: Dev <dev@example.com>\nDate:   Fri Dec 25 10:00:00 2026 +0000\n\n    big refactor\n\ndiff --git a/src/big.rs b/src/big.rs\nindex 1111111..2222222 100644\n--- a/src/big.rs\n+++ b/src/big.rs\n",
+    );
+    for i in 0..45 {
+        raw.push_str(&format!(
+            "@@ -{l},7 +{l},7 @@ fn block_{i}()\n\
+             \x20// outer_before_{i} padding line to exceed twelve kilobytes easily\n\
+             \x20// outer_before_2_{i} second outer context line dropped on large diffs\n\
+             \x20// immediate_before_{i} kept\n\
+             -let old_{i} = 1;\n\
+             +let new_{i} = 2;\n\
+             \x20// immediate_after_{i} kept\n\
+             \x20// outer_after_{i} dropped on large diffs\n",
+            l = i * 20 + 1
+        ));
+    }
+    assert!(raw.len() > 12_288);
+
+    let res = DiffTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["show", "HEAD"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(
+        out.len() < raw.len() * 75 / 100,
+        "expected >=25% cut: {} -> {}",
+        raw.len(),
+        out.len()
+    );
+    assert!(out.contains("-let old_0 = 1;"));
+    assert!(out.contains("+let new_44 = 2;"));
+    assert!(out.contains(" // immediate_before_0 kept"));
+    assert!(out.contains(" // immediate_after_0 kept"));
+    assert!(!out.contains("outer_before_0"));
+    assert!(!out.contains("outer_after_0"));
 }

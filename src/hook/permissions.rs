@@ -15,7 +15,7 @@ use super::lexer;
 /// Outcome of checking a shell command against Claude Code Bash permission rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PermissionVerdict {
-    /// An explicit `allow` rule matched.
+    /// Explicit `allow` rules matched every command in the chain.
     Allow,
     /// An explicit `deny` rule matched — do not rewrite; let the host deny natively.
     Deny,
@@ -23,7 +23,7 @@ pub enum PermissionVerdict {
     Ask,
     /// Ambiguous wrapper or line-continuation match — do not rewrite; defer to host.
     Defer,
-    /// No `deny`/`ask`/`allow` Bash rule matched.
+    /// No `deny`/`ask` rule matched, and `allow` rules do not cover every command.
     Default,
 }
 
@@ -109,7 +109,7 @@ fn evaluate_command(cmd: &str, rules: &PermissionRules) -> PermissionVerdict {
 
     let top_segments = lexer::split_permission_segments(&normalized_cmd);
     let mut saw_ask = false;
-    let mut saw_allow = false;
+    let mut all_allowed = !top_segments.is_empty();
 
     for seg in &top_segments {
         let stripped = strip_leading_env(seg);
@@ -139,14 +139,14 @@ fn evaluate_command(cmd: &str, rules: &PermissionRules) -> PermissionVerdict {
                 return PermissionVerdict::Defer;
             }
             saw_ask = true;
-        } else if matches_any(stripped, &rules.allow) {
-            saw_allow = true;
+        } else if !matches_any(stripped, &rules.allow) {
+            all_allowed = false;
         }
     }
 
     if saw_ask {
         PermissionVerdict::Ask
-    } else if saw_allow {
+    } else if all_allowed {
         PermissionVerdict::Allow
     } else {
         PermissionVerdict::Default
