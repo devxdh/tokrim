@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.0](https://github.com/devxdh/tokrim/compare/v1.31.2...v1.32.0) (2026-12-26)
+
+
+### Features
+
+* add diff hunk budgeting, 16kb cap, tiny-test noop skip, and TOKRIM_STATS_FILE ([#181](https://github.com/devxdh/tokrim/issues/181)) ([046baa5](https://github.com/devxdh/tokrim/commit/046baa530e0488442ba35349f45d02fb06bc2c81))
+
 ## [1.31.2](https://github.com/devxdh/tokrim/compare/v1.31.1...v1.31.2) (2026-12-26)
 
 
