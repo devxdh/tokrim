@@ -19,20 +19,65 @@ pub fn resolve_tkr_binary_path() -> String {
 }
 
 /// Resolves a stable path to the `tkr` binary for non-interactive `PreToolUse` hooks
-/// (`sh -c ...` on Unix, `cmd /C ...` on Windows), avoiding versioned Cellar symlinks.
+/// (`sh -c ...` on Unix, `cmd /C` / PowerShell on Windows), avoiding versioned Cellar symlinks.
 pub fn resolve_tkr_hook_command(hook_target: &str) -> String {
-    let bin = resolve_tkr_binary_path();
-    let needs_quote =
-        bin.contains(|c: char| c.is_whitespace() || matches!(c, '$' | '`' | '\\' | '"' | '\''));
-    if needs_quote {
-        let escaped = bin
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('$', "\\$")
-            .replace('`', "\\`");
-        format!("\"{}\" hook {}", escaped, hook_target)
+    format_hook_command(&resolve_tkr_binary_path(), hook_target, cfg!(windows))
+}
+
+/// Formats a hook command string for POSIX (`windows = false`) or Windows (`windows = true`).
+///
+/// Why: On Windows, every absolute path contains `\`. Doubling backslashes to `\\` breaks
+/// `cmd.exe` and PowerShell because `\` is not an escape character inside Windows quotes.
+pub fn format_hook_command(bin: &str, hook_target: &str, windows: bool) -> String {
+    if windows {
+        let needs_quote = bin.contains(|c: char| {
+            c.is_whitespace() || matches!(c, '$' | '`' | '&' | '(' | ')' | '"' | '\'')
+        });
+        if needs_quote {
+            format!("\"{}\" hook {}", bin, hook_target)
+        } else {
+            format!("{} hook {}", bin, hook_target)
+        }
     } else {
-        format!("{} hook {}", bin, hook_target)
+        let needs_quote =
+            bin.contains(|c: char| c.is_whitespace() || matches!(c, '$' | '`' | '\\' | '"' | '\''));
+        if needs_quote {
+            let escaped = bin
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace('$', "\\$")
+                .replace('`', "\\`");
+            format!("\"{}\" hook {}", escaped, hook_target)
+        } else {
+            format!("{} hook {}", bin, hook_target)
+        }
+    }
+}
+
+/// Formats a hook command specifically for PowerShell (prepends `& ` when the binary path is quoted).
+pub(crate) fn format_powershell_hook_command(bin: &str, hook_target: &str) -> String {
+    let cmd = format_hook_command(bin, hook_target, cfg!(windows));
+    if cfg!(windows) && cmd.starts_with('"') {
+        format!("& {cmd}")
+    } else {
+        cmd
+    }
+}
+
+/// Returns true on Windows when a stored hook command string contains doubled backslashes
+/// (`C:\\Users\\...\\tkr.exe`) written by older versions of `resolve_tkr_hook_command`.
+fn entry_has_doubled_windows_backslash(val: &Value, hook_target: &str) -> bool {
+    match val {
+        Value::String(s) => {
+            s.contains("\\\\") && has_hook_command(&json!(s).to_string(), hook_target)
+        }
+        Value::Array(arr) => arr
+            .iter()
+            .any(|v| entry_has_doubled_windows_backslash(v, hook_target)),
+        Value::Object(map) => map
+            .values()
+            .any(|v| entry_has_doubled_windows_backslash(v, hook_target)),
+        _ => false,
     }
 }
 
@@ -346,18 +391,22 @@ fn apply_hook_agy(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .join("tokrim");
     let hooks_path = plugin_dir.join("hooks.json");
 
-    if hooks_path.exists()
-        && fs::read_to_string(&hooks_path)
-            .map(|c| has_hook_command(&c, "antigravity"))
-            .unwrap_or(false)
-    {
+    let existing_json: Option<Value> = fs::read_to_string(&hooks_path)
+        .ok()
+        .and_then(|c| serde_json::from_str(&c).ok());
+    let has_current = existing_json.as_ref().is_some_and(|v| {
+        has_hook_command(&v.to_string(), "antigravity")
+            && !(cfg!(windows) && entry_has_doubled_windows_backslash(v, "antigravity"))
+    });
+
+    if hooks_path.exists() && has_current {
         return Ok(InitOutcome::AlreadyPresent(hooks_path));
     }
     if dry_run {
         return Ok(InitOutcome::WouldModify(hooks_path));
     }
 
-    fs::create_dir_all(&plugin_dir)?;
+    let existed = hooks_path.exists();
     write_agy_plugin_manifest(&plugin_dir)?;
     let hook_cmd = resolve_tkr_hook_command("antigravity");
     let hooks_json = json!({
@@ -373,17 +422,20 @@ fn apply_hook_agy(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             }]
         }
     });
-    fs::write(
+    super::rules::write_file_atomic(
         &hooks_path,
-        serde_json::to_string_pretty(&hooks_json)? + "\n",
+        (serde_json::to_string_pretty(&hooks_json)? + "\n").as_bytes(),
     )?;
-    Ok(InitOutcome::Created(hooks_path))
+    Ok(if existed {
+        InitOutcome::Updated(hooks_path)
+    } else {
+        InitOutcome::Created(hooks_path)
+    })
 }
 
 /// Ensures `~/.gemini/config/plugins/tokrim/plugin.json` exists with the current version
 /// and tool list so `agy plugin validate --strict` passes for rules-only or hook+rules installs.
 pub(super) fn write_agy_plugin_manifest(plugin_dir: &Path) -> io::Result<()> {
-    fs::create_dir_all(plugin_dir)?;
     let plugin_path = plugin_dir.join("plugin.json");
     let tools = crate::router::PRIMARY_BINARIES.join(", ");
     let plugin_json = json!({
@@ -391,9 +443,9 @@ pub(super) fn write_agy_plugin_manifest(plugin_dir: &Path) -> io::Result<()> {
         "version": env!("CARGO_PKG_VERSION"),
         "description": format!("Antigravity plugin for transparent compaction of {tools} using tkr"),
     });
-    fs::write(
+    super::rules::write_file_atomic(
         &plugin_path,
-        serde_json::to_string_pretty(&plugin_json)? + "\n",
+        (serde_json::to_string_pretty(&plugin_json)? + "\n").as_bytes(),
     )
 }
 
@@ -546,8 +598,10 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
     }
 
     let existed = settings_path.exists();
-    fs::create_dir_all(&claude_dir)?;
-    fs::write(&settings_path, serde_json::to_string_pretty(&root)? + "\n")?;
+    super::rules::write_file_atomic(
+        &settings_path,
+        (serde_json::to_string_pretty(&root)? + "\n").as_bytes(),
+    )?;
     Ok(if existed {
         InitOutcome::Appended(settings_path)
     } else {
@@ -588,7 +642,18 @@ fn apply_hook_cursor(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
                 .any(|entry| has_hook_command(&entry.to_string(), "post-cursor"))
         });
 
-    if has_pre && has_post {
+    let has_broken_pre = cfg!(windows)
+        && root
+            .get("hooks")
+            .and_then(|h| h.get("beforeShellExecution"))
+            .is_some_and(|v| entry_has_doubled_windows_backslash(v, "cursor"));
+    let has_broken_post = cfg!(windows)
+        && root
+            .get("hooks")
+            .and_then(|h| h.get("postToolUse"))
+            .is_some_and(|v| entry_has_doubled_windows_backslash(v, "post-cursor"));
+
+    if has_pre && has_post && !has_broken_pre && !has_broken_post {
         return Ok(InitOutcome::AlreadyPresent(hooks_path));
     }
     if dry_run {
@@ -607,7 +672,7 @@ fn apply_hook_cursor(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "hooks must be an object"))?;
-    if !has_pre {
+    if !has_pre || has_broken_pre {
         let arr = hooks_obj
             .entry("beforeShellExecution")
             .or_insert_with(|| json!([]))
@@ -618,12 +683,13 @@ fn apply_hook_cursor(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
                     "beforeShellExecution must be an array",
                 )
             })?;
+        arr.retain(|entry| !has_hook_command(&entry.to_string(), "cursor"));
         arr.push(json!({
             "command": resolve_tkr_hook_command("cursor"),
             "timeout": 5
         }));
     }
-    if !has_post {
+    if !has_post || has_broken_post {
         let post_arr = hooks_obj
             .entry("postToolUse")
             .or_insert_with(|| json!([]))
@@ -631,6 +697,7 @@ fn apply_hook_cursor(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "postToolUse must be an array")
             })?;
+        post_arr.retain(|entry| !has_hook_command(&entry.to_string(), "post-cursor"));
         post_arr.push(json!({
             "matcher": "mcp__.*",
             "command": resolve_tkr_hook_command("post-cursor"),
@@ -638,8 +705,10 @@ fn apply_hook_cursor(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         }));
     }
 
-    fs::create_dir_all(&cursor_dir)?;
-    fs::write(&hooks_path, serde_json::to_string_pretty(&root)? + "\n")?;
+    super::rules::write_file_atomic(
+        &hooks_path,
+        (serde_json::to_string_pretty(&root)? + "\n").as_bytes(),
+    )?;
     Ok(if existed {
         InitOutcome::Appended(hooks_path)
     } else {
@@ -675,7 +744,13 @@ fn apply_hook_codex(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
                 .any(|entry| has_hook_command(&entry.to_string(), "codex"))
         });
 
-    if already_nested && !has_legacy_root {
+    let has_broken_windows = cfg!(windows)
+        && root
+            .get("hooks")
+            .and_then(|h| h.get("PreToolUse"))
+            .is_some_and(|v| entry_has_doubled_windows_backslash(v, "codex"));
+
+    if already_nested && !has_legacy_root && !has_broken_windows {
         return Ok(InitOutcome::AlreadyPresent(hooks_path));
     }
     if dry_run {
@@ -704,6 +779,10 @@ fn apply_hook_codex(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .as_array_mut()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "PreToolUse must be an array"))?;
 
+    if has_broken_windows {
+        pre_arr.retain(|entry| !has_hook_command(&entry.to_string(), "codex"));
+    }
+
     // Preserve any unrelated user hooks from legacy root `PreToolUse` without duplicating `tkr`.
     for entry in legacy_entries {
         if !has_hook_command(&entry.to_string(), "codex") {
@@ -724,8 +803,10 @@ fn apply_hook_codex(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         }));
     }
 
-    fs::create_dir_all(&codex_dir)?;
-    fs::write(&hooks_path, serde_json::to_string_pretty(&root)? + "\n")?;
+    super::rules::write_file_atomic(
+        &hooks_path,
+        (serde_json::to_string_pretty(&root)? + "\n").as_bytes(),
+    )?;
     Ok(if existed {
         InitOutcome::Appended(hooks_path)
     } else {
@@ -789,10 +870,7 @@ fn apply_plugin_opencode(home: &Path, dry_run: bool) -> io::Result<InitOutcome> 
     }
 
     let existed = plugin_path.exists();
-    if let Some(parent) = plugin_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&plugin_path, desired)?;
+    super::rules::write_file_atomic(&plugin_path, desired.as_bytes())?;
     Ok(if existed {
         InitOutcome::Updated(plugin_path)
     } else {
@@ -896,10 +974,7 @@ fn apply_plugin_pi(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
     }
 
     let existed = ext_path.exists();
-    if let Some(parent) = ext_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&ext_path, desired)?;
+    super::rules::write_file_atomic(&ext_path, desired.as_bytes())?;
     Ok(if existed {
         InitOutcome::Updated(ext_path)
     } else {
@@ -929,7 +1004,12 @@ fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
             arr.iter()
                 .any(|entry| has_hook_command(&entry.to_string(), "gemini"))
         });
-    if already {
+    let has_broken_windows = cfg!(windows)
+        && root
+            .get("hooks")
+            .and_then(|h| h.get("BeforeTool"))
+            .is_some_and(|v| entry_has_doubled_windows_backslash(v, "gemini"));
+    if already && !has_broken_windows {
         return Ok(InitOutcome::AlreadyPresent(settings_path));
     }
     if dry_run {
@@ -952,6 +1032,9 @@ fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .or_insert_with(|| json!([]))
         .as_array_mut()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "BeforeTool must be an array"))?;
+    if has_broken_windows {
+        before_arr.retain(|entry| !has_hook_command(&entry.to_string(), "gemini"));
+    }
     before_arr.push(json!({
         "matcher": "run_shell_command",
         "hooks": [{
@@ -962,10 +1045,10 @@ fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         }]
     }));
 
-    if let Some(parent) = settings_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&settings_path, serde_json::to_string_pretty(&root)? + "\n")?;
+    super::rules::write_file_atomic(
+        &settings_path,
+        (serde_json::to_string_pretty(&root)? + "\n").as_bytes(),
+    )?;
     Ok(if existed {
         InitOutcome::Appended(settings_path)
     } else {
@@ -975,8 +1058,11 @@ fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
 
 fn apply_hook_copilot(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
     let hooks_path = home.join(".copilot").join("hooks").join("tokrim.json");
-    let pre_cmd = resolve_tkr_hook_command("copilot");
-    let post_cmd = resolve_tkr_hook_command("post-copilot");
+    let bin = resolve_tkr_binary_path();
+    let pre_cmd = format_hook_command(&bin, "copilot", cfg!(windows));
+    let pre_ps = format_powershell_hook_command(&bin, "copilot");
+    let post_cmd = format_hook_command(&bin, "post-copilot", cfg!(windows));
+    let post_ps = format_powershell_hook_command(&bin, "post-copilot");
     let desired = serde_json::to_string_pretty(&json!({
         "version": 1,
         "hooks": {
@@ -984,14 +1070,14 @@ fn apply_hook_copilot(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
                 "matcher": "bash",
                 "type": "command",
                 "bash": pre_cmd,
-                "powershell": pre_cmd,
+                "powershell": pre_ps,
                 "timeoutSec": 5
             }],
             "postToolUse": [{
                 "matcher": "bash|mcp__.*",
                 "type": "command",
                 "bash": post_cmd,
-                "powershell": post_cmd,
+                "powershell": post_ps,
                 "timeoutSec": 5
             }]
         }
@@ -1009,10 +1095,7 @@ fn apply_hook_copilot(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
     }
 
     let existed = hooks_path.exists();
-    if let Some(parent) = hooks_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&hooks_path, desired)?;
+    super::rules::write_file_atomic(&hooks_path, desired.as_bytes())?;
     Ok(if existed {
         InitOutcome::Updated(hooks_path)
     } else {
@@ -1124,9 +1207,8 @@ fn apply_plugin_openclaw(home: &Path, dry_run: bool) -> io::Result<InitOutcome> 
     }
 
     let existed = entry_path.exists() || manifest_path.exists();
-    fs::create_dir_all(&dir)?;
-    fs::write(&manifest_path, manifest)?;
-    fs::write(&entry_path, entry)?;
+    super::rules::write_file_atomic(&manifest_path, manifest.as_bytes())?;
+    super::rules::write_file_atomic(&entry_path, entry.as_bytes())?;
     Ok(if existed {
         InitOutcome::Updated(entry_path)
     } else {
@@ -1154,10 +1236,7 @@ fn apply_hook_cline(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
     }
 
     let existed = hook_path.exists();
-    if let Some(parent) = hook_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&hook_path, desired)?;
+    super::rules::write_file_atomic(&hook_path, desired.as_bytes())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

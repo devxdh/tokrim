@@ -426,9 +426,11 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         }
     }
 
-    let has_stale_agents = agent_rows
-        .iter()
-        .any(|(_, status, _, _)| status.starts_with("outdated") || status.contains("legacy"));
+    let has_stale_agents = agent_rows.iter().any(|(_, status, _, _)| {
+        status.starts_with("outdated")
+            || status.contains("legacy")
+            || status.contains("unversioned")
+    });
     let has_missing_rtk = !rtk_missing.is_empty();
     let has_missing_completions = shell_name.is_some() && !completions_installed;
     let has_fixable = has_stale_agents || has_missing_rtk || has_missing_completions;
@@ -470,19 +472,24 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
                     "  {}[dry-run]{} would update rtk config to exclude tkr-owned tools",
                     p.cyan, p.reset
                 );
-            } else {
-                let rc = super::run_init(&["--exclude-rtk".to_string(), "--yes".to_string()]);
-                if rc == 0 {
-                    println!(
-                        "  {}[ok]{}    updated rtk exclusions for tkr-owned tools",
-                        p.green, p.reset
-                    );
-                } else {
-                    println!(
-                        "  {}[err]{}   failed to update rtk exclusions",
-                        p.red, p.reset
-                    );
-                    failed_any = true;
+            } else if let Some(ref h) = home {
+                let cfg_path = rtk::resolve_rtk_config_path(h);
+                match rtk::apply_rtk_exclusions_to_path(&cfg_path, false) {
+                    Ok(_) => {
+                        println!(
+                            "  {}[ok]{}    updated rtk exclusions for tkr-owned tools ({})",
+                            p.green,
+                            p.reset,
+                            cfg_path.display()
+                        );
+                    }
+                    Err(e) => {
+                        println!(
+                            "  {}[err]{}   failed to update rtk exclusions: {e}",
+                            p.red, p.reset
+                        );
+                        failed_any = true;
+                    }
                 }
             }
         }

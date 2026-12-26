@@ -252,6 +252,189 @@ class PromptBaselineEvalTests(unittest.TestCase):
         merged = pe.merge_task_results(fresh, saved, defs)
         self.assertEqual(merged, [{"id": "a", "v": 1}, {"id": "b", "v": 2}, {"id": "c", "v": 1}])
 
+    def test_provider_cache_fields_override_simulation_and_out_dir(self) -> None:
+        import prompt_baseline_eval as pe
+
+        # Real provider cache counts: 1k uncached ($2/M), 4k cache_write ($2.50/M), 20k cache_read ($0.10/M), 1k out ($10/M)
+        # = 0.002 + 0.010 + 0.002 + 0.010 = 0.024
+        usd = pe.compute_turn_billed_usd(
+            [
+                {
+                    "prompt_tokens": 25_000,
+                    "uncached_input_tokens": 1_000,
+                    "cache_write_tokens": 4_000,
+                    "cache_read_tokens": 20_000,
+                    "candidate_tokens": 1_000,
+                    "thought_tokens": 0,
+                }
+            ],
+            "claude-sonnet-5.6",
+        )
+        self.assertAlmostEqual(usd, 0.024, places=6)
+
+        jdir, jpath, mpath, is_custom = pe.resolve_output_paths("/tmp/peval-test")
+        self.assertTrue(is_custom)
+        self.assertEqual(jdir, Path("/tmp/peval-test"))
+        self.assertEqual(jpath, Path("/tmp/peval-test/results.json"))
+        self.assertEqual(mpath, Path("/tmp/peval-test/prompt_vs_tkr.md"))
+        _, c_json, c_md, c_custom = pe.resolve_output_paths("")
+        self.assertFalse(c_custom)
+        self.assertEqual(c_json, pe.OUT_JSON)
+        self.assertEqual(c_md, pe.OUT_MD)
+
+    def test_resolve_model_rate_key_and_anthropic_caching(self) -> None:
+        import agent_eval
+
+        self.assertEqual(stats_math.resolve_model_rate_key("claude-sonnet-5-6"), "claude-sonnet-5.6")
+        self.assertEqual(stats_math.resolve_model_rate_key("claude-opus-5-6"), "claude-opus-5.6")
+        self.assertEqual(stats_math.resolve_model_rate_key("claude-sonnet-5-5"), "claude-sonnet-5.5")
+        self.assertEqual(stats_math.resolve_model_rate_key("claude-opus-5-5"), "claude-opus-5.5")
+        self.assertEqual(stats_math.resolve_model_rate_key("claude-sonnet-4-20250514"), "claude-sonnet")
+        self.assertEqual(stats_math.resolve_model_rate_key("gpt-6.3-astra"), "gpt-6.3-astra")
+        self.assertEqual(stats_math.resolve_model_rate_key("gpt-6.2-sol"), "gpt-6.2-sol")
+        self.assertEqual(stats_math.resolve_model_rate_key("gpt-6.1-terra"), "gpt-6.1-terra")
+        self.assertEqual(stats_math.resolve_model_rate_key("gpt-6-luna"), "gpt-6-luna")
+        self.assertEqual(stats_math.resolve_model_rate_key("gemini-2.5-pro"), "gemini-pro")
+        self.assertEqual(stats_math.resolve_model_rate_key("gemini-3.1-flash-lite-preview"), "gemini-flash")
+
+        captured: dict[str, object] = {}
+
+        def fake_post(url: str, headers: dict[str, str], payload: dict[str, object]) -> dict[str, object]:
+            captured["url"] = url
+            captured["payload"] = payload
+            return {
+                "usage": {
+                    "input_tokens": 120,
+                    "cache_creation_input_tokens": 800,
+                    "cache_read_input_tokens": 4000,
+                    "output_tokens": 50,
+                },
+                "content": [{"type": "text", "text": "done"}],
+            }
+
+        orig_messages = [{"role": "user", "content": "check repo"}]
+        with mock.patch.object(agent_eval, "_http_post_json", side_effect=fake_post):
+            res = agent_eval.call_llm_turn(
+                "anthropic", "sk-test", "https://api.anthropic.com", "claude-sonnet-5-6", "sys prompt", orig_messages
+            )
+
+        # Caller's original message list is never mutated.
+        self.assertEqual(orig_messages, [{"role": "user", "content": "check repo"}])
+        payload = captured["payload"]
+        assert isinstance(payload, dict)
+        self.assertNotIn("temperature", payload)
+        self.assertEqual(payload["system"][0]["cache_control"], {"type": "ephemeral"})
+        self.assertEqual(payload["messages"][0]["content"][0]["cache_control"], {"type": "ephemeral"})
+        # Total prompt tokens sum uncached + cache_write + cache_read.
+        self.assertEqual(res["usage"]["prompt_tokens"], 4920)
+        self.assertEqual(res["usage"]["total_tokens"], 4970)
+        self.assertEqual(res["usage"]["uncached_input_tokens"], 120)
+        self.assertEqual(res["usage"]["cache_write_tokens"], 800)
+        self.assertEqual(res["usage"]["cache_read_tokens"], 4000)
+
+    def test_temperature_omitted_for_newer_claude_and_gpt6_and_render_provider_usd(self) -> None:
+        import agent_eval
+        import prompt_baseline_eval as pe
+
+        for provider, model in (
+            ("anthropic", "claude-sonnet-5-6"),
+            ("anthropic", "claude-opus-5-6"),
+            ("anthropic", "claude-sonnet-5-5"),
+            ("anthropic", "claude-4-7"),
+            ("openai", "gpt-6.2-sol"),
+            ("openai", "gpt-6.1-terra"),
+            ("openai", "gpt-6.3-astra"),
+            ("openai", "gpt-5-mini"),
+            ("openai", "o3-mini"),
+        ):
+            self.assertFalse(agent_eval._supports_temperature_zero(provider, model), f"{provider}:{model}")
+
+        for provider, model in (
+            ("gemini", "gemini-3.1-flash-lite-preview"),
+            ("openai", "gpt-4.1"),
+            ("openai", "gpt-4o-mini"),
+            ("anthropic", "claude-sonnet-4-20250514"),
+        ):
+            self.assertTrue(agent_eval._supports_temperature_zero(provider, model), f"{provider}:{model}")
+
+        seen_payloads: list[dict[str, object]] = []
+
+        def fake_openai_post(url: str, headers: dict[str, str], payload: dict[str, object]) -> dict[str, object]:
+            seen_payloads.append(payload)
+            return {
+                "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
+                "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+            }
+
+        with mock.patch.object(agent_eval, "_http_post_json", side_effect=fake_openai_post):
+            agent_eval.call_llm_turn("openai", "sk-test", "https://api.openai.com/v1", "gpt-6.2-sol", "sys", [{"role": "user", "content": "hi"}])
+            agent_eval.call_llm_turn("openai", "sk-test", "https://api.openai.com/v1", "gpt-4.1", "sys", [{"role": "user", "content": "hi"}])
+
+        self.assertNotIn("temperature", seen_payloads[0])
+        self.assertEqual(seen_payloads[1]["temperature"], 0.0)
+
+        def _mode(usd_s4: float, usd_prov: float, cache_acct: str) -> dict[str, object]:
+            return {
+                "median_total_tokens": 1000,
+                "median_output_tokens": 100,
+                "median_sonnet_usd": usd_s4,
+                "median_provider_usd": usd_prov,
+                "cache_accounting": cache_acct,
+                "turns": 2,
+                "failed_shells": 0,
+                "pipes_or_filters": 0,
+                "facts_passed": 1,
+                "facts_total": 1,
+                "shell_calls": [],
+            }
+
+        md_anth = pe.render_markdown(
+            {
+                "updated": "2026-12-26 00:00 UTC",
+                "provider": "anthropic",
+                "model": "claude-sonnet-5-6",
+                "runs_per_mode": 3,
+                "tasks": [
+                    {
+                        "id": "t1",
+                        "title": "Test",
+                        "modes": {
+                            "raw": _mode(0.10, 0.04, "provider"),
+                            "prompt_only": _mode(0.08, 0.03, "provider"),
+                            "tkr": _mode(0.05, 0.02, "provider"),
+                        },
+                    }
+                ],
+            }
+        )
+        self.assertIn("claude-sonnet-5.6 rates", md_anth)
+        self.assertIn("provider-reported cache tokens", md_anth)
+        self.assertIn("default temperature", md_anth)
+        self.assertIn("$0.0200", md_anth)
+
+        md_gem = pe.render_markdown(
+            {
+                "updated": "2026-12-26 00:00 UTC",
+                "provider": "gemini",
+                "model": "gemini-3.1-flash-lite-preview",
+                "runs_per_mode": 3,
+                "tasks": [
+                    {
+                        "id": "t1",
+                        "title": "Test",
+                        "modes": {
+                            "raw": _mode(0.10, 0.001, "simulated"),
+                            "prompt_only": _mode(0.08, 0.0008, "simulated"),
+                            "tkr": _mode(0.05, 0.0005, "simulated"),
+                        },
+                    }
+                ],
+            }
+        )
+        self.assertIn("Claude Sonnet 4 rates", md_gem)
+        self.assertIn("simulated prefix caching", md_gem)
+        self.assertIn("temperature=0.0", md_gem)
+
 
 if __name__ == "__main__":
     unittest.main()

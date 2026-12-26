@@ -124,7 +124,7 @@ fn handle_antigravity(val: &Value) {
 
     if let Some(original) = cmd
         && !is_tiny_antigravity_noop(original)
-        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let out = json!({
             "decision": "allow",
@@ -168,7 +168,6 @@ fn handle_claude(val: &Value) {
     if tool_name.eq_ignore_ascii_case("Monitor") {
         return;
     }
-    let is_powershell = tool_name.eq_ignore_ascii_case("PowerShell");
     let cmd = val
         .get("tool_input")
         .and_then(|ti| ti.get("command"))
@@ -187,12 +186,10 @@ fn handle_claude(val: &Value) {
             return;
         }
 
-        let rewritten = if is_powershell {
-            rewrite_command_with_tkr_flags(original, &hook_cli_flags(val))
-        } else {
-            // Claude Code captures output in a file, which `tkr` must not take for a user redirect.
-            rewrite_command_with_env(original, &hook_env_prefix(val))
-        };
+        // Claude Code explicitly distinguishes `PowerShell` from `Bash` (Git Bash on Windows
+        // still supports POSIX `KEY=VAL`), so only switch to `--hook` when the payload names a
+        // non-POSIX shell tool.
+        let rewritten = rewrite_for_hook(original, val, false);
 
         if let Some(rewritten) = rewritten {
             // `updatedInput` replaces the whole tool input, so keep `timeout`, `run_in_background`, etc.
@@ -255,6 +252,47 @@ fn hook_cli_flags(val: &Value) -> String {
     }
 }
 
+/// Returns true when the hook should emit `tkr --hook [--session <sid>] <cmd>` instead of
+/// POSIX inline `TOKRIM_HOOK=1 TOKRIM_SESSION_ID=<sid> tkr <cmd>` prefixes (which break PowerShell
+/// and `cmd.exe` with `CommandNotFoundException`).
+fn uses_cli_hook_flags(val: &Value, allow_windows_default: bool) -> bool {
+    if allow_windows_default && cfg!(windows) {
+        return true;
+    }
+    for candidate in [
+        val.get("tool_name"),
+        val.get("toolName"),
+        val.get("shell"),
+        val.get("tool_input").and_then(|t| t.get("shell")),
+        val.get("toolCall")
+            .and_then(|tc| tc.get("args"))
+            .and_then(|a| a.get("Shell")),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_str)
+    {
+        let lower = candidate.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "powershell" | "pwsh" | "pwsh.exe" | "powershell.exe" | "cmd" | "cmd.exe"
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Rewrites `original` using cross-platform `--hook` flags for PowerShell/Windows shells,
+/// or POSIX `TOKRIM_HOOK=1` env prefixes elsewhere.
+fn rewrite_for_hook(original: &str, val: &Value, allow_windows_default: bool) -> Option<String> {
+    if uses_cli_hook_flags(val, allow_windows_default) {
+        rewrite_command_with_tkr_flags(original, &hook_cli_flags(val))
+    } else {
+        rewrite_command_with_env(original, &hook_env_prefix(val))
+    }
+}
+
 /// Handles Cursor `beforeShellExecution` JSON (`command`) and prints
 /// `permission: "allow"` with snake_case `updated_input.command` when a rewrite applies.
 /// Why: Cursor's `beforeShellExecution` schema requires an explicit `permission` field.
@@ -262,7 +300,7 @@ fn handle_cursor(val: &Value) {
     let cmd = val.get("command").and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let out = json!({
             "permission": "allow",
@@ -289,7 +327,7 @@ fn handle_codex(val: &Value) {
     let cmd = tool_input.get("command").and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let mut updated = tool_input.as_object().cloned().unwrap_or_default();
         updated.insert("command".to_string(), Value::String(rewritten));
@@ -316,7 +354,7 @@ fn handle_gemini(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let out = json!({
             "decision": "allow",
@@ -347,7 +385,7 @@ fn handle_copilot(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let mut modified = parsed_args
             .and_then(|v| v.as_object().cloned())

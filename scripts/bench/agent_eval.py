@@ -764,8 +764,49 @@ def handle_read_file(path_str: str, start_line: int, end_line: int) -> str:
 DEFAULT_ENDPOINTS = {
     "gemini": ("https://generativelanguage.googleapis.com/v1beta", "gemini-3.1-flash-lite-preview", "GEMINI_API_KEY"),
     "openai": ("https://api.openai.com/v1", "gpt-4o-mini", "OPENAI_API_KEY"),
-    "anthropic": ("https://api.anthropic.com", "claude-3-5-haiku-latest", "ANTHROPIC_API_KEY"),
+    "anthropic": ("https://api.anthropic.com", "claude-sonnet-5-6", "ANTHROPIC_API_KEY"),
 }
+
+
+def _supports_temperature_zero(provider: str, model: str) -> bool:
+    """Returns False for reasoning/newer model families that reject `temperature: 0.0` with HTTP 400."""
+    m = model.lower()
+    if provider == "anthropic":
+        # Why: Claude 4.7+ and 5.x/6.x reject explicit sampling params even on API version 2023-06-01.
+        return re.search(r"claude-(?:[a-z]+-)?(?:4[-.][7-9]|[5-9])", m) is None
+    if provider == "openai":
+        # Why: OpenAI o-series and GPT-5/GPT-6/Codex reasoning models reject temperature != default (1).
+        return re.match(r"^(?:o[134](?:-|$)|gpt-[56](?:\.|-|$)|codex)", m) is None
+    return True
+
+
+def _with_anthropic_cache_control(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Returns a shallow copy with one ephemeral cache breakpoint on the latest user message."""
+    if not messages:
+        return messages
+    copied = list(messages)
+    last_user_idx = next(
+        (i for i in range(len(copied) - 1, -1, -1) if copied[i].get("role") == "user"),
+        None,
+    )
+    if last_user_idx is None:
+        return copied
+    msg = dict(copied[last_user_idx])
+    content = msg.get("content")
+    if isinstance(content, str):
+        msg["content"] = [
+            {"type": "text", "text": content, "cache_control": {"type": "ephemeral"}}
+        ]
+    elif isinstance(content, list) and content:
+        blocks = list(content)
+        last_block = blocks[-1]
+        if isinstance(last_block, dict):
+            last_copy = dict(last_block)
+            last_copy["cache_control"] = {"type": "ephemeral"}
+            blocks[-1] = last_copy
+        msg["content"] = blocks
+    copied[last_user_idx] = msg
+    return copied
 
 
 def _http_post_json(url: str, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
@@ -872,23 +913,30 @@ def call_llm_turn(
             for fd in TOOLS_SCHEMA[0]["functionDeclarations"]
         ]
         url = f"{base_url.rstrip('/')}/chat/completions"
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
-            "temperature": 0.0,
             "messages": [{"role": "system", "content": system_instruction}, *messages],
             "tools": openai_tools,
         }
+        if _supports_temperature_zero("openai", model):
+            payload["temperature"] = 0.0
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
         resp = _http_post_json(url, headers, payload)
         usage = resp.get("usage", {})
+        prompt_tok = int(usage.get("prompt_tokens", 0))
+        cached_tok = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0))
         msg = resp["choices"][0]["message"]
         tcs = msg.get("tool_calls") or []
         return {
             "usage": {
-                "prompt_tokens": int(usage.get("prompt_tokens", 0)),
+                "prompt_tokens": prompt_tok,
                 "candidate_tokens": int(usage.get("completion_tokens", 0)),
                 "thought_tokens": 0,
                 "total_tokens": int(usage.get("total_tokens", 0)),
+                "cached_tokens": cached_tok,
+                "cache_read_tokens": cached_tok,
+                "cache_write_tokens": 0,
+                "uncached_input_tokens": max(0, prompt_tok - cached_tok),
             },
             "assistant_message": msg,
             "tool_calls": [
@@ -919,14 +967,21 @@ def call_llm_turn(
             for fd in TOOLS_SCHEMA[0]["functionDeclarations"]
         ]
         url = f"{base_url.rstrip('/')}/v1/messages"
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
             "max_tokens": 4096,
-            "temperature": 0.0,
-            "system": system_instruction,
-            "messages": messages,
+            "system": [
+                {
+                    "type": "text",
+                    "text": system_instruction,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
+            "messages": _with_anthropic_cache_control(messages),
             "tools": ant_tools,
         }
+        if _supports_temperature_zero("anthropic", model):
+            payload["temperature"] = 0.0
         headers = {
             "Content-Type": "application/json",
             "x-api-key": api_key,
@@ -934,15 +989,23 @@ def call_llm_turn(
         }
         resp = _http_post_json(url, headers, payload)
         usage = resp.get("usage", {})
-        in_tok = int(usage.get("input_tokens", 0))
+        uncached_in = int(usage.get("input_tokens", 0))
+        cache_write = int(usage.get("cache_creation_input_tokens", 0))
+        cache_read = int(usage.get("cache_read_input_tokens", 0))
+        # Why: Anthropic excludes cached tokens from `input_tokens`; sum all three for true prompt size.
+        prompt_tok = uncached_in + cache_write + cache_read
         out_tok = int(usage.get("output_tokens", 0))
         content = resp.get("content", [])
         return {
             "usage": {
-                "prompt_tokens": in_tok,
+                "prompt_tokens": prompt_tok,
                 "candidate_tokens": out_tok,
                 "thought_tokens": 0,
-                "total_tokens": in_tok + out_tok,
+                "total_tokens": prompt_tok + out_tok,
+                "uncached_input_tokens": uncached_in,
+                "cache_write_tokens": cache_write,
+                "cache_read_tokens": cache_read,
+                "cached_tokens": cache_read,
             },
             "assistant_message": {"role": "assistant", "content": content},
             "tool_calls": [
@@ -983,6 +1046,10 @@ def run_task_in_mode(
     candidate_tokens = 0
     thought_tokens = 0
     total_tokens = 0
+    cached_tokens = 0
+    cache_read_tokens = 0
+    cache_write_tokens = 0
+    uncached_input_tokens = 0
     turns = 0
     shell_calls: list[dict[str, Any]] = []
     grep_calls: list[dict[str, Any]] = []
@@ -1009,6 +1076,18 @@ def run_task_in_mode(
             candidate_tokens += usage["candidate_tokens"]
             thought_tokens += usage["thought_tokens"]
             total_tokens += usage["total_tokens"]
+            c_read = int(usage.get("cache_read_tokens", usage.get("cached_tokens", 0)))
+            c_write = int(usage.get("cache_write_tokens", 0))
+            u_in = int(
+                usage.get(
+                    "uncached_input_tokens",
+                    max(0, usage["prompt_tokens"] - c_read - c_write),
+                )
+            )
+            cached_tokens += int(usage.get("cached_tokens", c_read))
+            cache_read_tokens += c_read
+            cache_write_tokens += c_write
+            uncached_input_tokens += u_in
 
             contents.append(turn_res["assistant_message"])
             fn_calls = turn_res["tool_calls"]
@@ -1217,6 +1296,10 @@ def run_task_in_mode(
         "candidate_tokens": candidate_tokens,
         "thought_tokens": thought_tokens,
         "total_tokens": total_tokens,
+        "cached_tokens": cached_tokens,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_write_tokens": cache_write_tokens,
+        "uncached_input_tokens": uncached_input_tokens,
         "shell_call_count": len(shell_calls),
         "repeated_shell_calls": repeated_shell_calls,
         "failed_shell_calls": failed_shell_calls,
@@ -1370,13 +1453,15 @@ def render_report(
     # Paired billed-cost & non-parametric analysis (Wilcoxon signed-rank, exact sign test,
     # paired turn delta, and >24KB truncation rescues).
     def _mode_usd(run: dict[str, Any]) -> float:
-        cached = int(run.get("cached_tokens", 0))
         prompt = int(run.get("prompt_tokens", 0))
-        uncached = max(0, prompt - cached)
+        c_read = int(run.get("cache_read_tokens", run.get("cached_tokens", 0)))
+        c_write = int(run.get("cache_write_tokens", 0))
+        uncached = int(
+            run.get("uncached_input_tokens", max(0, prompt - c_read - c_write))
+        )
         out_tok = int(run.get("candidate_tokens", 0)) + int(run.get("thought_tokens", 0))
-        m_lower = model.lower()
-        key = "gemini-pro" if "pro" in m_lower else "gemini-flash" if "gemini" in m_lower else "claude-sonnet"
-        return stats_math.estimate_billed_usd(uncached, 0, cached, out_tok, key)
+        key = stats_math.resolve_model_rate_key(model)
+        return stats_math.estimate_billed_usd(uncached, c_write, c_read, out_tok, key)
 
     paired_tasks = [t for t in results if all(m in t.get("modes", {}) for m in modes)]
     if paired_tasks:
@@ -1564,7 +1649,7 @@ def render_report(
             "",
             "# Anthropic (Claude)",
             "export ANTHROPIC_API_KEY=\"...\"",
-            "python3 scripts/bench/agent_eval.py --provider anthropic --model claude-3-5-haiku-latest",
+            "python3 scripts/bench/agent_eval.py --provider anthropic --model claude-sonnet-5-6",
             "```",
             "",
             "Optional flags: `--base-url <url>`, `--tool <gh|glab|kubectl|docker|curl_wget>`, `--only <task_id,...>`, `--resume`, `--tkr-bin <path>`, `--rtk-bin <path>`, `--report <path>`.",

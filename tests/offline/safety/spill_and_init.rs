@@ -420,10 +420,26 @@ fn spill_respects_cap_utf8_on_overflow_false() {
 
 #[test]
 fn resolve_tkr_hook_command_formats_valid_command_cross_platform() {
-    use tokrim::init::{is_tkr_in_noninteractive_shell, resolve_tkr_hook_command};
+    use tokrim::init::{
+        format_hook_command, is_tkr_in_noninteractive_shell, resolve_tkr_hook_command,
+    };
 
     let cmd = resolve_tkr_hook_command("antigravity");
     assert!(cmd.ends_with(" hook antigravity"));
+    // Windows paths must never double backslashes into `\\`.
+    assert_eq!(
+        format_hook_command(r"C:\Users\dev\.cargo\bin\tkr.exe", "antigravity", true),
+        r"C:\Users\dev\.cargo\bin\tkr.exe hook antigravity"
+    );
+    assert_eq!(
+        format_hook_command(r"C:\Program Files\tokrim\tkr.exe", "antigravity", true),
+        r#""C:\Program Files\tokrim\tkr.exe" hook antigravity"#
+    );
+    // Unix paths with spaces or `$` remain quoted and escaped.
+    assert_eq!(
+        format_hook_command("/opt/my tools/tkr", "claude", false),
+        r#""/opt/my tools/tkr" hook claude"#
+    );
     // Verify the non-interactive shell check runs cleanly without panicking.
     let _ = is_tkr_in_noninteractive_shell();
 }
@@ -1329,6 +1345,62 @@ fn pi_init_rules_extension_dry_run_idempotency_and_remove() {
     let removed = remove_hook(&home, AgentTarget::Pi, false).unwrap();
     assert!(matches!(removed, InitOutcome::Removed(_)));
     assert!(!ext_path.exists());
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn init_remove_cleans_powershell_completions_block_with_crlf() {
+    use std::process::Command;
+
+    let home = crate::common::temp_dir("init-remove-pwsh");
+    let prof = if cfg!(windows) {
+        home.join("Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1")
+    } else {
+        home.join(".config/powershell/Microsoft.PowerShell_profile.ps1")
+    };
+    fs::create_dir_all(prof.parent().unwrap()).unwrap();
+    let original = "# user header\r\n\r\n# >>> tokrim completions >>>\r\nRegister-ArgumentCompleter -Native -CommandName tkr -ScriptBlock {}\r\n# <<< tokrim completions <<<\r\n\r\n# user footer\r\n";
+    fs::write(&prof, original).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    // Single-agent remove leaves shared shell completions alone.
+    let st_single = Command::new(bin)
+        .args(["init", "--agy", "--remove"])
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env_remove("PROFILE")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .status()
+        .unwrap();
+    assert!(st_single.success());
+    assert!(
+        fs::read_to_string(&prof)
+            .unwrap()
+            .contains("# >>> tokrim completions >>>")
+    );
+
+    // Full `tkr init --remove` strips the tagged block cleanly while keeping user lines.
+    let st_all = Command::new(bin)
+        .args(["init", "--remove"])
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env_remove("PROFILE")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .status()
+        .unwrap();
+    assert!(st_all.success());
+    let after = fs::read_to_string(&prof).unwrap();
+    assert!(
+        !after.contains("# >>> tokrim completions >>>"),
+        "block remained:\n{after}"
+    );
+    assert!(
+        !after.contains("# <<< tokrim completions <<<"),
+        "end marker remained:\n{after}"
+    );
+    assert!(after.contains("# user header"), "header lost:\n{after}");
+    assert!(after.contains("# user footer"), "footer lost:\n{after}");
 
     let _ = fs::remove_dir_all(&home);
 }

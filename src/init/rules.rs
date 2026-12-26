@@ -287,7 +287,7 @@ pub(super) fn remove_tagged_rules_from_file(path: &Path, dry_run: bool) -> io::R
     if dry_run {
         return Ok(InitOutcome::WouldModify(path.to_path_buf()));
     }
-    fs::write(path, updated)?;
+    write_file_atomic(path, updated.as_bytes())?;
     Ok(InitOutcome::Removed(path.to_path_buf()))
 }
 
@@ -317,7 +317,7 @@ pub fn apply_tagged_section_to_file(
             next.push_str(&content[..start]);
             next.push_str(&wrapped);
             next.push_str(&content[end..]);
-            fs::write(path, next)?;
+            write_file_atomic(path, next.as_bytes())?;
             return Ok(InitOutcome::Updated(path.to_path_buf()));
         }
         if content.contains(legacy_marker) {
