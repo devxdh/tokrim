@@ -157,6 +157,10 @@ MODEL_BILLING_RATES: dict[str, tuple[float, float, float, float]] = {
     "claude-sonnet-5.5": (2.00, 2.50, 0.10, 10.00),
     "claude-opus-5.5": (4.00, 5.00, 0.20, 20.00),
     "claude-haiku": (0.80, 1.00, 0.08, 4.00),
+    "gpt-6.3-astra": (8.00, 8.00, 0.40, 40.00),
+    "gpt-6.2-sol": (2.00, 2.00, 0.10, 10.00),
+    "gpt-6.1-terra": (1.00, 1.00, 0.05, 5.00),
+    "gpt-6-luna": (0.10, 0.10, 0.01, 0.50),
     "gemini-flash": (0.10, 0.10, 0.025, 0.40),
     "gemini-pro": (1.25, 1.25, 0.3125, 10.00),
 }
@@ -167,6 +171,14 @@ def resolve_model_rate_key(model: str) -> str:
     m = model.lower()
     if "gemini" in m:
         return "gemini-pro" if "pro" in m else "gemini-flash"
+    if "gpt-6.3" in m or "astra" in m:
+        return "gpt-6.3-astra"
+    if "gpt-6.2" in m or "sol" in m:
+        return "gpt-6.2-sol"
+    if "gpt-6.1" in m or "terra" in m:
+        return "gpt-6.1-terra"
+    if "gpt-6" in m or "luna" in m:
+        return "gpt-6-luna"
     if "opus" in m:
         if "5-6" in m or "5.6" in m:
             return "claude-opus-5.6"

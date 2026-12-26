@@ -290,6 +290,10 @@ class PromptBaselineEvalTests(unittest.TestCase):
         self.assertEqual(stats_math.resolve_model_rate_key("claude-sonnet-5-5"), "claude-sonnet-5.5")
         self.assertEqual(stats_math.resolve_model_rate_key("claude-opus-5-5"), "claude-opus-5.5")
         self.assertEqual(stats_math.resolve_model_rate_key("claude-sonnet-4-20250514"), "claude-sonnet")
+        self.assertEqual(stats_math.resolve_model_rate_key("gpt-6.3-astra"), "gpt-6.3-astra")
+        self.assertEqual(stats_math.resolve_model_rate_key("gpt-6.2-sol"), "gpt-6.2-sol")
+        self.assertEqual(stats_math.resolve_model_rate_key("gpt-6.1-terra"), "gpt-6.1-terra")
+        self.assertEqual(stats_math.resolve_model_rate_key("gpt-6-luna"), "gpt-6-luna")
         self.assertEqual(stats_math.resolve_model_rate_key("gemini-2.5-pro"), "gemini-pro")
         self.assertEqual(stats_math.resolve_model_rate_key("gemini-3.1-flash-lite-preview"), "gemini-flash")
 
