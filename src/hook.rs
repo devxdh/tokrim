@@ -21,7 +21,9 @@ pub mod permissions;
 /// emitting a rewrite JSON decision on `stdout` when applicable.
 pub fn run_hook(args: &[String]) -> i32 {
     let Some(target) = args.first().map(String::as_str) else {
-        eprintln!("Usage: tkr hook <antigravity|claude|cursor|codex|gemini|copilot|cline>");
+        eprintln!(
+            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|cursor|codex|gemini|copilot|cline>"
+        );
         return 2;
     };
 
@@ -33,6 +35,7 @@ pub fn run_hook(args: &[String]) -> i32 {
     let Ok(val) = serde_json::from_str::<Value>(&input) else {
         match target {
             "antigravity" | "gemini" => println!("{{\"decision\":\"allow\"}}"),
+            "agy-post" | "post-antigravity" | "agy-post-invalidate" => println!("{{}}"),
             "cursor" => println!("{{\"permission\":\"allow\"}}"),
             "copilot" => println!("{{}}"),
             "cline" => println!("{{\"cancel\":false}}"),
@@ -43,6 +46,17 @@ pub fn run_hook(args: &[String]) -> i32 {
 
     match target {
         "antigravity" => handle_antigravity(&val),
+        "agy-post" | "post-antigravity" => {
+            if let Some(out) = crate::posthook::handle_antigravity_post(&val, true) {
+                println!("{out}");
+            } else {
+                println!("{{}}");
+            }
+        }
+        "agy-post-invalidate" => {
+            crate::posthook::handle_antigravity_invalidate(&val);
+            println!("{{}}");
+        }
         "claude" => handle_claude(&val),
         "post" | "claude-post" => {
             if let Some(out) = crate::posthook::handle_claude_post_with_stats(&val) {
@@ -76,7 +90,7 @@ pub fn run_hook(args: &[String]) -> i32 {
         "cline" => handle_cline(&val),
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, claude, post, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
+                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
                 other
             );
             return 2;
@@ -151,7 +165,12 @@ fn is_tiny_antigravity_noop(cmd: &str) -> bool {
     }
     match words.as_slice() {
         ["git", "branch"] | ["git", "branch", "-a" | "--all"] => true,
-        ["git", "status", "-s" | "--short" | "--porcelain"] => true,
+        ["git", "rev-parse", ..] => true,
+        [
+            "git",
+            "status",
+            "-s" | "--short" | "--porcelain" | "--porcelain=v1" | "--porcelain=v2",
+        ] => true,
         ["ls"] | ["ls", "-F" | "-1" | "-a" | "-A"] => true,
         ["ls", path] if !path.starts_with('-') => true,
         ["ls", "-F" | "-1" | "-a" | "-A", path] if !path.starts_with('-') => true,

@@ -262,6 +262,9 @@ fn init_hook_installs_agy_plugin_and_merges_claude_settings_safely() {
             || hooks_json.contains("tkr.exe hook antigravity")
             || hooks_json.contains("tkr.exe\\\" hook antigravity")
     );
+    assert!(hooks_json.contains("agy-post"), "{hooks_json}");
+    assert!(hooks_json.contains("agy-post-invalidate"), "{hooks_json}");
+    assert!(!hooks_json.contains("agy-post-read"), "{hooks_json}");
     assert_eq!(
         apply_hook(&tmp, AgentTarget::Agy, false).unwrap(),
         InitOutcome::AlreadyPresent(tmp.join(".gemini/config/plugins/tokrim/hooks.json"))
@@ -1108,6 +1111,20 @@ test result: FAILED. 10 passed; 2 failed; finished in 0.42s\n";
         }
         other => panic!("expected Delta, got {other:?}"),
     }
+
+    // Session invalidation clears sess-a (and post-sess-a) while leaving sess-b intact.
+    let removed = tokrim::dedup::invalidate_session_in_dir(&dir, "sess-a");
+    assert!(removed >= 1, "expected >=1 removed dedup file for sess-a");
+    let after_inv_a = apply_dedup(
+        &cfg_a,
+        &DedupInput {
+            compacted_stdout: out2.as_bytes(),
+            ..mk(b"")
+        },
+    );
+    assert_eq!(after_inv_a, DedupOutcome::Full);
+    let after_inv_b = apply_dedup(&cfg_b, &mk(out1.as_bytes()));
+    assert!(matches!(after_inv_b, DedupOutcome::Unchanged { .. }));
 
     let _ = std::fs::remove_dir_all(&dir);
 }

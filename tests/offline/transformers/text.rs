@@ -1666,3 +1666,42 @@ fn diff_large_single_file_tightens_unchanged_context_while_keeping_all_changes()
     assert!(!out.contains("outer_before_0"));
     assert!(!out.contains("outer_after_0"));
 }
+
+#[test]
+fn diff_transformer_hard_converges_massive_multi_file_commit_under_15kb() {
+    use tokrim::transformer::diff::DiffTransformer;
+    let mut raw = String::from(
+        "commit 1234567890abcdef1234567890abcdef12345678\nAuthor: Dev <dev@example.com>\nDate: Fri Dec 26 12:00:00 2026 +0530\n\n    chore: large multi-file refactor\n\n",
+    );
+    for f in 0..40 {
+        raw.push_str(&format!(
+            "diff --git a/src/mod_{f}.rs b/src/mod_{f}.rs\n--- a/src/mod_{f}.rs\n+++ b/src/mod_{f}.rs\n@@ -1,20 +1,20 @@\n"
+        ));
+        for l in 0..24 {
+            raw.push_str(&format!(
+                "+let line_{f}_{l} = \"{}\";\n",
+                "x".repeat(if l == 3 { 600 } else { 40 })
+            ));
+        }
+    }
+    assert!(raw.len() > 45_000, "raw len={}", raw.len());
+
+    let res = DiffTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["show", "HEAD~1"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(
+        out.len() <= 15_360,
+        "expected hard-budget diff <= 15 KB, got {}B",
+        out.len()
+    );
+    assert!(
+        out.contains("[tkr: diff index (40 files):"),
+        "missing diff index:\n{}",
+        &out[..out.len().min(300)]
+    );
+}

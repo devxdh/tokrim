@@ -398,7 +398,10 @@ fn apply_hook_agy(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         .ok()
         .and_then(|c| serde_json::from_str(&c).ok());
     let has_current = existing_json.as_ref().is_some_and(|v| {
-        has_hook_command(&v.to_string(), "antigravity")
+        let s = v.to_string();
+        has_hook_command(&s, "antigravity")
+            && has_hook_command(&s, "agy-post")
+            && has_hook_command(&s, "agy-post-invalidate")
             && !(cfg!(windows) && entry_has_doubled_windows_backslash(v, "antigravity"))
     });
 
@@ -411,7 +414,9 @@ fn apply_hook_agy(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
 
     let existed = hooks_path.exists();
     write_agy_plugin_manifest(&plugin_dir)?;
-    let hook_cmd = resolve_tkr_hook_command("antigravity");
+    let pre_cmd = resolve_tkr_hook_command("antigravity");
+    let post_cmd = resolve_tkr_hook_command("agy-post");
+    let post_inv = resolve_tkr_hook_command("agy-post-invalidate");
     let hooks_json = json!({
         "tokrim-rewrite": {
             "enabled": true,
@@ -419,10 +424,28 @@ fn apply_hook_agy(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
                 "matcher": "run_command",
                 "hooks": [{
                     "type": "command",
-                    "command": hook_cmd,
+                    "command": pre_cmd,
                     "timeout": 5
                 }]
-            }]
+            }],
+            "PostToolUse": [
+                {
+                    "matcher": "run_command",
+                    "hooks": [{
+                        "type": "command",
+                        "command": post_cmd,
+                        "timeout": 5
+                    }]
+                },
+                {
+                    "matcher": "edit_file|write_file",
+                    "hooks": [{
+                        "type": "command",
+                        "command": post_inv,
+                        "timeout": 5
+                    }]
+                }
+            ]
         }
     });
     super::rules::write_file_atomic(

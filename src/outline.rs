@@ -45,10 +45,11 @@ const NOISE_DIRS: &[&str] = &[
     "pkg",
 ];
 
-/// A single extracted symbol declaration with 1-indexed line number and nesting depth.
+/// A single extracted symbol declaration with 1-indexed line range and nesting depth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SymbolEntry {
     pub line: usize,
+    pub end_line: usize,
     pub indent: usize,
     pub name: String,
     pub signature: String,
@@ -274,6 +275,7 @@ pub fn outline_file(path: &Path, max_symbols: usize) -> io::Result<FileOutline> 
         .to_ascii_lowercase();
     let total_lines = content.lines().count();
     let mut all = extract_symbols(&ext, &content);
+    compute_end_lines(&ext, &content, &mut all);
     let truncated = all.len().saturating_sub(max_symbols);
     all.truncate(max_symbols);
     Ok(FileOutline {
@@ -299,13 +301,24 @@ pub fn format_file_outline(o: &FileOutline) -> String {
     }
     let width = o
         .symbols
-        .last()
-        .map(|s| s.line.to_string().len() + 1)
+        .iter()
+        .map(|s| {
+            if s.end_line > s.line {
+                format!("L{}-{}", s.line, s.end_line).len()
+            } else {
+                format!("L{}", s.line).len()
+            }
+        })
+        .max()
         .unwrap_or(2)
         .max(3);
     for sym in &o.symbols {
         let pad = "  ".repeat(sym.indent.min(3));
-        let label = format!("L{}", sym.line);
+        let label = if sym.end_line > sym.line {
+            format!("L{}-{}", sym.line, sym.end_line)
+        } else {
+            format!("L{}", sym.line)
+        };
         out.push_str(&format!(
             "  {label:<width$} {pad}{}\n",
             sym.signature,
@@ -328,6 +341,7 @@ fn outline_to_json(o: &FileOutline) -> Value {
         "truncated": o.truncated,
         "symbols": o.symbols.iter().map(|s| json!({
             "line": s.line,
+            "end_line": s.end_line,
             "indent": s.indent,
             "name": s.name,
             "signature": s.signature,
@@ -596,6 +610,11 @@ fn extract_rust(content: &str) -> Vec<SymbolEntry> {
             first_ident(after)
         } else if let Some(after) = rest.strip_prefix("type ") {
             first_ident(after)
+        } else if let Some(after) = rest.strip_prefix("const ") {
+            first_ident(after)
+        } else if let Some(after) = rest.strip_prefix("static ") {
+            let after = after.strip_prefix("mut ").unwrap_or(after).trim_start();
+            first_ident(after)
         } else if let Some(after) = rest.strip_prefix("macro_rules! ") {
             first_ident(after)
         } else if rest.starts_with("impl ") || rest.starts_with("impl<") {
@@ -612,6 +631,7 @@ fn extract_rust(content: &str) -> Vec<SymbolEntry> {
         }
         syms.push(SymbolEntry {
             line: line_no,
+            end_line: line_no,
             indent: if rest.starts_with("impl") { 0 } else { indent },
             name,
             signature: truncate_sig(trimmed),
@@ -638,7 +658,15 @@ fn strip_rust_fn_modifiers(mut s: &str) -> &str {
         let next = s
             .strip_prefix("async ")
             .or_else(|| s.strip_prefix("unsafe "))
-            .or_else(|| s.strip_prefix("const "))
+            .or_else(|| {
+                s.strip_prefix("const ").filter(|r| {
+                    let t = r.trim_start();
+                    t.starts_with("fn ")
+                        || t.starts_with("unsafe ")
+                        || t.starts_with("async ")
+                        || t.starts_with("extern ")
+                })
+            })
             .or_else(|| s.strip_prefix("default "));
         if let Some(n) = next {
             s = n.trim_start();
@@ -674,6 +702,21 @@ fn extract_python(content: &str) -> Vec<SymbolEntry> {
             first_ident(after)
         } else if let Some(after) = trimmed.strip_prefix("def ") {
             first_ident(after)
+        } else if indent == 0
+            && let Some((lhs, _)) = trimmed.split_once('=')
+            && !lhs.contains('!')
+            && !lhs.contains('<')
+            && !lhs.contains('>')
+            && {
+                let id = lhs.trim();
+                id.len() >= 3
+                    && id
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                    && id.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+            }
+        {
+            lhs.trim().to_string()
         } else {
             continue;
         };
@@ -683,6 +726,7 @@ fn extract_python(content: &str) -> Vec<SymbolEntry> {
         let exported = indent == 0 && !name.starts_with('_');
         syms.push(SymbolEntry {
             line: idx + 1,
+            end_line: idx + 1,
             indent,
             name,
             signature: truncate_sig(trimmed.trim_end_matches(':')),
@@ -739,7 +783,11 @@ fn extract_js_ts(content: &str) -> Vec<SymbolEntry> {
         } else if let Some(after) = rest.strip_prefix("enum ") {
             first_ident(after)
         } else if let Some(after) = rest.strip_prefix("const ") {
-            if after.contains("=>") || after.contains("function(") || after.contains("function (") {
+            if exported
+                || after.contains("=>")
+                || after.contains("function(")
+                || after.contains("function (")
+            {
                 first_ident(after)
             } else {
                 continue;
@@ -753,6 +801,7 @@ fn extract_js_ts(content: &str) -> Vec<SymbolEntry> {
         }
         syms.push(SymbolEntry {
             line: idx + 1,
+            end_line: idx + 1,
             indent,
             name,
             signature: truncate_sig(trimmed),
@@ -788,6 +837,7 @@ fn extract_go(content: &str) -> Vec<SymbolEntry> {
         let exported = name.chars().next().is_some_and(|c| c.is_ascii_uppercase());
         syms.push(SymbolEntry {
             line: idx + 1,
+            end_line: idx + 1,
             indent: 0,
             name,
             signature: truncate_sig(trimmed),
@@ -846,6 +896,7 @@ fn extract_jvm_cs(content: &str) -> Vec<SymbolEntry> {
         }
         syms.push(SymbolEntry {
             line: idx + 1,
+            end_line: idx + 1,
             indent,
             name,
             signature: truncate_sig(trimmed),
@@ -894,6 +945,7 @@ fn extract_c_cpp(content: &str) -> Vec<SymbolEntry> {
         }
         syms.push(SymbolEntry {
             line: idx + 1,
+            end_line: idx + 1,
             indent: 0,
             name,
             signature: truncate_sig(trimmed),
@@ -925,6 +977,7 @@ fn extract_shell(content: &str) -> Vec<SymbolEntry> {
         }
         syms.push(SymbolEntry {
             line: idx + 1,
+            end_line: idx + 1,
             indent: 0,
             name,
             signature: truncate_sig(trimmed),
@@ -952,6 +1005,7 @@ fn extract_markdown(content: &str) -> Vec<SymbolEntry> {
             if !title.is_empty() {
                 syms.push(SymbolEntry {
                     line: idx + 1,
+                    end_line: idx + 1,
                     indent: hashes - 1,
                     name: title.to_string(),
                     signature: truncate_sig(trimmed),
@@ -961,4 +1015,120 @@ fn extract_markdown(content: &str) -> Vec<SymbolEntry> {
         }
     }
     syms
+}
+
+/// Computes `end_line` spans for extracted symbols using brace matching, Python indentation,
+/// or heading boundaries so callers can read exact declarations with `StartLine`/`EndLine`.
+pub fn compute_end_lines(ext: &str, content: &str, syms: &mut [SymbolEntry]) {
+    if syms.is_empty() {
+        return;
+    }
+    let lines: Vec<&str> = content.lines().collect();
+    let total = lines.len();
+    match ext {
+        "py" | "pyi" => {
+            for sym in syms.iter_mut() {
+                let start_idx = sym.line.saturating_sub(1);
+                let base_indent = lines
+                    .get(start_idx)
+                    .map(|l| l.bytes().take_while(|&b| b == b' ' || b == b'\t').count())
+                    .unwrap_or(0);
+                let mut end = sym.line;
+                for (i, line) in lines.iter().enumerate().skip(start_idx + 1) {
+                    let t = line.trim();
+                    if t.is_empty() || t.starts_with('#') {
+                        continue;
+                    }
+                    let cur_indent = line
+                        .bytes()
+                        .take_while(|&b| b == b' ' || b == b'\t')
+                        .count();
+                    if cur_indent <= base_indent {
+                        break;
+                    }
+                    end = i + 1;
+                }
+                sym.end_line = end.max(sym.line);
+            }
+        }
+        "md" | "markdown" => {
+            for idx in 0..syms.len() {
+                let cur_indent = syms[idx].indent;
+                let mut end = total;
+                for next in &syms[idx + 1..] {
+                    if next.indent <= cur_indent {
+                        end = next.line.saturating_sub(1);
+                        break;
+                    }
+                }
+                syms[idx].end_line = end.max(syms[idx].line);
+            }
+        }
+        _ => {
+            // Brace-delimited languages (Rust, JS/TS, Go, Java/Kotlin/C#, C/C++, Shell).
+            for sym in syms.iter_mut() {
+                let start_idx = sym.line.saturating_sub(1);
+                let mut depth: i32 = 0;
+                let mut saw_open = false;
+                let mut end = sym.line;
+                for (i, line) in lines.iter().enumerate().skip(start_idx) {
+                    let trimmed = line.trim();
+                    // Single-line statement (`mod foo;`, `type X = Y;`, `const FOO: i32 = 1;`).
+                    if !saw_open
+                        && i == start_idx
+                        && trimmed.ends_with(';')
+                        && !trimmed.contains('{')
+                    {
+                        end = i + 1;
+                        break;
+                    }
+                    // Track bracketed Rust const/static slices (`= &[ ... ];`) starting after `= &[`
+                    // so type annotations like `&[&str]` don't prematurely close depth.
+                    let is_bracket_rhs = ext == "rs" && lines[start_idx].contains("= &[");
+                    if is_bracket_rhs {
+                        let scan = if i == start_idx {
+                            line.find("= &[").map(|pos| &line[pos + 3..]).unwrap_or("")
+                        } else {
+                            line
+                        };
+                        for ch in scan.bytes() {
+                            match ch {
+                                b'[' => {
+                                    depth += 1;
+                                    saw_open = true;
+                                }
+                                b']' if saw_open => {
+                                    depth -= 1;
+                                }
+                                _ => {}
+                            }
+                        }
+                    } else {
+                        for ch in line.bytes() {
+                            match ch {
+                                b'{' => {
+                                    depth += 1;
+                                    saw_open = true;
+                                }
+                                b'}' if saw_open => {
+                                    depth -= 1;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    end = i + 1;
+                    if saw_open && depth <= 0 {
+                        break;
+                    }
+                    // Safety cap: non-block declarations shouldn't walk the entire file.
+                    if !saw_open && i.saturating_sub(start_idx) >= 5 {
+                        end = sym.line;
+                        break;
+                    }
+                }
+                sym.end_line = end.max(sym.line);
+            }
+        }
+    }
 }

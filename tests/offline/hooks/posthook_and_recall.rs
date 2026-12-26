@@ -411,3 +411,117 @@ fn claude_post_preserves_bash_object_and_mcp_block_shapes() {
     );
     assert!(!err_out["stderr"].as_str().unwrap().contains("ghp_abcd"));
 }
+
+#[test]
+fn antigravity_post_compacts_uncovered_cmd_preserves_preamble_and_allows_logical_or() {
+    let items: Vec<serde_json::Value> = (0..70)
+        .map(|i| {
+            json!({
+                "id": i,
+                "name": format!("entry-{i}"),
+                "empty_str": "",
+                "nothing": null,
+                "empty_arr": []
+            })
+        })
+        .collect();
+    let pretty_json = serde_json::to_string_pretty(&items).unwrap();
+    assert!(pretty_json.len() > 4_096);
+    let agy_result = format!("Command exited with code 0.\n\nCommand output:\n{pretty_json}");
+
+    // Logical-OR (`|| true`) must NOT be mistaken for a pipe filter.
+    let sid_main = format!("agy-post-test-1-{:016x}", fastrand::u64(..));
+    let payload = json!({
+        "conversationId": sid_main,
+        "cwd": "/repo",
+        "toolCall": {
+            "name": "run_command",
+            "args": { "CommandLine": "python3 dump.py || true" }
+        },
+        "result": agy_result
+    });
+    let out_raw =
+        posthook::handle_antigravity_post(&payload, false).expect("should compact uncovered JSON");
+    let out_val: serde_json::Value = serde_json::from_str(&out_raw).unwrap();
+    let overwritten = out_val["overwriteResult"].as_str().unwrap();
+    assert!(
+        overwritten.starts_with("Command exited with code 0.\n\nCommand output:\n"),
+        "{overwritten}"
+    );
+    assert!(overwritten.len() < agy_result.len());
+
+    // Already `tkr`-wrapped command passes through untouched.
+    let tkr_payload = json!({
+        "conversationId": "agy-post-test-1",
+        "toolCall": {
+            "name": "run_command",
+            "args": { "CommandLine": "tkr gh api repos/a/b" }
+        },
+        "result": agy_result
+    });
+    assert!(posthook::handle_antigravity_post(&tkr_payload, false).is_none());
+
+    // Protected file tools never mutate via `handle_antigravity_post`.
+    let read_payload = json!({
+        "conversationId": "agy-post-test-1",
+        "toolCall": { "name": "read_file", "args": { "Path": "/repo/x.json" } },
+        "result": pretty_json
+    });
+    assert!(posthook::handle_antigravity_post(&read_payload, false).is_none());
+
+    // Secret redaction still runs even under 4 KB.
+    let secret_payload = json!({
+        "conversationId": "agy-post-test-1",
+        "toolCall": { "name": "run_command", "args": { "CommandLine": "python3 check.py" } },
+        "result": "Command exited with code 0.\n\nCommand output:\ntoken=ghp_abcdefghijklmnopqrstuvwxyz123456\n"
+    });
+    let sec_raw =
+        posthook::handle_antigravity_post(&secret_payload, false).expect("should redact secret");
+    let sec_val: serde_json::Value = serde_json::from_str(&sec_raw).unwrap();
+    let sec_text = sec_val["overwriteResult"].as_str().unwrap();
+    assert!(sec_text.contains("[REDACTED:GITHUB_TOKEN]"), "{sec_text}");
+    assert!(!sec_text.contains("ghp_abcd"));
+
+    // Antigravity truncated `output.txt` rescue: replaces broken middle-chopped preview with valid compacted JSON.
+    let tmp = std::env::temp_dir()
+        .join(format!("tkr-agy-rescue-{:016x}", fastrand::u64(..)))
+        .join(".system_generated")
+        .join("steps")
+        .join("42");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let out_file = tmp.join("output.txt");
+    std::fs::write(&out_file, &agy_result).unwrap();
+    let trunc_preview = format!(
+        "The tool's output was truncated due to being too long. You can find the full output in a file at file://{}.\n\nHere is a preview...",
+        out_file.display()
+    );
+    let sid_rescue = format!("agy-post-test-rescue-{:016x}", fastrand::u64(..));
+    let rescue_payload = json!({
+        "conversationId": sid_rescue,
+        "toolCall": {
+            "name": "run_command",
+            "args": { "CommandLine": "python3 dump.py" }
+        },
+        "result": trunc_preview
+    });
+    let rescue_raw = posthook::handle_antigravity_post(&rescue_payload, false)
+        .expect("should rescue truncated output.txt into clean compacted JSON");
+    let rescue_val: serde_json::Value = serde_json::from_str(&rescue_raw).unwrap();
+    let rescued = rescue_val["overwriteResult"].as_str().unwrap();
+    assert!(
+        rescued.starts_with("Command exited with code 0.\n\nCommand output:\n"),
+        "{rescued}"
+    );
+    assert!(!rescued.contains("output was truncated"));
+    assert!(rescued.contains("entry-0"));
+    let _ = std::fs::remove_dir_all(tmp.parent().unwrap().parent().unwrap().parent().unwrap());
+
+    // Edit invalidation clears session shell dedup snapshots cleanly.
+    let inv_payload = json!({
+        "conversationId": sid_main,
+        "toolCall": { "name": "edit_file", "args": { "Path": "/repo/src/lib.rs" } }
+    });
+    let removed = posthook::handle_antigravity_invalidate(&inv_payload);
+    assert!(removed >= 1, "expected >=1 invalidated dedup snapshot");
+    let _ = posthook::handle_antigravity_invalidate(&json!({ "conversationId": sid_rescue }));
+}

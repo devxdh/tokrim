@@ -181,6 +181,7 @@ pub fn cap_json_value_with_report(
             0
         };
         let Some((path, orig_len, new_len, keys)) = shrink_heaviest_array(val, excess + reserve)
+            .or_else(|| shrink_longest_string(val, excess + reserve))
         else {
             break;
         };
@@ -301,6 +302,101 @@ fn shrink_heaviest_array(
     let keep = prop_keep.max(1).min(orig_len - 1);
     retain_high_signal_items(arr, keep);
     Some((path_label, orig_len, arr.len(), sample_keys))
+}
+
+/// Fallback for oversized JSON objects whose byte size is dominated by long string
+/// fields (e.g. a 25 KB `gh pr view --json body,reviews` payload) after multi-element
+/// arrays are exhausted. Keeps UTF-8-safe head + tail context and valid JSON.
+fn shrink_longest_string(
+    val: &mut Value,
+    excess_bytes: usize,
+) -> Option<(String, usize, usize, Vec<String>)> {
+    let mut best_len = 512usize;
+    let mut best_path: Vec<PathSeg<'_>> = Vec::new();
+    let mut cur_path: Vec<PathSeg<'_>> = Vec::new();
+    find_longest_string(val, &mut cur_path, &mut best_len, &mut best_path);
+    if best_len <= 512 {
+        return None;
+    }
+    let path_label = format_json_path(&best_path);
+    let owned_path: Vec<OwnedPathSeg> = best_path
+        .into_iter()
+        .map(|seg| match seg {
+            PathSeg::Key(k) => OwnedPathSeg::Key(k.to_string()),
+            PathSeg::Index(i) => OwnedPathSeg::Index(i),
+        })
+        .collect();
+    let target = get_value_at_path_mut(val, &owned_path)?;
+    let Value::String(s) = target else {
+        return None;
+    };
+    let orig_len = s.len();
+    if orig_len <= 512 {
+        return None;
+    }
+    let target_len = orig_len.saturating_sub(excess_bytes).max(256);
+    if target_len + 64 >= orig_len {
+        return None;
+    }
+    let marker_reserve = 48usize;
+    let keep_budget = target_len.saturating_sub(marker_reserve).max(160);
+    let head_budget = (keep_budget * 65) / 100;
+    let tail_budget = keep_budget.saturating_sub(head_budget);
+
+    let mut head_end = head_budget.min(orig_len);
+    while head_end > 0 && !s.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let mut tail_start = orig_len.saturating_sub(tail_budget);
+    while tail_start < orig_len && !s.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    if tail_start <= head_end {
+        return None;
+    }
+    let omitted = tail_start.saturating_sub(head_end);
+    let trimmed = format!(
+        "{}\n... [tkr: {omitted} chars omitted] ...\n{}",
+        &s[..head_end],
+        &s[tail_start..]
+    );
+    if trimmed.len() >= orig_len {
+        return None;
+    }
+    let new_len = trimmed.len();
+    *s = trimmed;
+    Some((path_label, orig_len, new_len, Vec::new()))
+}
+
+fn find_longest_string<'a>(
+    val: &'a Value,
+    cur_path: &mut Vec<PathSeg<'a>>,
+    best_len: &mut usize,
+    best_path: &mut Vec<PathSeg<'a>>,
+) {
+    match val {
+        Value::String(s) => {
+            if s.len() > *best_len {
+                *best_len = s.len();
+                best_path.clone_from(cur_path);
+            }
+        }
+        Value::Array(arr) => {
+            for (i, item) in arr.iter().enumerate() {
+                cur_path.push(PathSeg::Index(i));
+                find_longest_string(item, cur_path, best_len, best_path);
+                cur_path.pop();
+            }
+        }
+        Value::Object(map) => {
+            for (k, child) in map {
+                cur_path.push(PathSeg::Key(k.as_str()));
+                find_longest_string(child, cur_path, best_len, best_path);
+                cur_path.pop();
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Retains `keep` items from `arr`, prioritizing statistical outlier objects (items whose
