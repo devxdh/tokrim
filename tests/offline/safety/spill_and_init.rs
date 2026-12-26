@@ -809,7 +809,8 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
     assert!(oc_plugin.contains("id: \"tokrim\""));
     assert!(oc_plugin.contains("async setup(ctx: any)"));
     assert!(oc_plugin.contains("ctx.tool.hook(\"execute.before\""));
-    assert!(oc_plugin.contains("\"shell\""));
+    assert!(oc_plugin.contains("event?.tool !== \"shell\""));
+    assert!(oc_plugin.contains("event.input = { ...event.input, command: rewritten };"));
     assert!(oc_plugin.contains("async server()"));
     assert!(oc_plugin.contains("tool.execute.before"));
     assert!(oc_plugin.contains("\"rewrite\""));
