@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.1](https://github.com/devxdh/tokrim/compare/v1.33.0...v1.33.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **dedup,diff:** normalize volatile test paths/tids, tighten diff budget, and fix stale bench checks ([#186](https://github.com/devxdh/tokrim/issues/186)) ([0311cf2](https://github.com/devxdh/tokrim/commit/0311cf2b37e51682295874cc3cca4292b5ed6b8c))
+
 ## [1.33.0](https://github.com/devxdh/tokrim/compare/v1.32.1...v1.33.0) (2026-12-26)
 
 
