@@ -231,6 +231,18 @@ impl HtmlScanState {
                 self.cell_is_header = tag_name == "th";
                 self.cell_buf.clear();
             }
+            "dt" => {
+                ensure_newline(&mut self.out);
+            }
+            "dd" => {
+                if !self.out.is_empty()
+                    && !self.out.ends_with('\n')
+                    && !self.out.ends_with(": ")
+                    && !self.out.ends_with(' ')
+                {
+                    self.out.push_str(": ");
+                }
+            }
             "p" | "br" | "div" | "section" => {
                 if self.in_cell {
                     if !self.cell_buf.ends_with(' ') && !self.cell_buf.is_empty() {
@@ -302,7 +314,7 @@ impl HtmlScanState {
                     self.row_has_header = false;
                 }
             }
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "div" => {
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "div" | "dt" | "dd" => {
                 if !self.in_cell {
                     ensure_newline(&mut self.out);
                 }

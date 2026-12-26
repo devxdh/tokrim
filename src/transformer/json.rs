@@ -705,6 +705,29 @@ fn compact_value(val: &mut Value, profile: JsonProfile) {
                 {
                     compact_embedded_repo(branch_map);
                 }
+                if profile == JsonProfile::GitHub
+                    && key == "statusCheckRollup"
+                    && let Value::Array(ref mut checks) = child
+                {
+                    compact_status_check_rollup(checks);
+                }
+                if profile == JsonProfile::GitLab
+                    && matches!(
+                        key.as_str(),
+                        "author" | "assignee" | "closed_by" | "merged_by"
+                    )
+                    && let Value::Object(ref mut user_map) = child
+                    && user_map.contains_key("username")
+                {
+                    slim_gitlab_user(user_map);
+                }
+                if profile == JsonProfile::GitHub
+                    && matches!(key.as_str(), "author" | "user" | "mergedBy" | "closedBy")
+                    && let Value::Object(ref mut user_map) = child
+                    && user_map.contains_key("login")
+                {
+                    slim_github_user(user_map);
+                }
                 compact_value(&mut child, profile);
                 if profile == JsonProfile::GitHub && is_github_default_noise(&key, &child) {
                     continue;
@@ -798,6 +821,68 @@ fn is_docker_default_noise(key: &str, val: &Value) -> bool {
     }
 }
 
+/// Folds passing/skipped entries in GitHub's `statusCheckRollup` array into a single
+/// summary object while keeping every failing, pending, error, or cancelled check verbatim.
+fn compact_status_check_rollup(checks: &mut Vec<Value>) {
+    if checks.len() < 4 {
+        return;
+    }
+    let mut passed = 0usize;
+    let mut skipped = 0usize;
+    let mut kept = Vec::new();
+    for item in checks.drain(..) {
+        let conclusion = item
+            .get("conclusion")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        let status = item
+            .get("status")
+            .or_else(|| item.get("state"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        if matches!(conclusion.as_str(), "SUCCESS")
+            || (conclusion.is_empty() && status == "SUCCESS")
+        {
+            passed += 1;
+        } else if matches!(conclusion.as_str(), "SKIPPED" | "NEUTRAL") {
+            skipped += 1;
+        } else {
+            kept.push(item);
+        }
+    }
+    if passed > 0 || skipped > 0 {
+        let mut summary = serde_json::Map::new();
+        summary.insert(
+            "_summary".to_string(),
+            Value::String(format!("{passed} passed, {skipped} skipped")),
+        );
+        kept.push(Value::Object(summary));
+    }
+    *checks = kept;
+}
+
+/// Retains only `username` and `name` on verbose GitLab user objects.
+fn slim_gitlab_user(map: &mut serde_json::Map<String, Value>) {
+    let old = std::mem::take(map);
+    for (k, v) in old {
+        if matches!(k.as_str(), "username" | "name") {
+            map.insert(k, v);
+        }
+    }
+}
+
+/// Retains only `login` (and `is_bot` when true) on verbose GitHub user objects.
+fn slim_github_user(map: &mut serde_json::Map<String, Value>) {
+    let old = std::mem::take(map);
+    for (k, v) in old {
+        if k == "login" || (k == "is_bot" && v.as_bool() == Some(true)) {
+            map.insert(k, v);
+        }
+    }
+}
+
 /// Returns true for GitLab API avatar, hypermedia, and duplicate reference keys.
 fn is_gitlab_noise_key(key: &str) -> bool {
     matches!(
@@ -820,12 +905,20 @@ fn is_gitlab_default_noise(key: &str, val: &Value) -> bool {
             m.get("count").and_then(Value::as_u64) == Some(0)
                 && m.get("completed_count").and_then(Value::as_u64) == Some(0)
         }),
-        "upvotes" | "downvotes" | "user_notes_count" | "merge_requests_count" => {
-            val.as_u64() == Some(0)
-        }
-        "locked" | "imported" | "has_conflicts" | "draft" | "work_in_progress" | "bot" => {
-            val.as_bool() == Some(false)
-        }
+        "upvotes"
+        | "downvotes"
+        | "user_notes_count"
+        | "merge_requests_count"
+        | "blocking_issues_count" => val.as_u64() == Some(0),
+        "locked"
+        | "imported"
+        | "has_conflicts"
+        | "draft"
+        | "work_in_progress"
+        | "bot"
+        | "has_tasks"
+        | "merge_when_pipeline_succeeds"
+        | "squash" => val.as_bool() == Some(false),
         "imported_from" => val.as_str() == Some("none"),
         _ => false,
     }
