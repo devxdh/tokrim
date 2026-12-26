@@ -146,12 +146,81 @@ fn is_tiny_antigravity_noop(cmd: &str) -> bool {
         return false;
     }
     let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if is_narrow_single_test(&words) {
+        return true;
+    }
     match words.as_slice() {
         ["git", "branch"] | ["git", "branch", "-a" | "--all"] => true,
         ["git", "status", "-s" | "--short" | "--porcelain"] => true,
         ["ls"] | ["ls", "-F" | "-1" | "-a" | "-A"] => true,
         ["ls", path] if !path.starts_with('-') => true,
         ["ls", "-F" | "-1" | "-a" | "-A", path] if !path.starts_with('-') => true,
+        _ => false,
+    }
+}
+
+/// Returns true for narrow single-test commands whose output is normally <500 B
+/// (e.g. `cargo test --locked --test offline my_specific_test`), avoiding hook-notice overhead.
+fn is_narrow_single_test(words: &[&str]) -> bool {
+    match words {
+        ["cargo", "test" | "t", rest @ ..] => {
+            if rest
+                .iter()
+                .any(|w| matches!(*w, "--nocapture" | "--no-run" | "--workspace" | "--all"))
+            {
+                return false;
+            }
+            let mut has_target = false;
+            let mut skip_next = false;
+            for &w in rest {
+                if skip_next {
+                    skip_next = false;
+                    continue;
+                }
+                if w == "--" {
+                    return true;
+                }
+                if matches!(w, "--test" | "--bin" | "--example" | "--bench") {
+                    has_target = true;
+                    skip_next = true;
+                    continue;
+                }
+                if matches!(
+                    w,
+                    "-p" | "--package" | "--features" | "--target" | "--profile"
+                ) {
+                    skip_next = true;
+                    continue;
+                }
+                if w.starts_with('-') {
+                    continue;
+                }
+                // Explicit positional test filter (e.g. `my_test_name` or `mod::test_name`).
+                if has_target || w.contains("::") || w.len() >= 16 {
+                    return true;
+                }
+            }
+            false
+        }
+        ["go", "test", rest @ ..] => {
+            if rest.iter().any(|w| matches!(*w, "-v" | "-json")) {
+                return false;
+            }
+            rest.windows(2).any(|pair| {
+                pair[0] == "-run"
+                    && !pair[1].is_empty()
+                    && (pair[1].starts_with('^') || pair[1].contains("Test"))
+                    && !pair[1].contains('|')
+            })
+        }
+        ["pytest", rest @ ..] => {
+            !rest
+                .iter()
+                .any(|w| matches!(*w, "-vv" | "-s" | "--capture=no"))
+                && rest
+                    .iter()
+                    .any(|w| !w.starts_with('-') && w.contains("::test_"))
+        }
         _ => false,
     }
 }

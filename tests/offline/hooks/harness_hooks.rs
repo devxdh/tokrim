@@ -348,6 +348,16 @@ fn antigravity_hook_binds_conversation_id_and_skips_tiny_noops() {
     let val2: Value = serde_json::from_str(&stdout2).unwrap();
     assert_eq!(val2["decision"], "allow");
     assert!(val2.get("overwrite").is_none());
+
+    // Narrow single-test cargo invocations also skip overwrite on Antigravity.
+    let (code3, stdout3) = run_hook_bin(
+        "antigravity",
+        r#"{"conversationId":"conv-42","toolCall":{"name":"run_command","args":{"CommandLine":"cargo test --locked --test offline my_specific_test"}}}"#,
+    );
+    assert_eq!(code3, 0);
+    let val3: Value = serde_json::from_str(&stdout3).unwrap();
+    assert_eq!(val3["decision"], "allow");
+    assert!(val3.get("overwrite").is_none());
 }
 
 #[test]
