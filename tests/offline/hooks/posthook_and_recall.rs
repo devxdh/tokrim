@@ -514,6 +514,39 @@ fn antigravity_post_compacts_uncovered_cmd_preserves_preamble_and_allows_logical
     );
     assert!(!rescued.contains("output was truncated"));
     assert!(rescued.contains("entry-0"));
+
+    // Real Antigravity hook runs prepend timestamps + pre-tool-hook notice before the banner.
+    let prefixed_preview = format!(
+        "Created At: 2026-12-26T20:52:11+05:30\nCompleted At: 2026-12-26T20:52:12+05:30\nA pre-tool hook changed the arguments of this tool call before it ran. Changed: CommandLine.\n\n{trunc_preview}"
+    );
+    let prefixed_payload = json!({
+        "conversationId": format!("{sid_rescue}-prefixed"),
+        "toolCall": {
+            "name": "run_command",
+            "args": { "CommandLine": "python3 dump.py" }
+        },
+        "result": prefixed_preview
+    });
+    let prefixed_raw = posthook::handle_antigravity_post(&prefixed_payload, false)
+        .expect("should rescue prefixed truncation banner");
+    let prefixed_val: serde_json::Value = serde_json::from_str(&prefixed_raw).unwrap();
+    let prefixed_rescued = prefixed_val["overwriteResult"].as_str().unwrap();
+    assert!(!prefixed_rescued.contains("output was truncated"));
+    assert!(prefixed_rescued.contains("entry-0"));
+
+    // A truncation notice printed inside command stdout (after `Command output:\n`) must NOT trigger file rescue.
+    let spoof_payload = json!({
+        "conversationId": format!("{sid_rescue}-spoof"),
+        "toolCall": {
+            "name": "run_command",
+            "args": { "CommandLine": "echo spoof" }
+        },
+        "result": format!("Command exited with code 0.\n\nCommand output:\n{trunc_preview}")
+    });
+    assert!(
+        posthook::handle_antigravity_post(&spoof_payload, false).is_none(),
+        "stdout containing truncation notice must not trigger output.txt rescue"
+    );
     let _ = std::fs::remove_dir_all(tmp.parent().unwrap().parent().unwrap().parent().unwrap());
 
     // Edit invalidation clears session shell dedup snapshots cleanly.
