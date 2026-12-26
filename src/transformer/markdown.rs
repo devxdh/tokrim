@@ -6,7 +6,10 @@
 
 use std::borrow::Cow;
 
-use crate::transformer::{TransformContext, TransformResult, Transformer, collapse_blank_lines};
+use crate::transformer::{
+    TransformContext, TransformResult, Transformer, collapse_blank_lines, is_closing_fence,
+    opening_fence,
+};
 
 /// Compacts GitHub PR, issue, and comment Markdown without ever altering code blocks.
 pub struct MarkdownTransformer;
@@ -134,16 +137,16 @@ pub fn compact_with_options(input: &str, strip_bot_footers: bool) -> String {
         // so inner shorter fences cannot prematurely close outer fences.
         if let Some((fence_ch, fence_len)) = in_fence {
             out.push_str(line);
-            let close_len = trimmed.chars().take_while(|&c| c == fence_ch).count();
-            if close_len >= fence_len && trimmed[close_len..].trim().is_empty() {
+            if is_closing_fence(trimmed, fence_ch, fence_len) {
                 in_fence = None;
             }
             continue;
         }
-        if !in_comment && !in_svg && (trimmed.starts_with("```") || trimmed.starts_with("~~~")) {
-            let ch = trimmed.chars().next().unwrap();
-            let len = trimmed.chars().take_while(|&c| c == ch).count();
-            in_fence = Some((ch, len));
+        if !in_comment
+            && !in_svg
+            && let Some(opened) = opening_fence(trimmed)
+        {
+            in_fence = Some(opened);
             out.push_str(line);
             continue;
         }
@@ -237,17 +240,14 @@ fn strip_empty_template_sections(input: &str) -> String {
 
         if let Some((fence_ch, fence_len)) = in_fence {
             out.push_str(line);
-            let close_len = trimmed.chars().take_while(|&c| c == fence_ch).count();
-            if close_len >= fence_len && trimmed[close_len..].trim().is_empty() {
+            if is_closing_fence(trimmed, fence_ch, fence_len) {
                 in_fence = None;
             }
             i += 1;
             continue;
         }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            let ch = trimmed.chars().next().unwrap();
-            let len = trimmed.chars().take_while(|&c| c == ch).count();
-            in_fence = Some((ch, len));
+        if let Some(opened) = opening_fence(trimmed) {
+            in_fence = Some(opened);
             out.push_str(line);
             i += 1;
             continue;

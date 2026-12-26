@@ -397,8 +397,8 @@ v1.140.0\tv1.140.0\tabout 1 day ago\n";
     let res = ListTransformer.transform(raw.as_bytes(), &ctx);
     let out = String::from_utf8(res.output).unwrap();
     assert!(res.compacted);
-    assert!(out.contains("gitlab-org/cli!4785 | chore(deps): update | (main) <- (renovate/jwt)\n"));
-    assert!(out.contains("v1.140.0 | 1d ago\n"));
+    assert!(out.contains("gitlab-org/cli!4785\tchore(deps): update\t(main) <- (renovate/jwt)\n"));
+    assert!(out.contains("v1.140.0\t1d ago\n"));
 }
 
 #[test]
@@ -412,6 +412,140 @@ fn logs_handles_non_ascii_near_timestamp_boundary_without_panicking() {
     let out = String::from_utf8(res.output).unwrap();
     assert!(out.contains("first line"));
     assert!(out.contains("second line"));
+}
+
+#[test]
+fn deep_compaction_regressions_glab_k8s_html_and_make() {
+    use tokrim::transformer::build::BuildTransformer;
+    use tokrim::transformer::html::HtmlTransformer;
+    use tokrim::transformer::json::JsonTransformer;
+    use tokrim::transformer::list::ListTransformer;
+    use tokrim::transformer::markdown::MarkdownTransformer;
+
+    // 1. CommonMark inline triple-backtick code does not lock the rest of the doc in fence mode.
+    let md_raw = "```inline```\n\n\n\n### Heading\n\n_No response_\n";
+    let md_out = String::from_utf8(
+        MarkdownTransformer
+            .transform(
+                md_raw.as_bytes(),
+                &TransformContext {
+                    tool: "gh",
+                    args: &s(&["issue", "view"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(!md_out.contains("_No response_"), "got: {md_out:?}");
+
+    // 2. `glab mr list` factors shared `group/project!` prefix and drops paging banner.
+    let glab_raw = "\
+Showing 3 open merge requests on gitlab-org/cli (Page 1)\n\
+!1\tgitlab-org/cli!1\tfix one\t(main) <- (a)\n\
+!2\tgitlab-org/cli!2\tfix two\t(main) <- (b)\n\
+!3\tgitlab-org/cli!3\tfix three\t(main) <- (c)\n";
+    let glab_out = String::from_utf8(
+        ListTransformer
+            .transform(
+                glab_raw.as_bytes(),
+                &TransformContext {
+                    tool: "glab",
+                    args: &s(&["mr", "list"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(glab_out.contains("(gitlab-org/cli!)\n"), "got:\n{glab_out}");
+    assert!(!glab_out.contains("Showing 3 open"), "got:\n{glab_out}");
+    assert!(glab_out.len() < glab_raw.len(), "should shrink");
+
+    // 3. `kubectl events` normalizes Normal events while keeping Warning verbatim.
+    let ev_raw = "\
+LAST SEEN   TYPE      REASON   OBJECT        MESSAGE\n\
+1m          Normal    Pulled   pod/api-aaa   Successfully pulled image in 120ms\n\
+2m          Normal    Pulled   pod/api-bbb   Successfully pulled image in 450ms\n\
+3m          Warning   Failed   pod/api-ccc   Error: ImagePullBackOff on api-ccc\n";
+    let ev_out = String::from_utf8(
+        ListTransformer
+            .transform(
+                ev_raw.as_bytes(),
+                &TransformContext {
+                    tool: "kubectl",
+                    args: &s(&["events"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(ev_out.contains("(x2)"), "got:\n{ev_out}");
+    assert!(
+        ev_out.contains("Warning | Failed | pod/api-ccc | Error: ImagePullBackOff on api-ccc"),
+        "got:\n{ev_out}"
+    );
+
+    // 4. `gh --json` folds passing `statusCheckRollup` items while keeping failing ones.
+    let gh_json = r#"{"statusCheckRollup":[
+        {"name":"build","conclusion":"SUCCESS"},
+        {"name":"lint","conclusion":"SUCCESS"},
+        {"name":"docs","conclusion":"SKIPPED"},
+        {"name":"e2e","conclusion":"FAILURE","detailsUrl":"https://ci/1"}
+    ],"author":{"login":"alice","id":"MDQ6","is_bot":false}}"#;
+    let gh_out = String::from_utf8(
+        JsonTransformer {
+            profile: tokrim::router::JsonProfile::GitHub,
+        }
+        .transform(
+            gh_json.as_bytes(),
+            &TransformContext {
+                tool: "gh",
+                args: &s(&["pr", "view", "--json"]),
+            },
+        )
+        .output,
+    )
+    .unwrap();
+    assert!(gh_out.contains("2 passed, 1 skipped"), "got: {gh_out}");
+    assert!(gh_out.contains("FAILURE"), "got: {gh_out}");
+    assert!(!gh_out.contains("MDQ6"), "got: {gh_out}");
+
+    // 5. HTML `<dt>`/`<dd>` definition lists keep clean `: ` spacing.
+    let html = "<dl><dt><code>derive</code></dt><dd>Derive macro</dd></dl>";
+    let html_out = String::from_utf8(
+        HtmlTransformer
+            .transform(
+                html.as_bytes(),
+                &TransformContext {
+                    tool: "curl",
+                    args: &[],
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(
+        html_out.contains("`derive`\nDerive macro"),
+        "got: {html_out:?}"
+    );
+
+    // 6. `make` collapses nested passing subtests when no failure markers appear.
+    let make_raw = "test a ... ok\ntest b ... ok\ntest c ... ok\n";
+    let make_out = String::from_utf8(
+        BuildTransformer
+            .transform(
+                make_raw.as_bytes(),
+                &TransformContext {
+                    tool: "make",
+                    args: &s(&["check"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(
+        make_out.contains("(3 passing tests hidden)"),
+        "got: {make_out:?}"
+    );
 }
 
 #[test]

@@ -64,15 +64,23 @@ impl Transformer for DiffTransformer {
             };
         }
 
+        let was_large = out.len() > 12_288;
         // On large diffs (>12 KB), tighten outer unchanged context lines from 3 -> 1 around
         // changed (+/-) lines while preserving 100% of headers, @@ lines, and +/- changes.
-        if out.len() > 12_288 {
+        if was_large {
             out = tighten_large_diff_context(&out);
         }
 
-        // For large multi-file diffs (>16 KB, >=3 files), prepend a compact file index so
-        // even if Tier-2 caps the tail at 20 KB, the agent sees the complete blast radius.
-        let final_out = if out.len() > 16_384 && file_stats.len() >= 3 {
+        // If still over 14 KB (above typical agent harness truncation limits), apply
+        // priority-based per-file hunk budgeting (docs/changelogs/fixtures first, then large
+        // pure-addition chunks) while preserving every filename and `@@` header.
+        if out.len() > 14_336 {
+            out = budget_large_diff_chunks(&out, 14_336);
+        }
+
+        // For large multi-file diffs (originally >12 KB, >=3 files), prepend a compact file
+        // index so the agent sees the complete blast radius even after chunk budgeting.
+        let final_out = if was_large && file_stats.len() >= 3 {
             let mut idx_line = format!("[tkr: diff index ({} files): ", file_stats.len());
             for (i, (path, adds, dels)) in file_stats.iter().take(20).enumerate() {
                 if i > 0 {
@@ -316,6 +324,122 @@ fn tighten_large_diff_context(input: &str) -> String {
         if keep[i] {
             out.push_str(line);
         }
+    }
+    out
+}
+
+/// Priority-based per-file hunk budget for large diffs that remain over `target_bytes`
+/// after context tightening.
+///
+/// Tier 1 caps docs/changelogs/fixtures (keeping first 8 + last 4 body lines per chunk).
+/// Tier 2 caps large pure-addition chunks (still over `target_bytes`).
+/// Tier 3 caps any remaining oversized chunk (> 40 lines) so every file header stays visible.
+fn budget_large_diff_chunks(input: &str, target_bytes: usize) -> String {
+    let mut preamble = String::new();
+    let mut chunks: Vec<(Option<String>, String)> = Vec::new();
+    let mut cur_path: Option<String> = None;
+    let mut cur_buf = String::new();
+    let mut saw_diff = false;
+
+    for line in input.split_inclusive('\n') {
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            if saw_diff {
+                chunks.push((cur_path.take(), std::mem::take(&mut cur_buf)));
+            } else {
+                preamble.push_str(&std::mem::take(&mut cur_buf));
+                saw_diff = true;
+            }
+            cur_path = extract_diff_path(rest);
+        }
+        cur_buf.push_str(line);
+    }
+    if saw_diff {
+        chunks.push((cur_path, cur_buf));
+    } else {
+        return input.to_string();
+    }
+
+    let current_len = |pre: &str, cs: &[(Option<String>, String)]| -> usize {
+        pre.len() + cs.iter().map(|(_, s)| s.len()).sum::<usize>()
+    };
+
+    // Pass 1: docs, changelogs, and fixtures.
+    for idx in 0..chunks.len() {
+        if current_len(&preamble, &chunks) <= target_bytes {
+            break;
+        }
+        let is_low_prio = chunks[idx]
+            .0
+            .as_deref()
+            .is_some_and(is_low_priority_diff_path);
+        if is_low_prio && chunks[idx].1.lines().count() > 20 {
+            let label = chunks[idx].0.as_deref().unwrap_or("file").to_string();
+            chunks[idx].1 = cap_diff_chunk(&chunks[idx].1, &label, 8, 4);
+        }
+    }
+
+    // Pass 2: large pure-addition chunks.
+    if current_len(&preamble, &chunks) > target_bytes {
+        for idx in 0..chunks.len() {
+            if current_len(&preamble, &chunks) <= target_bytes {
+                break;
+            }
+            let (adds, dels) = count_chunk_delta(&chunks[idx].1);
+            if adds > 0 && dels == 0 && chunks[idx].1.lines().count() > 30 {
+                let label = chunks[idx].0.as_deref().unwrap_or("file").to_string();
+                chunks[idx].1 = cap_diff_chunk(&chunks[idx].1, &label, 12, 4);
+            }
+        }
+    }
+
+    // Pass 3: any remaining oversized chunk (> 40 lines), largest first.
+    if current_len(&preamble, &chunks) > target_bytes {
+        let mut order: Vec<usize> = (0..chunks.len()).collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(chunks[i].1.len()));
+        for idx in order {
+            if current_len(&preamble, &chunks) <= target_bytes {
+                break;
+            }
+            let (ref path, ref mut body) = chunks[idx];
+            if body.lines().count() > 32 {
+                *body = cap_diff_chunk(body, path.as_deref().unwrap_or("file"), 14, 6);
+            }
+        }
+    }
+
+    let mut out = preamble;
+    for (_, body) in chunks {
+        out.push_str(&body);
+    }
+    out
+}
+
+fn is_low_priority_diff_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let filename = lower.rsplit('/').next().unwrap_or(&lower);
+    lower.ends_with(".md")
+        || lower.ends_with(".txt")
+        || lower.ends_with(".rst")
+        || filename.starts_with("changelog")
+        || lower.starts_with("tests/fixtures/")
+        || lower.contains("/fixtures/")
+}
+
+fn cap_diff_chunk(chunk: &str, path: &str, head_lines: usize, tail_lines: usize) -> String {
+    let lines: Vec<&str> = chunk.split_inclusive('\n').collect();
+    if lines.len() <= head_lines + tail_lines + 2 {
+        return chunk.to_string();
+    }
+    let mut out = String::with_capacity(chunk.len() / 2);
+    for l in &lines[..head_lines] {
+        out.push_str(l);
+    }
+    let omitted = lines.len() - head_lines - tail_lines;
+    out.push_str(&format!(
+        "[tkr: +{omitted} diff lines omitted in {path} | grep/read raw]\n"
+    ));
+    for l in &lines[lines.len() - tail_lines..] {
+        out.push_str(l);
     }
     out
 }
