@@ -768,6 +768,18 @@ DEFAULT_ENDPOINTS = {
 }
 
 
+def _supports_temperature_zero(provider: str, model: str) -> bool:
+    """Returns False for reasoning/newer model families that reject `temperature: 0.0` with HTTP 400."""
+    m = model.lower()
+    if provider == "anthropic":
+        # Why: Claude 4.7+ and 5.x/6.x reject explicit sampling params even on API version 2023-06-01.
+        return re.search(r"claude-(?:[a-z]+-)?(?:4[-.][7-9]|[5-9])", m) is None
+    if provider == "openai":
+        # Why: OpenAI o-series and GPT-5/GPT-6/Codex reasoning models reject temperature != default (1).
+        return re.match(r"^(?:o[134](?:-|$)|gpt-[56](?:\.|-|$)|codex)", m) is None
+    return True
+
+
 def _with_anthropic_cache_control(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Returns a shallow copy with one ephemeral cache breakpoint on the latest user message."""
     if not messages:
@@ -901,12 +913,13 @@ def call_llm_turn(
             for fd in TOOLS_SCHEMA[0]["functionDeclarations"]
         ]
         url = f"{base_url.rstrip('/')}/chat/completions"
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
-            "temperature": 0.0,
             "messages": [{"role": "system", "content": system_instruction}, *messages],
             "tools": openai_tools,
         }
+        if _supports_temperature_zero("openai", model):
+            payload["temperature"] = 0.0
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
         resp = _http_post_json(url, headers, payload)
         usage = resp.get("usage", {})
@@ -954,10 +967,9 @@ def call_llm_turn(
             for fd in TOOLS_SCHEMA[0]["functionDeclarations"]
         ]
         url = f"{base_url.rstrip('/')}/v1/messages"
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
             "max_tokens": 4096,
-            "temperature": 0.0,
             "system": [
                 {
                     "type": "text",
@@ -968,6 +980,8 @@ def call_llm_turn(
             "messages": _with_anthropic_cache_control(messages),
             "tools": ant_tools,
         }
+        if _supports_temperature_zero("anthropic", model):
+            payload["temperature"] = 0.0
         headers = {
             "Content-Type": "application/json",
             "x-api-key": api_key,

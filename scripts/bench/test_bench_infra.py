@@ -322,6 +322,7 @@ class PromptBaselineEvalTests(unittest.TestCase):
         self.assertEqual(orig_messages, [{"role": "user", "content": "check repo"}])
         payload = captured["payload"]
         assert isinstance(payload, dict)
+        self.assertNotIn("temperature", payload)
         self.assertEqual(payload["system"][0]["cache_control"], {"type": "ephemeral"})
         self.assertEqual(payload["messages"][0]["content"][0]["cache_control"], {"type": "ephemeral"})
         # Total prompt tokens sum uncached + cache_write + cache_read.
@@ -330,6 +331,109 @@ class PromptBaselineEvalTests(unittest.TestCase):
         self.assertEqual(res["usage"]["uncached_input_tokens"], 120)
         self.assertEqual(res["usage"]["cache_write_tokens"], 800)
         self.assertEqual(res["usage"]["cache_read_tokens"], 4000)
+
+    def test_temperature_omitted_for_newer_claude_and_gpt6_and_render_provider_usd(self) -> None:
+        import agent_eval
+        import prompt_baseline_eval as pe
+
+        for provider, model in (
+            ("anthropic", "claude-sonnet-5-6"),
+            ("anthropic", "claude-opus-5-6"),
+            ("anthropic", "claude-sonnet-5-5"),
+            ("anthropic", "claude-4-7"),
+            ("openai", "gpt-6.2-sol"),
+            ("openai", "gpt-6.1-terra"),
+            ("openai", "gpt-6.3-astra"),
+            ("openai", "gpt-5-mini"),
+            ("openai", "o3-mini"),
+        ):
+            self.assertFalse(agent_eval._supports_temperature_zero(provider, model), f"{provider}:{model}")
+
+        for provider, model in (
+            ("gemini", "gemini-3.1-flash-lite-preview"),
+            ("openai", "gpt-4.1"),
+            ("openai", "gpt-4o-mini"),
+            ("anthropic", "claude-sonnet-4-20250514"),
+        ):
+            self.assertTrue(agent_eval._supports_temperature_zero(provider, model), f"{provider}:{model}")
+
+        seen_payloads: list[dict[str, object]] = []
+
+        def fake_openai_post(url: str, headers: dict[str, str], payload: dict[str, object]) -> dict[str, object]:
+            seen_payloads.append(payload)
+            return {
+                "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
+                "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+            }
+
+        with mock.patch.object(agent_eval, "_http_post_json", side_effect=fake_openai_post):
+            agent_eval.call_llm_turn("openai", "sk-test", "https://api.openai.com/v1", "gpt-6.2-sol", "sys", [{"role": "user", "content": "hi"}])
+            agent_eval.call_llm_turn("openai", "sk-test", "https://api.openai.com/v1", "gpt-4.1", "sys", [{"role": "user", "content": "hi"}])
+
+        self.assertNotIn("temperature", seen_payloads[0])
+        self.assertEqual(seen_payloads[1]["temperature"], 0.0)
+
+        def _mode(usd_s4: float, usd_prov: float, cache_acct: str) -> dict[str, object]:
+            return {
+                "median_total_tokens": 1000,
+                "median_output_tokens": 100,
+                "median_sonnet_usd": usd_s4,
+                "median_provider_usd": usd_prov,
+                "cache_accounting": cache_acct,
+                "turns": 2,
+                "failed_shells": 0,
+                "pipes_or_filters": 0,
+                "facts_passed": 1,
+                "facts_total": 1,
+                "shell_calls": [],
+            }
+
+        md_anth = pe.render_markdown(
+            {
+                "updated": "2026-12-26 00:00 UTC",
+                "provider": "anthropic",
+                "model": "claude-sonnet-5-6",
+                "runs_per_mode": 3,
+                "tasks": [
+                    {
+                        "id": "t1",
+                        "title": "Test",
+                        "modes": {
+                            "raw": _mode(0.10, 0.04, "provider"),
+                            "prompt_only": _mode(0.08, 0.03, "provider"),
+                            "tkr": _mode(0.05, 0.02, "provider"),
+                        },
+                    }
+                ],
+            }
+        )
+        self.assertIn("claude-sonnet-5.6 rates", md_anth)
+        self.assertIn("provider-reported cache tokens", md_anth)
+        self.assertIn("default temperature", md_anth)
+        self.assertIn("$0.0200", md_anth)
+
+        md_gem = pe.render_markdown(
+            {
+                "updated": "2026-12-26 00:00 UTC",
+                "provider": "gemini",
+                "model": "gemini-3.1-flash-lite-preview",
+                "runs_per_mode": 3,
+                "tasks": [
+                    {
+                        "id": "t1",
+                        "title": "Test",
+                        "modes": {
+                            "raw": _mode(0.10, 0.001, "simulated"),
+                            "prompt_only": _mode(0.08, 0.0008, "simulated"),
+                            "tkr": _mode(0.05, 0.0005, "simulated"),
+                        },
+                    }
+                ],
+            }
+        )
+        self.assertIn("Claude Sonnet 4 rates", md_gem)
+        self.assertIn("simulated prefix caching", md_gem)
+        self.assertIn("temperature=0.0", md_gem)
 
 
 if __name__ == "__main__":

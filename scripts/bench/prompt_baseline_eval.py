@@ -686,9 +686,31 @@ def render_markdown(report: dict[str, Any]) -> str:
     po_out = _sum("prompt_only", "median_output_tokens")
     tkr_out = _sum("tkr", "median_output_tokens")
 
-    raw_usd_list = [float(t["modes"]["raw"]["median_sonnet_usd"]) for t in tasks]
-    po_usd_list = [float(t["modes"]["prompt_only"]["median_sonnet_usd"]) for t in tasks]
-    tkr_usd_list = [float(t["modes"]["tkr"]["median_sonnet_usd"]) for t in tasks]
+    use_provider_usd = provider in ("anthropic", "openai")
+    usd_field = "median_provider_usd" if use_provider_usd else "median_sonnet_usd"
+    rate_key = stats_math.resolve_model_rate_key(model) if use_provider_usd else "claude-sonnet"
+    in_r, cw_r, cr_r, out_r = stats_math.MODEL_BILLING_RATES[rate_key]
+    rate_label = (
+        f"{rate_key} rates"
+        if use_provider_usd
+        else "Claude Sonnet 4 rates"
+    )
+    has_provider_cache = any(
+        t["modes"][m].get("cache_accounting") == "provider"
+        for t in tasks
+        for m in MODES
+        if m in t["modes"]
+    )
+    cache_note = "provider-reported cache tokens" if has_provider_cache else "simulated prefix caching"
+    temp_note = (
+        "temperature=0.0"
+        if agent_eval._supports_temperature_zero(provider, model)
+        else "default temperature"
+    )
+
+    raw_usd_list = [float(t["modes"]["raw"][usd_field]) for t in tasks]
+    po_usd_list = [float(t["modes"]["prompt_only"][usd_field]) for t in tasks]
+    tkr_usd_list = [float(t["modes"]["tkr"][usd_field]) for t in tasks]
 
     raw_usd_sum = sum(raw_usd_list)
     po_usd_sum = sum(po_usd_list)
@@ -711,14 +733,14 @@ def render_markdown(report: dict[str, Any]) -> str:
         "# Unconstrained Goal-Oriented Eval: `raw` vs `prompt_only` vs `tkr`",
         "",
         f"**Updated:** {report['updated']}  ",
-        f"**Provider / Model:** `{provider}:{model}` (`temperature=0.0`, `k={runs_k}` runs per mode, median reported)  ",
-        f"**Tasks:** {len(tasks)} unconstrained real-world engineering tasks (ZERO pipe, redirect, or flag bans)",
+        f"**Provider / Model:** `{provider}:{model}` (`{temp_note}`, `k={runs_k}` runs per mode, median reported)  ",
+        f"**Tasks:** {len(tasks)} unconstrained real-world engineering tasks (no pipe, redirect, or flag bans)",
         "",
         "> **Why this eval exists:** Skeptics rightly ask whether a smart prompt telling the model to use `--jq`, `--stat`, `| grep`, and `| head` achieves the same savings as `tkr` without installing any tool. This harness gives every mode complete shell freedom and steelmans `prompt_only` fairly.",
         "",
         "## Headline Summary (Sum of Task Medians)",
         "",
-        "| Mode | Total API Tokens | Cut vs `raw` | 5× Output Tokens | Cache-Aware Est. USD (Claude Sonnet 4 rates) | USD Delta vs `raw` | Median Task USD | Turns | Failed Shells | Pipes/Filters Used | Accuracy |",
+        f"| Mode | Total API Tokens | Cut vs `raw` | 5× Output Tokens | Cache-Aware Est. USD ({rate_label}) | USD Delta vs `raw` | Median Task USD | Turns | Failed Shells | Pipes/Filters Used | Accuracy |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |",
     ]
     for mode, tok, out_t, usd_s, usd_m in (
@@ -759,7 +781,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         mp = t["modes"]["prompt_only"]
         mt = t["modes"]["tkr"]
         rt, pt, tt = mr["median_total_tokens"], mp["median_total_tokens"], mt["median_total_tokens"]
-        ru, pu, tu = mr["median_sonnet_usd"], mp["median_sonnet_usd"], mt["median_sonnet_usd"]
+        ru, pu, tu = mr[usd_field], mp[usd_field], mt[usd_field]
         lines.append(
             f"| `{t['id']}` | {int(rt):,} (${ru:.4f}) | {int(pt):,} (${pu:.4f}) | {int(tt):,} (${tu:.4f}) | "
             f"{_pct_vs(tu, ru)} | {_pct_vs(tu, pu)} | "
@@ -790,9 +812,9 @@ def render_markdown(report: dict[str, Any]) -> str:
             "2. **Model caveat:** This run used `" + f"{provider}:{model}" + "`. Frontier coding models (Claude Opus/Sonnet, GPT-5.x) write better one-liner `jq`/`grep` filters than lightweight models, so `prompt_only` may close part of the gap on frontier harnesses. Anyone can reproduce on frontier models with one command:",
             "   ```bash",
             "   ANTHROPIC_API_KEY=... python3 scripts/bench/prompt_baseline_eval.py --provider anthropic --model claude-sonnet-5-6 --runs 3 --out-dir /tmp/peval-claude",
-            "   OPENAI_API_KEY=...    python3 scripts/bench/prompt_baseline_eval.py --provider openai --model gpt-4.1 --runs 3 --out-dir /tmp/peval-openai",
+            "   OPENAI_API_KEY=...    python3 scripts/bench/prompt_baseline_eval.py --provider openai --model gpt-6.2-sol --runs 3 --out-dir /tmp/peval-openai",
             "   ```",
-            "3. **Billing model:** Because prompt-cache read tokens are billed at ~0.1× while output tokens cost 5× on Claude Sonnet 4 (`$3 / $3.75 / $0.30 / $15` per 1M), the USD column models turn-by-turn prefix caching and weights output tokens at 5× so extra turns or verbose filter generation cannot hide behind raw byte counts.",
+            f"3. **Billing model:** Using `{rate_label}` (`${in_r:g} / ${cw_r:g} / ${cr_r:g} / ${out_r:g}` per 1M for uncached input / cache write / cache read / output) with **{cache_note}**, so extra turns or verbose filter generation cannot hide behind raw byte counts.",
             "",
             "## Full Command Trace (Inspect Every Shell Call)",
             "",
@@ -806,7 +828,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             m = t["modes"][mode]
             lines.append(
                 f"**`{mode}`** (`{int(m['median_total_tokens']):,}` tok, `{int(m['median_output_tokens']):,}` out, "
-                f"`${m['median_sonnet_usd']:.4f}`, `{m['turns']}` turns, `{m['facts_passed']}/{m['facts_total']}` facts):"
+                f"`${m[usd_field]:.4f}`, `{m['turns']}` turns, `{m['facts_passed']}/{m['facts_total']}` facts):"
             )
             for sc in m["shell_calls"]:
                 tag = []
