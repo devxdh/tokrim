@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.2](https://github.com/devxdh/tokrim/compare/v1.31.1...v1.31.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* harden windows hooks, atomic init writes, doctor --fix, and bench caching ([#176](https://github.com/devxdh/tokrim/issues/176)) ([49b76d5](https://github.com/devxdh/tokrim/commit/49b76d5b7b2f36a6222af151b1173f1cfb29cd43))
+
 ## [1.31.1](https://github.com/devxdh/tokrim/compare/v1.31.0...v1.31.1) (2026-12-25)
 
 
