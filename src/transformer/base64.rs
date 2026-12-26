@@ -78,35 +78,30 @@ pub fn elide_markdown_outside_code_fences(input: &str) -> Cow<'_, str> {
         return Cow::Borrowed(input);
     }
 
-    let mut in_fence = false;
-    let mut fence_char = 0u8;
+    let mut fence: Option<(char, usize)> = None;
     let mut changed = false;
     let mut out = String::with_capacity(input.len());
 
     for segment in input.split_inclusive('\n') {
         let trimmed = segment.trim_start();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            let ch = trimmed.as_bytes()[0];
-            if !in_fence {
-                in_fence = true;
-                fence_char = ch;
-            } else if ch == fence_char {
-                in_fence = false;
-                fence_char = 0;
+        if let Some((fence_ch, fence_len)) = fence {
+            if crate::transformer::is_closing_fence(trimmed, fence_ch, fence_len) {
+                fence = None;
             }
             out.push_str(segment);
             continue;
         }
-
-        if in_fence {
+        if let Some(opened) = crate::transformer::opening_fence(trimmed) {
+            fence = Some(opened);
             out.push_str(segment);
-        } else {
-            match elide(segment) {
-                Cow::Borrowed(s) => out.push_str(s),
-                Cow::Owned(s) => {
-                    changed = true;
-                    out.push_str(&s);
-                }
+            continue;
+        }
+
+        match elide(segment) {
+            Cow::Borrowed(s) => out.push_str(s),
+            Cow::Owned(s) => {
+                changed = true;
+                out.push_str(&s);
             }
         }
     }

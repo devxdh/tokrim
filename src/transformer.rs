@@ -277,6 +277,30 @@ fn is_clean_pass_summary(out: &[u8]) -> bool {
         || first == "ok"
 }
 
+/// Returns `(fence_char, fence_len)` when `trimmed` opens a CommonMark fenced code block.
+/// Rejects backtick fences whose info string contains another backtick (e.g. inline `` ```foo``` ``).
+pub(crate) fn opening_fence(trimmed: &str) -> Option<(char, usize)> {
+    let ch = trimmed.chars().next()?;
+    if ch != '`' && ch != '~' {
+        return None;
+    }
+    let len = trimmed.chars().take_while(|&c| c == ch).count();
+    if len < 3 {
+        return None;
+    }
+    let info = trimmed[len..].trim_end_matches(['\r', '\n']);
+    if ch == '`' && info.contains('`') {
+        return None;
+    }
+    Some((ch, len))
+}
+
+/// Returns `true` when `trimmed` closes an active CommonMark fenced code block.
+pub(crate) fn is_closing_fence(trimmed: &str, fence_ch: char, fence_len: usize) -> bool {
+    let close_len = trimmed.chars().take_while(|&c| c == fence_ch).count();
+    close_len >= fence_len && trimmed[close_len..].trim().is_empty()
+}
+
 /// Collapses runs of multiple blank lines into at most one blank line and trims trailing spaces.
 pub(crate) fn collapse_blank_lines(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
