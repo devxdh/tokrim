@@ -209,6 +209,89 @@ pub fn handle_pi_post(val: &Value, record_stats: bool) -> Option<String> {
     Some(json!({ "text": updated }).to_string())
 }
 
+/// Handles an Antigravity `PostToolUse` payload (`{"overwriteResult": ...}`).
+///
+/// Runs silently (zero `PreToolUse` rewrite notice) on uncovered large `run_command`
+/// outputs, redacting secrets, deduplicating repeat outputs, and compacting noisy dumps
+/// while preserving Antigravity's exit-code preamble.
+pub fn handle_antigravity_post(val: &Value, record_stats: bool) -> Option<String> {
+    if val
+        .get("error")
+        .and_then(Value::as_str)
+        .is_some_and(|e| !e.is_empty())
+    {
+        return None;
+    }
+    let tc = val.get("toolCall")?;
+    let tool_name = tc.get("name").and_then(Value::as_str)?;
+    if is_protected_file_tool(tool_name) {
+        return None;
+    }
+    let raw_text = val.get("result").and_then(extract_response_text)?;
+    let cmd = tc
+        .get("args")
+        .and_then(|a| a.get("CommandLine").or_else(|| a.get("command")))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let sid = extract_session_id(val);
+    let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
+
+    // If Antigravity already truncated the output into a local `output.txt` file, load that
+    // full output (bounded <= 4 MB) so `tkr` can rescue broken middle-chopped JSON/diffs/logs
+    // into clean, valid compacted output instead of leaving a truncated preview.
+    let rescued_full = load_antigravity_truncated_output(&raw_text);
+    let effective_raw = rescued_full.as_deref().unwrap_or(&raw_text);
+
+    // Antigravity wraps `run_command` stdout with `"Command exited with code N.\n\nCommand output:\n"`.
+    // Split and re-attach the preamble so format sniffers see the real output start (JSON/HTML/Diff).
+    let (preamble, body) = split_antigravity_cmd_preamble(effective_raw);
+    let updated_body = compact_post_payload(tool_name, cmd, body, sid, cwd, record_stats)?;
+    let final_text = if preamble.is_empty() {
+        updated_body
+    } else {
+        format!("{preamble}{updated_body}")
+    };
+    Some(json!({ "overwriteResult": final_text }).to_string())
+}
+
+/// Invalidates cached session shell dedup snapshots when Antigravity runs `edit_file`
+/// or `write_file`, ensuring post-edit checks always emit fresh output.
+pub fn handle_antigravity_invalidate(val: &Value) -> usize {
+    if let Some(sid) = extract_session_id(val) {
+        return dedup::invalidate_session(sid);
+    }
+    0
+}
+
+fn load_antigravity_truncated_output(raw: &str) -> Option<String> {
+    const PREFIX: &str = "The tool's output was truncated due to being too long. You can find the full output in a file at file://";
+    let rest = raw.strip_prefix(PREFIX)?;
+    let path_str = rest
+        .split(|c: char| c.is_whitespace() || c == '\n' || c == '\r')
+        .next()?
+        .trim_end_matches('.');
+    // Only trust Antigravity's own generated step output files.
+    if !path_str.contains("/.system_generated/steps/") || !path_str.ends_with("/output.txt") {
+        return None;
+    }
+    let meta = std::fs::metadata(path_str).ok()?;
+    if !meta.is_file() || meta.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    std::fs::read_to_string(path_str).ok()
+}
+
+fn split_antigravity_cmd_preamble(raw: &str) -> (&str, &str) {
+    const MARKER: &str = "Command output:\n";
+    if let Some(pos) = raw.find(MARKER)
+        && pos <= 512
+    {
+        let split = pos + MARKER.len();
+        return (&raw[..split], &raw[split..]);
+    }
+    ("", raw)
+}
+
 fn extract_session_id(val: &Value) -> Option<&str> {
     val.get("session_id")
         .or_else(|| val.get("sessionId"))
@@ -253,7 +336,14 @@ fn compact_post_payload(
 
     let is_shell = matches!(
         tool_name,
-        "Bash" | "bash" | "PowerShell" | "powershell" | "exec" | "shell" | "run_shell_command"
+        "Bash"
+            | "bash"
+            | "PowerShell"
+            | "powershell"
+            | "exec"
+            | "shell"
+            | "run_shell_command"
+            | "run_command"
     );
     if is_shell {
         return handle_post_bash(cmd, raw_text, session_id, cwd, record_stats);
@@ -435,7 +525,14 @@ fn extract_claude_response(
     if let Some(obj) = resp.as_object() {
         let is_shell = matches!(
             tool_name,
-            "Bash" | "bash" | "PowerShell" | "powershell" | "exec" | "shell" | "run_shell_command"
+            "Bash"
+                | "bash"
+                | "PowerShell"
+                | "powershell"
+                | "exec"
+                | "shell"
+                | "run_shell_command"
+                | "run_command"
         );
         let fields: &[&'static str] = if is_shell {
             &["stdout"]
@@ -521,12 +618,29 @@ fn is_protected_file_tool(tool_name: &str) -> bool {
 }
 
 fn is_filtered_or_compound_cmd(cmd: &str) -> bool {
-    cmd.contains('|')
+    has_single_pipe(cmd)
         || cmd.contains('\n')
         || cmd.contains("--jq")
         || cmd.contains("--format")
         || cmd.contains("--template")
         || cmd.contains("jsonpath")
+}
+
+/// Returns true for an actual shell pipe `|` while ignoring logical-OR `||` (`cmd || true`).
+fn has_single_pipe(cmd: &str) -> bool {
+    let bytes = cmd.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'|' {
+            if bytes.get(i + 1) == Some(&b'|') {
+                i += 2;
+                continue;
+            }
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 fn already_tkr_wrapped(cmd: &str, raw_text: &str) -> bool {
@@ -569,7 +683,14 @@ fn select_post_pipeline_for_text(tool_name: &str, text: &str) -> Option<Pipeline
     if is_protected_file_tool(tool_name)
         || matches!(
             tool_name,
-            "Bash" | "bash" | "PowerShell" | "powershell" | "exec" | "shell" | "run_shell_command"
+            "Bash"
+                | "bash"
+                | "PowerShell"
+                | "powershell"
+                | "exec"
+                | "shell"
+                | "run_shell_command"
+                | "run_command"
         )
     {
         return None;

@@ -767,4 +767,26 @@ fn json_two_regime_cap_keeps_statistical_outliers_and_bounds_truncated_size() {
     assert!(c_report.truncated.is_empty());
     let c_parsed: Value = serde_json::from_slice(&c_report.output).unwrap();
     assert_eq!(c_parsed["items"].as_array().unwrap().len(), 30);
+
+    // 4. Oversized single-PR JSON with massive UTF-8 `body` and 1 giant review string
+    //    must still cap cleanly inside 6 KB while staying 100% valid JSON.
+    let huge_body = "Intro — résumé 🚀 ".repeat(1_200);
+    let huge_review = "Detailed review comment with unicode café — ".repeat(600);
+    let mut pr = json!({
+        "number": 2391,
+        "title": "fix: generator bug",
+        "body": huge_body,
+        "reviews": [{ "author": "alice", "body": huge_review }]
+    });
+    let pr_report = cap_json_value_with_report(&mut pr, 16_384).unwrap();
+    assert!(
+        pr_report.output.len() <= 6_144,
+        "expected <= 6 KB string-capped JSON, got {}B",
+        pr_report.output.len()
+    );
+    assert!(!pr_report.truncated.is_empty());
+    let pr_parsed: Value =
+        serde_json::from_slice(&pr_report.output).expect("string-capped JSON must stay valid");
+    assert_eq!(pr_parsed["number"], 2391);
+    assert!(pr_parsed["body"].as_str().unwrap().contains("[tkr:"));
 }

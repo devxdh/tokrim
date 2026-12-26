@@ -190,6 +190,7 @@ pub fn apply_dedup(cfg: &DedupConfig, input: &DedupInput<'_>) -> DedupOutcome {
         normalized.as_bytes(),
     ]);
     let out_len = normalized.len();
+    let sess_tag = session_tag(&cfg.session_id);
     let key_hash = fnv1a_64_multi(&[
         cfg.session_id.as_bytes(),
         b"\0",
@@ -199,7 +200,7 @@ pub fn apply_dedup(cfg: &DedupConfig, input: &DedupInput<'_>) -> DedupOutcome {
         b"\0",
         args.join("\0").as_bytes(),
     ]);
-    let entry_path = cfg.dir.join(format!("{key_hash:016x}.dedup"));
+    let entry_path = cfg.dir.join(format!("{sess_tag}-{key_hash:016x}.dedup"));
 
     let prev = read_fresh_record(&entry_path, now, cfg.ttl_secs);
     let combined_len = compacted_stdout.len() + compacted_stderr.len();
@@ -251,6 +252,48 @@ pub fn apply_dedup(cfg: &DedupConfig, input: &DedupInput<'_>) -> DedupOutcome {
     };
     let _ = write_record_atomic(&cfg.dir, &entry_path, &record, cfg.ttl_secs);
     outcome
+}
+
+/// Invalidates all cached repeat-run shell snapshots for `session_id` (both direct
+/// `PreToolUse` and `PostToolUse` `post-<session_id>` namespaces) in the default dedup dir.
+/// Called when an agent edits or writes a file so subsequent checks emit fresh output.
+pub fn invalidate_session(session_id: &str) -> usize {
+    if session_id.is_empty() {
+        return 0;
+    }
+    let dir = spill::resolve_spill_dir().join("dedup");
+    invalidate_session_in_dir(&dir, session_id)
+}
+
+/// Same as [`invalidate_session`], operating on an explicit `dir` (for offline tests).
+pub fn invalidate_session_in_dir(dir: &Path, session_id: &str) -> usize {
+    if session_id.is_empty() {
+        return 0;
+    }
+    let p1 = format!("{}-", session_tag(session_id));
+    let p2 = format!("{}-", session_tag(&format!("post-{session_id}")));
+    let Ok(rd) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in rd.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if name_str.ends_with(".dedup")
+            && (name_str.starts_with(&p1) || name_str.starts_with(&p2))
+            && fs::remove_file(entry.path()).is_ok()
+        {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn session_tag(session_id: &str) -> String {
+    let h = fnv1a_64_multi(&[session_id.as_bytes()]);
+    format!("{:08x}", (h & 0xffff_ffff) as u32)
 }
 
 fn combine_streams(stdout: &[u8], stderr: &[u8]) -> String {
