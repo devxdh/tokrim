@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.0](https://github.com/devxdh/tokrim/compare/v1.32.1...v1.33.0) (2026-12-26)
+
+
+### Features
+
+* **hooks:** add silent antigravity post-tool compaction, edit-invalidated dedup, and hard json/diff caps ([#184](https://github.com/devxdh/tokrim/issues/184)) ([90cd0cb](https://github.com/devxdh/tokrim/commit/90cd0cb9e46a9d668a8145fc481b17a7d46461a3))
+
 ## [1.32.1](https://github.com/devxdh/tokrim/compare/v1.32.0...v1.32.1) (2026-12-26)
 
 
