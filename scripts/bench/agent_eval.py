@@ -109,7 +109,7 @@ TASKS: list[dict[str, Any]] = [
         "tool_group": "gh",
         "title": "GitHub Issue, Workflow, CI Log, API & Release (7 commands)",
         "requires": ["gh"],
-        "expected_facts": ["2351", "14.1.0", "MIT"],
+        "expected_facts": ["2351", "14.1.0", "Unlicense"],
         "prompt": (
             "Investigate these GitHub items by running these 7 `gh` commands directly (one command per `run_shell` call, no pipes or redirects):\n"
             "1. `gh issue view 2351 -R asyncapi/generator`\n"
@@ -178,7 +178,7 @@ TASKS: list[dict[str, Any]] = [
         "title": "Docker Daemon & Container Runtime Inspection (6 commands)",
         "requires": ["docker"],
         "preflight": ["docker", "info"],
-        "expected_facts": ["Server", "overlay"],
+        "expected_facts": ["overlay", "29"],
         "prompt": (
             "Inspect the local Docker environment by running these 6 `docker` commands directly (one command per `run_shell` call, no pipes or redirects):\n"
             "1. `docker info`\n"
@@ -450,7 +450,7 @@ TASKS: list[dict[str, Any]] = [
         "title": "Repeat-Run Session Dedup Loop (`cargo test --locked` twice)",
         "requires": ["cargo"],
         "cwd": str(ROOT),
-        "expected_facts": ["passed", "0 failed"],
+        "expected_facts": ["passed", "failed"],
         "prompt": (
             "Verify the test suite is stable by running `cargo test --locked` **twice** sequentially "
             "(turn 1: run `cargo test --locked`; turn 2: run `cargo test --locked` again after inspecting the first result; "

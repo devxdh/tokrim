@@ -310,13 +310,42 @@ fn combine_streams(stdout: &[u8], stderr: &[u8]) -> String {
     out
 }
 
-/// Strips volatile numeric timing tokens (`0.42s`, `12ms`, `12.34ms`) strictly for
-/// repeat-run comparison so identical test/build runs match across clock jitter.
+/// Strips volatile numeric timing tokens (`0.42s`, `12ms`, `12.34ms`), ephemeral
+/// test-harness temp paths (`/tmp/foo-<pid>-<rand>/`), and Rust test panic thread IDs
+/// (`thread '...' (12345) panicked`) strictly for repeat-run hash/delta comparison so
+/// identical test/build runs match across clock jitter and random temp directories.
 pub fn normalize_volatile_timings(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let bytes = input.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
+        // Normalize volatile `/tmp/<name>-<id>/` (or `\\Temp\\<name>-<id>\\`) segments
+        // written by test binaries printing created/removed temp paths.
+        if (bytes[i..].starts_with(b"/tmp/")
+            || bytes[i..].starts_with(b"\\Temp\\")
+            || bytes[i..].starts_with(b"/Temp/"))
+            && let Some(end) = find_volatile_tmp_segment_end(bytes, i)
+        {
+            let prefix_len = if bytes[i..].starts_with(b"/tmp/") {
+                5
+            } else {
+                6
+            };
+            out.push_str(&input[i..i + prefix_len]);
+            out.push_str("<TMP>");
+            i = end;
+            continue;
+        }
+        // Normalize Rust panic thread IDs: `) panicked at` preceded by ` (<digits>`.
+        if bytes[i..].starts_with(b" (")
+            && let Some(close_rel) = bytes[i + 2..].iter().position(|&b| !b.is_ascii_digit())
+            && close_rel > 0
+            && bytes[i + 2 + close_rel..].starts_with(b") panicked")
+        {
+            out.push_str(" (<TID>) panicked");
+            i += 2 + close_rel + b") panicked".len();
+            continue;
+        }
         if bytes[i].is_ascii_digit() {
             let start = i;
             while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
@@ -349,6 +378,40 @@ pub fn normalize_volatile_timings(input: &str) -> String {
         i += ch.len_utf8();
     }
     out
+}
+
+/// Returns the byte index ending the first path component after `/tmp/` (or `\Temp\`)
+/// when that component contains a volatile numeric/hex suffix (`>= 4` digits or hex chars
+/// following `-` or `_`, e.g. `tokrim-opencode-upgrade-45263-2538245276750798979`).
+fn find_volatile_tmp_segment_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let prefix_len = if bytes[start..].starts_with(b"/tmp/") {
+        5
+    } else {
+        6
+    };
+    let seg_start = start + prefix_len;
+    let mut end = seg_start;
+    while end < bytes.len()
+        && !matches!(
+            bytes[end],
+            b'/' | b'\\' | b' ' | b'\t' | b'\r' | b'\n' | b')' | b']' | b'\'' | b'"'
+        )
+    {
+        end += 1;
+    }
+    if end == seg_start {
+        return None;
+    }
+    let seg = &bytes[seg_start..end];
+    // Require a `-`/`_` followed by an id suffix containing at least 4 hex digits and >= 1 digit.
+    let split = seg.iter().position(|&b| b == b'-' || b == b'_')?;
+    let suffix = &seg[split + 1..];
+    let has_volatile = suffix.split(|&b| b == b'-' || b == b'_').any(|part| {
+        part.len() >= 4
+            && part.iter().all(|b| b.is_ascii_hexdigit())
+            && part.iter().any(|b| b.is_ascii_digit())
+    });
+    has_volatile.then_some(end)
 }
 
 /// Builds a compact line-set delta showing removed/added lines relative to the previous snapshot.

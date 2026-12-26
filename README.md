@@ -39,15 +39,15 @@ Full results and methodology: [`REPORT.md`](./REPORT.md).
 We tested `tkr` against bare commands (`raw`) and telling the agent to filter output itself (`prompt_only`), with no extra prompt instructions for `tkr`:
 
 <!-- BEGIN:TKR_README_BENCH_SUMMARY -->
-| Mode (12 coding tasks, 3 runs each) | Total Tokens | Est. Cost | Median / Task | Turns | Accuracy |
+| Mode (12 coding tasks, 1 runs each) | Total Tokens | Est. Cost | Median / Task | Turns | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 318,373 | $0.3201 | $0.0148 | 62 | 28/33 |
-| `prompt_only` (tell agent to filter) | 195,504 (38.6% saved) | $0.2319 (27.6% cheaper) | $0.0100 | 62 | 33/33 |
-| **`tkr`** | **62,416 (80.4% saved)** | **$0.1240 (61.3% cheaper)** | **$0.0083** | **58** | **32/33** |
+| `raw` (no tool) | 278,237 | $0.3600 | $0.0141 | 69 | 29/33 |
+| `prompt_only` (tell agent to filter) | 206,298 (25.9% saved) | $0.2903 (19.3% cheaper) | $0.0131 | 65 | 30/33 |
+| **`tkr`** | **85,093 (69.4% saved)** | **$0.1457 (59.5% cheaper)** | **$0.0090** | **67** | **30/33** |
 
-- **46.5% cheaper than `prompt_only`** (`p=0.0059`, cache-aware Sonnet 4 pricing, [task logs](./reports/prompt_vs_tkr.md)).
+- **49.8% cheaper than `prompt_only`** (`p=0.0145`, cache-aware Sonnet 4 pricing, [task logs](./reports/prompt_vs_tkr.md)).
 - **Same-action check:** **20/20 (100%)** exact match vs `raw` with **55.8%** fewer prompt tokens ([details](./reports/nap_eval.md)).
-- **Single-command cuts:** **90.9%** smaller output across 83 commands · **60.2% fewer** tokens than `rtk` ([comparison below](#full-benchmark-and-switching-from-rtk)).
+- **Single-command cuts:** **90.9%** smaller output across 83 commands · **67.2% fewer** tokens than `rtk` ([comparison below](#full-benchmark-and-switching-from-rtk)).
 - **Live agent harness runs:** Real sessions in Antigravity (Gemini Neon High, Claude Opus 5.5) ([reports/agents/](./reports/agents/README.md)).
 <!-- END:TKR_README_BENCH_SUMMARY -->
 
@@ -236,11 +236,11 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 <!-- BEGIN:TKR_README_AGENT_EVAL -->
 | Mode (14 coding tasks, Gemini API) | Total Tokens | Output Cut | Cut-offs | Repeated Calls | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `raw` (no tool) | 217,054 | 0.0% | 13 | 1 | 31/35 |
-| `rtk` | 323,661 (49.1% more) | 12.3% | 12 | 2 | 32/35 |
-| **`tkr`** | **128,683 (40.7% saved)** | **87.2%** | **0** | **1** | **33/35** |
+| `raw` (no tool) | 227,167 | 0.0% | 13 | 1 | 32/35 |
+| `rtk` | 342,276 (50.7% more) | 13.2% | 12 | 3 | 32/35 |
+| **`tkr`** | **112,349 (50.5% saved)** | **91.5%** | **0** | **1** | **32/35** |
 
-- **60.2% fewer total tokens than `rtk`** on the same 14 tasks, with **87.2%** smaller output and 0 cut-off outputs ([run logs](./reports/agent_eval.md)).
+- **67.2% fewer total tokens than `rtk`** on the same 14 tasks, with **91.5%** smaller output and 0 cut-off outputs ([run logs](./reports/agent_eval.md)).
 <!-- END:TKR_README_AGENT_EVAL -->
 
 - **Live Antigravity (`agy 1.6.4` · Gemini Neon High, 38 commands + 4 sessions):** `tkr 1.30.2` cut **82.3%** vs `rtk 1.4.0` **53.8%**, kept **56/58** facts (100% of `raw`, `rtk` dropped 4), and grew no outputs (`rtk` grew 5). [Report](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md) · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md).

@@ -6,8 +6,8 @@ Reproducible paired benchmarks executed by contributors and AI coding agents fol
 
 | Agent / Model | Versions | Scope | Post-Tool Fresh Input | Est. USD Delta (Gem / S5.6) | Turns (`raw` → `tkr`) | Pass (`raw` / `tkr`) | Report |
 | :--- | :--- | :--- | ---: | :---: | :---: | :---: | :--- |
-| **Antigravity (`agy 1.6.4`) · Gemini Neon (High)** | `tkr 1.32.1` | 6 tasks × `k=3` (36 live runs: 3 Shell-Heavy, 3 Mixed) | **-30.3%** (`p=0.142`) | **-13.3%** / **-10.9%** (Shell-Heavy: **-25.1%** / **-20.7%**; Mixed: `-1.6%` / `-1.2%`) | 16 → **14** | 18/18 · **18/18** | [AGY_GEMINI_NEON_HIGH_TEST.md](./AGY_GEMINI_NEON_HIGH_TEST.md) · [log](./AGY_GEMINI_NEON_HIGH_LOG.md) |
-| **Antigravity (`agy 1.6.4`) · Gemini Neon (Low)** | `tkr 1.31.2+dev (8935fc2)` | 6 tasks × `k=3` (36 live runs: 3 Shell-Heavy, 3 Mixed) | **-24.4%** (`p=0.834`) | **-4.0%** / **-4.7%** (Shell-Heavy: **-9.8%** / **-10.8%**; Mixed: `+1.3%` / `+1.2%`) | 14 → **14** | 18/18 · **18/18** | [AGY_GEMINI_NEON_LOW_TEST.md](./AGY_GEMINI_NEON_LOW_TEST.md) · [log](./AGY_GEMINI_NEON_LOW_LOG.md) |
+| **Antigravity (`agy 1.6.4`) · Gemini Neon (High)** | `tkr 1.33.0+dev (e60de32)` | 6 tasks × `k=3` (36 live runs: 3 Shell-Heavy, 3 Mixed) | **-24.4%** (`p=0.675`) | **-8.7%** / **-6.6%** (Shell-Heavy: **-20.3%** / **-15.5%**; Mixed: `+2.6%` / `+2.1%`) | 16 → **14** | 18/18 · **18/18** | [AGY_GEMINI_NEON_HIGH_TEST.md](./AGY_GEMINI_NEON_HIGH_TEST.md) · [log](./AGY_GEMINI_NEON_HIGH_LOG.md) |
+| **Antigravity (`agy 1.6.4`) · Gemini Neon (Low)** | `tkr 1.33.0+dev (e60de32)` | 6 tasks × `k=3` (36 live runs: 3 Shell-Heavy, 3 Mixed) | **-9.3%** (Shell-Heavy: **-30.9%**; Mixed: `+14.7%`) | **-4.6%** / **-2.8%** (Shell-Heavy: **-11.1%** / **-8.1%**; Mixed: `+1.6%` / `+2.4%`) | 15 → **14** | 18/18 · **18/18** | [AGY_GEMINI_NEON_LOW_TEST.md](./AGY_GEMINI_NEON_LOW_TEST.md) · [log](./AGY_GEMINI_NEON_LOW_LOG.md) |
 
 ## Legacy Command Byte-Cut Matrix (Mode C)
 

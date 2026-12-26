@@ -14,8 +14,8 @@ This page is generated directly from the saved JSON results in [`scripts/bench/r
 <!-- BEGIN:TKR_REPORT_OVERVIEW -->
 | Test | Scope | `tkr` Result | Accuracy | Details |
 | :--- | :--- | :--- | :--- | :--- |
-| **Prompting vs. `tkr`** | 12 tasks (3 runs each) | **61.3% cheaper** vs `raw`, **46.5% cheaper** vs `prompt_only` | **32/33** (28/33 `raw`) | [`prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |
-| **`raw` vs. `rtk` vs. `tkr`** | 14 tasks (Gemini API) | **40.7% saved** vs `raw`, **60.2% less** than `rtk` | **33/35** (0 cut-offs) | [`agent_eval.md`](./reports/agent_eval.md) |
+| **Prompting vs. `tkr`** | 12 tasks (1 runs each) | **59.5% cheaper** vs `raw`, **49.8% cheaper** vs `prompt_only` | **30/33** (29/33 `raw`) | [`prompt_vs_tkr.md`](./reports/prompt_vs_tkr.md) |
+| **`raw` vs. `rtk` vs. `tkr`** | 14 tasks (Gemini API) | **50.5% saved** vs `raw`, **67.2% less** than `rtk` | **32/35** (0 cut-offs) | [`agent_eval.md`](./reports/agent_eval.md) |
 | **Same-action check** | 20 outputs (`temp=0.0`) | **55.8%** fewer prompt tokens | **20/20 (100%)** | [`nap_eval.md`](./reports/nap_eval.md) |
 | **Single-command cuts** | 83 commands (15 tools) | **90.9%** smaller output (4.8% `rtk`) | Per-tool reports | [Below](#command-output-cuts) |
 | **Live harness runs** | Real CLI sessions (Antigravity + Gemini Neon High, Claude Opus 5.5) | **82.3%** output cut vs 53.8% `rtk` (latest `agy 1.6.4`) | **56/58** facts (no growth) | [`reports/agents/`](./reports/agents/README.md) |
@@ -24,17 +24,17 @@ This page is generated directly from the saved JSON results in [`scripts/bench/r
 ---
 
 <!-- BEGIN:TKR_PROMPT_EVAL_SUMMARY -->
-## Prompting the agent vs. `tkr` (12 tasks, 3 runs each)
+## Prompting the agent vs. `tkr` (12 tasks, 1 runs each)
 
-Compares bare commands (`raw`), telling the agent to filter output itself with `jq`/`grep`/`head` (`prompt_only`), and `tkr` with no extra prompt instructions. Updated `2026-12-25 13:43 UTC` on `gemini-3.1-flash-lite-preview`; cost uses cache-aware Claude Sonnet 4 pricing (5× output weight).
+Compares bare commands (`raw`), telling the agent to filter output itself with `jq`/`grep`/`head` (`prompt_only`), and `tkr` with no extra prompt instructions. Updated `2026-12-26 14:45 UTC` on `gemini-3.1-flash-lite-preview`; cost uses cache-aware Claude Sonnet 4 pricing (5× output weight).
 
-`tkr` used **80.4% fewer tokens** and was **61.3% cheaper** than `raw`, and used **68.1% fewer tokens** and was **46.5% cheaper** than `prompt_only` (10 wins, 2 ties, 0 losses; Wilcoxon `n=10`, `p=0.0059`).
+`tkr` used **69.4% fewer tokens** and was **59.5% cheaper** than `raw`, and used **58.8% fewer tokens** and was **49.8% cheaper** than `prompt_only` (10 wins, 1 ties, 1 losses; Wilcoxon `n=11`, `p=0.0145`).
 
 | Mode | Total Tokens | Output Tokens (5×) | Est. Cost | Median / Task | Turns | Failed Commands | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 318,373 | 3,080 | $0.3201 | $0.0148 | 62 | 7 | 28/33 |
-| `prompt_only` | 195,504 (38.6% saved) | 3,456 | $0.2319 (27.6% cheaper) | $0.0100 | 62 | 4 | 33/33 |
-| **`tkr`** | **62,416 (80.4% saved)** | **2,953** | **$0.1240 (61.3% cheaper)** | **$0.0083** | **58** | **3** | **32/33** |
+| `raw` | 278,237 | 3,394 | $0.3600 | $0.0141 | 69 | 10 | 29/33 |
+| `prompt_only` | 206,298 (25.9% saved) | 3,496 | $0.2903 (19.3% cheaper) | $0.0131 | 65 | 6 | 30/33 |
+| **`tkr`** | **85,093 (69.4% saved)** | **3,425** | **$0.1457 (59.5% cheaper)** | **$0.0090** | **67** | **7** | **30/33** |
 
 [Per-task results and command logs (`reports/prompt_vs_tkr.md`)](./reports/prompt_vs_tkr.md)
 <!-- END:TKR_PROMPT_EVAL_SUMMARY -->
@@ -44,13 +44,13 @@ Compares bare commands (`raw`), telling the agent to filter output itself with `
 <!-- BEGIN:TKR_AGENT_EVAL_TABLE -->
 ## Multi-turn coding tasks: `raw` vs. `rtk` vs. `tkr` (14 tasks)
 
-`tkr` used **40.7% fewer total API tokens than `raw`** (128,683 vs 217,054) and **60.2% fewer than `rtk`** (323,661), with **87.2%** smaller command output, 1 repeated call, and 0 cut-off outputs.
+`tkr` used **50.5% fewer total API tokens than `raw`** (112,349 vs 227,167) and **67.2% fewer than `rtk`** (342,276), with **91.5%** smaller command output, 1 repeated call, and 0 cut-off outputs.
 
 | Mode | Total Tokens | Output Cut | Turns | Commands | Repeated | Failed | Cut-offs | Accuracy |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `raw` | 217,054 | 0.0% | 44 | 56 | 1 | 1 | 13 | 31/35 |
-| `rtk` | 323,661 (49.1% more) | 12.3% (1,615,510 B) | 57 | 56 | 2 | 4 | 12 | 32/35 |
-| **`tkr`** | **128,683 (40.7% saved)** | **87.2% (235,439 B)** | **43** | **54** | **1** | **1** | **0** | **33/35** |
+| `raw` | 227,167 | 0.0% | 43 | 55 | 1 | 5 | 13 | 32/35 |
+| `rtk` | 342,276 (50.7% more) | 13.2% (1,663,629 B) | 60 | 59 | 3 | 9 | 12 | 32/35 |
+| **`tkr`** | **112,349 (50.5% saved)** | **91.5% (162,788 B)** | **43** | **54** | **1** | **4** | **0** | **32/35** |
 
 [Full run logs (`reports/agent_eval.md`)](./reports/agent_eval.md) · [Back to `README.md`](./README.md)
 <!-- END:TKR_AGENT_EVAL_TABLE -->
