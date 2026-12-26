@@ -78,43 +78,70 @@ pub fn elide_markdown_outside_code_fences(input: &str) -> Cow<'_, str> {
         return Cow::Borrowed(input);
     }
 
-    let mut in_fence = false;
-    let mut fence_char = 0u8;
-    let mut changed = false;
-    let mut out = String::with_capacity(input.len());
+    let mut fence: Option<(u8, usize)> = None;
+    let mut out: Option<String> = None;
+    let mut copied_up_to = 0usize;
+    let mut pending_start = 0usize;
+    let mut offset = 0usize;
 
     for segment in input.split_inclusive('\n') {
+        let seg_start = offset;
+        let seg_end = offset + segment.len();
+        offset = seg_end;
         let trimmed = segment.trim_start();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            let ch = trimmed.as_bytes()[0];
-            if !in_fence {
-                in_fence = true;
-                fence_char = ch;
-            } else if ch == fence_char {
-                in_fence = false;
-                fence_char = 0;
+        let bytes = trimmed.as_bytes();
+
+        if let Some((fence_ch, fence_len)) = fence {
+            let close_len = bytes.iter().take_while(|&&b| b == fence_ch).count();
+            if close_len >= fence_len && trimmed[close_len..].trim().is_empty() {
+                fence = None;
+                pending_start = seg_end;
             }
-            out.push_str(segment);
             continue;
         }
 
-        if in_fence {
-            out.push_str(segment);
-        } else {
-            match elide(segment) {
-                Cow::Borrowed(s) => out.push_str(s),
-                Cow::Owned(s) => {
-                    changed = true;
-                    out.push_str(&s);
-                }
+        if let Some(&ch) = bytes.first()
+            && (ch == b'`' || ch == b'~')
+        {
+            let fence_len = bytes.iter().take_while(|&&b| b == ch).count();
+            if fence_len >= 3 {
+                // Elide the whole non-fence region at once so line-wrapped base64
+                // blocks (60-80 chars/line) are detected, then skip the fence body.
+                elide_markdown_region(input, &mut out, &mut copied_up_to, pending_start, seg_start);
+                fence = Some((ch, fence_len));
+                pending_start = seg_end;
+                continue;
             }
         }
     }
+    elide_markdown_region(input, &mut out, &mut copied_up_to, pending_start, offset);
 
-    if changed {
-        Cow::Owned(out)
-    } else {
-        Cow::Borrowed(input)
+    match out {
+        Some(mut buf) => {
+            buf.push_str(&input[copied_up_to..]);
+            Cow::Owned(buf)
+        }
+        None => Cow::Borrowed(input),
+    }
+}
+
+/// Elides base64 in `input[region_start..region_end]`, appending the rewritten slice and any
+/// intervening fence bytes to `out` only when something was actually elided.
+fn elide_markdown_region(
+    input: &str,
+    out: &mut Option<String>,
+    copied_up_to: &mut usize,
+    region_start: usize,
+    region_end: usize,
+) {
+    if region_start >= region_end {
+        return;
+    }
+    if let Cow::Owned(elided) = elide(&input[region_start..region_end]) {
+        let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+        buf.push_str(&input[*copied_up_to..region_start]);
+        buf.push_str(&elided);
+        *copied_up_to = region_end;
     }
 }
 

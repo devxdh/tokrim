@@ -171,6 +171,9 @@ pub fn apply_dedup(cfg: &DedupConfig, input: &DedupInput<'_>) -> DedupOutcome {
     if raw_bytes < cfg.min_raw_bytes {
         return DedupOutcome::Full;
     }
+    if ensure_private_dir(&cfg.dir).is_err() {
+        return DedupOutcome::Full;
+    }
 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -438,16 +441,37 @@ fn write_record_atomic(
 }
 
 fn ensure_private_dir(dir: &Path) -> io::Result<()> {
-    if !dir.exists() {
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
+    if let Ok(meta) = fs::symlink_metadata(dir) {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("dedup path '{}' is not a real directory", dir.display()),
+            ));
+        }
         #[cfg(unix)]
         {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
+            use std::os::unix::fs::MetadataExt;
+            let uid = unsafe { libc::getuid() };
+            if meta.uid() != uid {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!(
+                        "dedup directory '{}' is not owned by current user",
+                        dir.display()
+                    ),
+                ));
+            }
         }
-        builder.create(dir)?;
+        return Ok(());
     }
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)?;
     Ok(())
 }
 

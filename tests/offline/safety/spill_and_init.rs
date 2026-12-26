@@ -1089,6 +1089,47 @@ test result: FAILED. 10 passed; 2 failed; finished in 0.42s\n";
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
+#[test]
+fn dedup_rejects_symlinked_snapshot_dir() {
+    use tokrim::dedup::{DedupConfig, DedupInput, DedupOutcome, apply_dedup};
+
+    let base = std::env::temp_dir().join(format!("tkr-dedup-symlink-test-{}", fastrand::u64(..)));
+    let target = base.join("target");
+    std::fs::create_dir_all(&target).unwrap();
+    let link = base.join("dedup");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let cfg = DedupConfig {
+        dir: link,
+        session_id: "symlink-session".to_string(),
+        ttl_secs: 300,
+        max_streak: 2,
+        min_raw_bytes: 1,
+    };
+    let args = vec!["test".to_string()];
+    let stdout = b"error[E0308]: mismatched types in src/app.rs:10\n".repeat(10);
+    let outcome = apply_dedup(
+        &cfg,
+        &DedupInput {
+            cwd: "/repo",
+            tool: "cargo",
+            args: &args,
+            exit_code: 101,
+            raw_bytes: 5_000,
+            compacted_stdout: &stdout,
+            compacted_stderr: b"",
+        },
+    );
+    assert_eq!(outcome, DedupOutcome::Full);
+    assert_eq!(
+        std::fs::read_dir(&target).unwrap().count(),
+        0,
+        "dedup must not write snapshots through a symlinked directory"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn stats_svg_card_renders_clean_escaped_card_with_filters() {
     use tokrim::stats::{DetailedStats, RateSpec, StatsSummary, ToolStats, render_svg_card};

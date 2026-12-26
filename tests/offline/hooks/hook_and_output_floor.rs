@@ -217,4 +217,35 @@ fn min_bytes_env_override_respects_floor() {
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, raw.as_bytes());
+
+    // The floor must still redact credentials instead of returning raw secrets.
+    let token = "aaaaaaaaaaaaaaaaaaaa";
+    let secret_line = format!("Authorization: BEARER {token}\n");
+    let mut child = Command::new(bin)
+        .args(["pipe", "--logs"])
+        .env("TOKRIM_MIN_BYTES", "10000")
+        .env("TOKRIM_REDACT", "1")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn tkr pipe");
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(secret_line.as_bytes())
+            .unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains("[REDACTED:BEARER_TOKEN]"),
+        "floor bypassed redaction: {stdout:?}"
+    );
+    assert!(!stdout.contains(token), "floor leaked token: {stdout:?}");
 }

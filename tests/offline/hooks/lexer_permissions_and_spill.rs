@@ -238,6 +238,22 @@ fn base64_elide_compacts_json_logs_and_respects_code_fences_and_utf8() {
         wrapped_out.starts_with("[base64: "),
         "expected wrapped base64 to fold, got: {wrapped_out}"
     );
+
+    // Wrapped blocks in Markdown/HTML fold outside fences and stay intact inside them.
+    let md_wrapped = format!("License:\n{wrapped}\nDone.\n");
+    let md_wrapped_out = base64::elide_markdown_outside_code_fences(&md_wrapped);
+    assert!(
+        md_wrapped_out.contains("[base64: "),
+        "expected wrapped markdown base64 to fold, got: {md_wrapped_out}"
+    );
+    assert!(md_wrapped_out.contains("License:\n"));
+    assert!(md_wrapped_out.contains("Done.\n"));
+    let fenced_wrapped = format!("```text\n{wrapped}```\n");
+    assert_eq!(
+        base64::elide_markdown_outside_code_fences(&fenced_wrapped),
+        fenced_wrapped,
+        "fenced wrapped base64 must be preserved verbatim"
+    );
 }
 
 #[test]

@@ -142,6 +142,74 @@ fn markdown_empty_input_passes_through_as_zero_bytes() {
 }
 
 #[test]
+fn markdown_malformed_summary_and_unicode_header_do_not_panic() {
+    // F1: a `<summary` line whose only `>` is the closing tag's must not slice begin > end.
+    let out = tokrim::transformer::markdown::compact("<summary </summary>\n");
+    assert!(out.contains("<summary </summary>"), "got: {out:?}");
+
+    // F2: a non-char-boundary at byte 10 of a created/published header value must be preserved.
+    let raw = "title:\tfoo\ncreated:\tabcd-ef-€x\n--\nbody\n";
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &s(&["pr", "view"]),
+    };
+    let res = MarkdownTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).expect("valid utf8");
+    assert!(out.contains("created:\tabcd-ef-€x"), "got: {out:?}");
+}
+
+#[test]
+fn markdown_preserves_blank_runs_and_trailing_spaces_inside_code_fences() {
+    // F4: global blank-line collapsing/trimming must not rewrite fenced code bodies.
+    let raw = "```\nline with trailing   \n\n\nnext\n```\n";
+    let out = tokrim::transformer::markdown::compact(raw);
+    assert_eq!(out, raw);
+
+    let only_blanks = "```\n\n\n```\n";
+    assert_eq!(
+        tokrim::transformer::markdown::compact(only_blanks),
+        only_blanks
+    );
+}
+
+#[test]
+fn html_pre_multibyte_and_base64_code_fence_regressions() {
+    use tokrim::transformer::base64::elide_markdown_outside_code_fences;
+    use tokrim::transformer::html::HtmlTransformer;
+
+    let ctx = TransformContext {
+        tool: "pipe",
+        args: &[],
+    };
+
+    // F3: multibyte text right after `<pre>` must not be sliced at byte 5.
+    for (html, expected) in [("<pre>ࠀࠀ</pre>", "ࠀࠀ"), ("<pre>¡𐀅</pre>", "¡𐀅")] {
+        let res = HtmlTransformer.transform(html.as_bytes(), &ctx);
+        let out = String::from_utf8(res.output).expect("valid utf8");
+        assert!(out.contains(expected), "missing {expected:?} in {out:?}");
+    }
+
+    // F5: a 4-backtick fence is not closed by a shorter 3-backtick line.
+    let payload = "Ab1".repeat(400);
+    let fenced = format!("````text\n```\n{payload}\n```\n````\n");
+    let out = elide_markdown_outside_code_fences(&fenced);
+    assert_eq!(out.as_ref(), fenced.as_str());
+    assert!(
+        !out.contains("[base64:"),
+        "code fence payload was elided: {out}"
+    );
+
+    // F5 HTML product path: `<pre>` containing literal triple backticks must use a longer fence
+    // so base64 elision does not run over the code block payload.
+    let html =
+        format!("<html><body><p>example doc</p><pre>```\n{payload}\n```</pre></body></html>");
+    let res = HtmlTransformer.transform(html.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).expect("valid utf8");
+    assert!(out.contains(&payload), "pre payload was modified: {out}");
+    assert!(!out.contains("[base64:"), "pre payload was elided: {out}");
+}
+
+#[test]
 fn markdown_normalizes_embedded_html_without_touching_generics_or_code_fences() {
     let raw = concat!(
         "<blockquote>\n",
@@ -1376,6 +1444,23 @@ LAST SEEN   TYPE      REASON   OBJECT         MESSAGE\n\
     assert!(!gj_out.contains("author_association"), "got: {gj_out}");
     assert!(!gj_out.contains("mergeable_state"), "got: {gj_out}");
     assert!(gj_out.contains("\"title\":\"hi\""), "got: {gj_out}");
+}
+
+#[test]
+fn html_pre_preserves_blank_runs_and_trailing_spaces_like_markdown_fences() {
+    use tokrim::transformer::html::HtmlTransformer;
+
+    let ctx = TransformContext {
+        tool: "pipe",
+        args: &[],
+    };
+    let raw = "<html><body><pre>line with trailing   \n\n\nnext</pre></body></html>";
+    let res = HtmlTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).expect("valid utf8");
+    assert!(
+        out.contains("line with trailing   \n\n\nnext"),
+        "fenced pre body changed: {out:?}"
+    );
 }
 
 #[test]
