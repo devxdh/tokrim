@@ -420,10 +420,26 @@ fn spill_respects_cap_utf8_on_overflow_false() {
 
 #[test]
 fn resolve_tkr_hook_command_formats_valid_command_cross_platform() {
-    use tokrim::init::{is_tkr_in_noninteractive_shell, resolve_tkr_hook_command};
+    use tokrim::init::{
+        format_hook_command, is_tkr_in_noninteractive_shell, resolve_tkr_hook_command,
+    };
 
     let cmd = resolve_tkr_hook_command("antigravity");
     assert!(cmd.ends_with(" hook antigravity"));
+    // Windows paths must never double backslashes into `\\`.
+    assert_eq!(
+        format_hook_command(r"C:\Users\dev\.cargo\bin\tkr.exe", "antigravity", true),
+        r"C:\Users\dev\.cargo\bin\tkr.exe hook antigravity"
+    );
+    assert_eq!(
+        format_hook_command(r"C:\Program Files\tokrim\tkr.exe", "antigravity", true),
+        r#""C:\Program Files\tokrim\tkr.exe" hook antigravity"#
+    );
+    // Unix paths with spaces or `$` remain quoted and escaped.
+    assert_eq!(
+        format_hook_command("/opt/my tools/tkr", "claude", false),
+        r#""/opt/my tools/tkr" hook claude"#
+    );
     // Verify the non-interactive shell check runs cleanly without panicking.
     let _ = is_tkr_in_noninteractive_shell();
 }

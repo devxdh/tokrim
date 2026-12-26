@@ -16,7 +16,9 @@ pub(crate) mod rules;
 pub use doctor::{
     detect_environment, is_tkr_in_noninteractive_shell, run_doctor, run_doctor_with_args,
 };
-pub use hooks::{apply_hook, remove_hook, resolve_tkr_binary_path, resolve_tkr_hook_command};
+pub use hooks::{
+    apply_hook, format_hook_command, remove_hook, resolve_tkr_binary_path, resolve_tkr_hook_command,
+};
 use rules::{
     AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH, AGY_PLUGIN_REL_DIR, CODE_MODE_BLOCK,
     CODE_MODE_HEADER, HEADER, RULE_BLOCK, SLIM_RULE_BLOCK, apply_agy_plugin_rules,
