@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.2](https://github.com/devxdh/tokrim/compare/v1.33.1...v1.33.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **agy,diff:** rescue prefixed truncation banners and cap diffs at 9kb ([#188](https://github.com/devxdh/tokrim/issues/188)) ([afbe391](https://github.com/devxdh/tokrim/commit/afbe391e03dbd6bba9cf38ad227a13a5bccae82e))
+
 ## [1.33.1](https://github.com/devxdh/tokrim/compare/v1.33.0...v1.33.1) (2026-12-26)
 
 
