@@ -265,7 +265,17 @@ pub fn handle_antigravity_invalidate(val: &Value) -> usize {
 
 fn load_antigravity_truncated_output(raw: &str) -> Option<String> {
     const PREFIX: &str = "The tool's output was truncated due to being too long. You can find the full output in a file at file://";
-    let rest = raw.strip_prefix(PREFIX)?;
+    // Antigravity may prepend timestamps and `"A pre-tool hook changed the arguments..."` before
+    // the truncation banner, so search only the preamble before `"Command output:\n"` (never
+    // command stdout) within the first 512 bytes.
+    let header = raw
+        .split_once("Command output:\n")
+        .map_or(raw, |(head, _)| head);
+    let pos = header.find(PREFIX)?;
+    if pos > 512 {
+        return None;
+    }
+    let rest = &header[pos + PREFIX.len()..];
     let mut path_str = rest
         .split(|c: char| c.is_whitespace() || c == '\n' || c == '\r')
         .next()?

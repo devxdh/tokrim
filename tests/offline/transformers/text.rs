@@ -1695,8 +1695,8 @@ fn diff_transformer_hard_converges_massive_multi_file_commit_under_15kb() {
     );
     let out = String::from_utf8(res.output).unwrap();
     assert!(
-        out.len() <= 12_288,
-        "expected hard-budget diff <= 12 KB, got {}B",
+        out.len() <= 9_728,
+        "expected hard-budget diff <= 9.5 KB (under ~10 KB harness cliff), got {}B",
         out.len()
     );
     assert!(

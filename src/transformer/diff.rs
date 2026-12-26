@@ -64,15 +64,15 @@ impl Transformer for DiffTransformer {
             };
         }
 
-        let was_large = out.len() > 12_288;
-        // On large diffs (>12 KB), tighten outer unchanged context lines from 3 -> 1 around
+        let was_large = out.len() > 9_216;
+        // On large diffs (>9 KB), tighten outer unchanged context lines from 3 -> 1 around
         // changed (+/-) lines while preserving 100% of headers, @@ lines, and +/- changes.
         if was_large {
             out = tighten_large_diff_context(&out);
         }
 
-        // For large multi-file diffs (originally >12 KB, >=3 files), build the compact file
-        // index first so its byte length is accounted for inside the 14 KB hard budget.
+        // For large multi-file diffs (originally >9 KB, >=3 files), build the compact file
+        // index first so its byte length is accounted for inside the 9 KB hard budget.
         let idx_prefix = if was_large && file_stats.len() >= 3 {
             let mut idx_line = format!("[tkr: diff index ({} files): ", file_stats.len());
             for (i, (path, adds, dels)) in file_stats.iter().take(20).enumerate() {
@@ -90,11 +90,11 @@ impl Transformer for DiffTransformer {
             String::new()
         };
 
-        // If still over 11 KB (leaving headroom for chained `git log && git diff && git status`
-        // under typical agent harness truncation limits), apply priority-based per-file hunk
-        // budgeting (docs/changelogs/fixtures first, then large pure-addition chunks, then hard
-        // convergence) while preserving every filename.
-        let body_budget = 11_264usize.saturating_sub(idx_prefix.len()).max(8_192);
+        // If still over 9 KB (leaving headroom for exit-code preamble, chained `git log && git
+        // diff && git status`, and footer under ~10 KB agent harness truncation cliffs), apply
+        // priority-based per-file hunk budgeting (docs/changelogs/fixtures first, then large
+        // pure-addition chunks, then hard convergence) while preserving every filename.
+        let body_budget = 9_216usize.saturating_sub(idx_prefix.len()).max(6_144);
         if out.len() > body_budget {
             out = budget_large_diff_chunks(&out, body_budget);
         }
