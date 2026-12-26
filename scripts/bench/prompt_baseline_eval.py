@@ -225,12 +225,12 @@ TASKS: list[dict[str, Any]] = [
         "title": "Cargo Test & Repeat-Verify Loop",
         "requires": ["cargo"],
         "cwd": str(ROOT),
-        "expected_facts": ["8", "4", "passed"],
+        "expected_facts": ["215", "0", "passed"],
         "prompt": (
-            "In this Rust workspace, run `cargo test --locked --test wiring_tests` and "
-            "`cargo test --locked --test phase1_tests`. Then verify `src/router.rs` exists and "
-            "re-run `cargo test --locked --test wiring_tests` once more to confirm repeatability. "
-            "Report the exact pass/fail counts for both test binaries."
+            "In this Rust workspace, run `cargo test --locked --test offline` and "
+            "verify `src/router.rs` exists. Then re-run `cargo test --locked --test offline` "
+            "once more to confirm repeatability. "
+            "Report the exact pass/fail counts for the offline test binary."
         ),
     },
     {

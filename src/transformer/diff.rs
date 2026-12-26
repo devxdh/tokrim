@@ -90,10 +90,11 @@ impl Transformer for DiffTransformer {
             String::new()
         };
 
-        // If still over 14 KB (above typical agent harness truncation limits), apply
-        // priority-based per-file hunk budgeting (docs/changelogs/fixtures first, then large
-        // pure-addition chunks, then hard convergence) while preserving every filename.
-        let body_budget = 14_336usize.saturating_sub(idx_prefix.len()).max(8_192);
+        // If still over 11 KB (leaving headroom for chained `git log && git diff && git status`
+        // under typical agent harness truncation limits), apply priority-based per-file hunk
+        // budgeting (docs/changelogs/fixtures first, then large pure-addition chunks, then hard
+        // convergence) while preserving every filename.
+        let body_budget = 11_264usize.saturating_sub(idx_prefix.len()).max(8_192);
         if out.len() > body_budget {
             out = budget_large_diff_chunks(&out, body_budget);
         }

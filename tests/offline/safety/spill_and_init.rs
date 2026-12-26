@@ -1126,6 +1126,39 @@ test result: FAILED. 10 passed; 2 failed; finished in 0.42s\n";
     let after_inv_b = apply_dedup(&cfg_b, &mk(out1.as_bytes()));
     assert!(matches!(after_inv_b, DedupOutcome::Unchanged { .. }));
 
+    // Volatile test-harness temp paths & panic thread IDs collapse to Unchanged (not Delta).
+    let v1 = "thread 'tools::foo' (44521) panicked at tests/foo.rs:10:5\n\
+              [hook] configured opencode (/tmp/tokrim-opencode-upgrade-45263-2538245276750798979/.config/opencode/plugins/tokrim.ts)\n\
+              [removed] powershell completions (/tmp/tkr-test-init-remove-pwsh-9286f83ec5a5293c/.config/powershell/profile.ps1)\n"
+        .repeat(3);
+    let v2 = "thread 'tools::foo' (99812) panicked at tests/foo.rs:10:5\n\
+              [hook] configured opencode (/tmp/tokrim-opencode-upgrade-55109-9988776655443322110/.config/opencode/plugins/tokrim.ts)\n\
+              [removed] powershell completions (/tmp/tkr-test-init-remove-pwsh-abcdef0123456789/.config/powershell/profile.ps1)\n"
+        .repeat(3);
+    assert_eq!(
+        apply_dedup(
+            &cfg_a,
+            &DedupInput {
+                compacted_stdout: v1.as_bytes(),
+                ..mk(b"")
+            }
+        ),
+        DedupOutcome::Full
+    );
+    assert!(
+        matches!(
+            apply_dedup(
+                &cfg_a,
+                &DedupInput {
+                    compacted_stdout: v2.as_bytes(),
+                    ..mk(b"")
+                }
+            ),
+            DedupOutcome::Unchanged { .. }
+        ),
+        "volatile temp paths and thread IDs should collapse to Unchanged"
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 
