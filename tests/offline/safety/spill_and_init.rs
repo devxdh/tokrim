@@ -1467,10 +1467,22 @@ export default TokrimPlugin;
     assert!(upgraded.contains("async server()"));
     assert!(!upgraded.contains("TokrimPlugin"));
 
-    assert!(matches!(
-        apply_hook(&dir, AgentTarget::OpenCode, false).unwrap(),
-        InitOutcome::AlreadyPresent(_)
-    ));
+    // Verify idempotency via the same `tkr` binary: on clean CI runners without `tkr` on `$PATH`,
+    // `offline-*` resolves `TKR_BIN = "tkr"` while the `tkr` subprocess resolves `current_exe()`.
+    let recheck = Command::new(env!("CARGO_BIN_EXE_tkr"))
+        .args(["init", "--opencode", "--hook", "--dry-run"])
+        .env("HOME", &dir)
+        .env("USERPROFILE", &dir)
+        .env_remove("XDG_CONFIG_HOME")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(recheck.status.success(), "tkr init --dry-run failed");
+    let recheck_stdout = String::from_utf8_lossy(&recheck.stdout);
+    assert!(
+        recheck_stdout.contains("opencode hook already configured"),
+        "expected idempotent hook after upgrade, got:\n{recheck_stdout}"
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
