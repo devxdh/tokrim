@@ -235,7 +235,6 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 - **Single MIT binary, no telemetry:** everything stays local on your machine; nothing is sent anywhere.
 - **Filesystem `.raw` recovery:** shortened outputs write plain `0600` `.raw` files that any tool (`rg`, `head`, `read_file`) can inspect directly without an extra wrapper hop, while keeping failing `pytest` `print()` output visible.
 - **Focused shell scope:** `tkr` covers 49 common tools (52 commands). If you run both, `tkr init --exclude-rtk` keeps them from wrapping the same commands twice.
-- **Credit where it is due:** `rtk` has broader host and filter coverage (19 agent integrations, 62 TOML filters). In our benchmarks, `rtk 1.4.0` beat `tkr` on `go` (`79.8%` vs `79.0%`), `bun test`, `kubectl get pods`, `9/37` commands in the Opus 5.5 matrix, and `9/14` smaller tasks in the API eval (where 3 outlier tasks drove its total: `curl`/`wget`, `gh` PR, and `glab` repo).
 
 *How to read these numbers:* Cutting command output by 90% does not cut your whole AI bill by 90%. In sessions spent mostly reading and editing files via built-in tools, shell hooks rarely fire—so `tkr` leaves small outputs untouched and session cost stays roughly flat. Run `tkr discover --replay` to check what it would have saved on your own past sessions, offline and free.
 
