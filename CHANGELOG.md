@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.3](https://github.com/devxdh/tokrim/compare/v1.33.2...v1.33.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bench:** fix stale cargo test targets and refresh bench reports ([#190](https://github.com/devxdh/tokrim/issues/190)) ([cd8c709](https://github.com/devxdh/tokrim/commit/cd8c7094011f086b408ec524743d83a6dc2c90b7))
+
 ## [1.33.2](https://github.com/devxdh/tokrim/compare/v1.33.1...v1.33.2) (2026-12-26)
 
 
