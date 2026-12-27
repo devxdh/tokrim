@@ -359,12 +359,12 @@
         {
           "category": "cargo-test",
           "name": "cargo_test_router",
-          "cmd": ["cargo", "test", "--locked", "--test", "router_and_cli_tests"]
+          "cmd": ["cargo", "test", "--locked", "--test", "offline", "cli::router_and_cli"]
         },
         {
           "category": "cargo-test",
           "name": "cargo_test_transformer",
-          "cmd": ["cargo", "test", "--locked", "--test", "transformer_text_tests"]
+          "cmd": ["cargo", "test", "--locked", "--test", "offline", "transformers::text"]
         },
         {
           "category": "cargo-fmt",

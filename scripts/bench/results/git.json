@@ -2,8 +2,8 @@
   "id": "git",
   "title": "Git CLI (`git`) Benchmark Report",
   "report_path": "reports/git.md",
-  "date": "2026-12-25",
-  "env": "Linux (x86_64), `tkr 1.27.0`, `rtk 1.4.0`",
+  "date": "2026-12-27",
+  "env": "Linux (x86_64), `tkr 1.33.1`, `rtk 1.4.0`",
   "notes": [
     "`git status` strips interactive `(use \"git ...\")` hint lines while preserving branch state and every modified/untracked file.",
     "`git log` condenses default multi-line commit stanzas into `<sha10> | <YYYY-MM-DD> | <author> | <subject>` while passing `--oneline` and `--format` through untouched.",
@@ -14,55 +14,55 @@
       "category": "git-status",
       "name": "git_status",
       "cmd_display": "git status",
-      "raw_bytes": 743,
-      "rtk_bytes": 322,
+      "raw_bytes": 478,
+      "rtk_bytes": 166,
       "rtk_exit": 0,
-      "tkr_bytes": 364
+      "tkr_bytes": 205
     },
     {
       "category": "git-log",
       "name": "git_log_20",
       "cmd_display": "git log -n 20",
-      "raw_bytes": 4432,
-      "rtk_bytes": 1965,
+      "raw_bytes": 4522,
+      "rtk_bytes": 1938,
       "rtk_exit": 0,
-      "tkr_bytes": 2057
+      "tkr_bytes": 2072
     },
     {
       "category": "git-log-p",
       "name": "git_log_patch_5",
       "cmd_display": "git log -n 5 -p",
-      "raw_bytes": 92441,
-      "rtk_bytes": 92441,
+      "raw_bytes": 553233,
+      "rtk_bytes": 553233,
       "rtk_exit": 0,
-      "tkr_bytes": 11184
+      "tkr_bytes": 9305
     },
     {
       "category": "git-show",
       "name": "git_show_head",
       "cmd_display": "git show HEAD",
-      "raw_bytes": 55321,
-      "rtk_bytes": 27958,
+      "raw_bytes": 6597,
+      "rtk_bytes": 6245,
       "rtk_exit": 0,
-      "tkr_bytes": 11184
+      "tkr_bytes": 6075
     },
     {
       "category": "git-diff",
       "name": "git_diff_prev",
       "cmd_display": "git diff HEAD~3..HEAD",
-      "raw_bytes": 75787,
-      "rtk_bytes": 28421,
+      "raw_bytes": 447637,
+      "rtk_bytes": 37341,
       "rtk_exit": 0,
-      "tkr_bytes": 11184
+      "tkr_bytes": 9141
     },
     {
       "category": "git-branch",
       "name": "git_branch_list",
       "cmd_display": "git branch -a",
-      "raw_bytes": 151,
-      "rtk_bytes": 42,
+      "raw_bytes": 1334,
+      "rtk_bytes": 608,
       "rtk_exit": 0,
-      "tkr_bytes": 60
+      "tkr_bytes": 592
     }
   ]
 }
