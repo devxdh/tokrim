@@ -3,7 +3,7 @@
 <p align="center">
   <strong>Cut the noise before your coding agent reads it.</strong>
   <br>
-  A small local tool that trims long terminal output so your AI sessions last longer and cost less.
+  A small local tool that trims long terminal output before your agent reads it — meaningful cuts on shell-heavy work, roughly flat on file-reading sessions.
 </p>
 
 <p align="center">
@@ -19,7 +19,8 @@
   <a href="#benchmarks">Benchmarks</a> &bull;
   <a href="#supported-tools">Tools</a> &bull;
   <a href="#questions">FAQ</a> &bull;
-  <a href="./REPORT.md">Reports</a>
+  <a href="./REPORT.md">Reports</a> &bull;
+  <a href="https://devxdh.github.io/cli-token-savers/">Writeup</a>
 </p>
 
 <p align="center">
@@ -50,6 +51,11 @@ We tested `tkr` against bare commands (`raw`) and telling the agent to filter ou
 - **Single-command cuts:** **95.4%** smaller output across 85 commands · **67.2% fewer** tokens than `rtk` ([comparison below](#full-benchmark-and-switching-from-rtk)).
 - **Live agent harness runs:** Real sessions in Antigravity (Gemini Neon High, Claude Opus 5.5) ([reports/agents/](./reports/agents/README.md)).
 <!-- END:TKR_README_BENCH_SUMMARY -->
+
+**How to read these numbers:**
+- **Byte cuts are not API bills.** A `95.4%` command output cut shrinks terminal text before host truncation (`~10 KB` in Antigravity, `~24–30 KB` in Claude Code) and prompt caching already discount much of the cost.
+- **API evals are small single runs (`runs = 1`).** On `gemini-3.1-flash-lite-preview`, `tkr` beat `prompt_only` on **7/12** tasks and lost on **5** (`p = 0.1698`).
+- **Live sessions depend on workload.** In paired Antigravity runs (`agy 1.6.4`, `k = 3`, `n = 3` tasks/bucket, directional since total USD stayed above `p = 0.05`), **shell-heavy** tasks cut est. USD **11.1–20.3%** (Gem ref) with zero extra turns (`36/36`), while **mixed file-reading** tasks sat inside baseline `raw`-only variance (`+1.6%` / `+2.6%`). Full writeup and limits: [devxdh.github.io/cli-token-savers](https://devxdh.github.io/cli-token-savers/).
 
 ---
 
@@ -179,7 +185,7 @@ tsc: 40 error(s) [TS2345 x40]
 **Three simple rules `tkr` follows:**
 1. **Errors and code stay intact.** Failing tests, stack traces, captured `print()` lines, code blocks, and plain-English descriptions are preserved.
 2. **Valid JSON stays valid JSON.** When compacting API responses, `stdout` stays parseable JSON and the backup pointer goes to `stderr`.
-3. **Nothing is ever lost.** Every shortened output is saved locally (`0600` permissions) and deleted after 24 hours. If your agent needs a missing line, it reads that `.raw` file instead of running the command again.
+3. **Shortened outputs are saved locally.** Trims within the 32 MB capture cap write a plain `0600` `.raw` file (deleted after 24 hours). If your agent needs a missing line, it reads that file directly instead of running the command again.
 
 ---
 
@@ -211,7 +217,7 @@ Run `tkr stats` anytime to see real numbers from your own machine:
   <img src="./assets/images/stats-card.png" alt="tkr stats card showing 23.1M tokens saved (~$46.23 est. at sonnet $2.00/1M), 90.1% average output reduction (97.8 MB to 9.7 MB across 2,663 commands), 274 .raw safety backups, and top savers (pipe, curl, find, gh, wget, cargo)." width="820">
 </p>
 
-Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` by default (override with `--rate <preset|$/1M>`, e.g. `sonnet`, `helium`, `opus`, `haiku`). Supports `--tool <name>`, `--since <window>`, `--rate <preset|$/1M>`, `--share`, `--json`, `--no-color`, and `--reset`.
+Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` by default (override with `--rate <preset|$/1M>`, e.g. `sonnet`, `helium`, `opus`, `haiku`). These track **raw output reduction before prompt caching, host truncation caps, or model turn choices** — treat them as a compression meter, not your API bill. Supports `--tool <name>`, `--since <window>`, `--rate <preset|$/1M>`, `--share`, `--json`, `--no-color`, and `--reset`.
 
 Export a shareable PNG or SVG card anytime (PNG is default and saves to `tkr-stats.png`, auto-numbering if it already exists; uses local `rsvg-convert`, `magick`, `inkscape`, or `convert`):
 
@@ -225,13 +231,13 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 
 ## Full benchmark and switching from `rtk`
 
-**Why `rtk` users switch:**
-- **Single license, single binary:** `tokrim` is 100% MIT. No separate BUSL-1.1 proxy or engine tier, and no commercial upsell banners in `tkr stats`.
-- **No telemetry:** nothing leaves your machine, not even opt-in metrics.
-- **Full recovery on every trim:** failing `pytest` `print()` output stays visible, and every shortened run links directly to its full `.raw` file.
-- **You likely do not need both:** `tkr` already covers 49 common tools (52 commands). If there is a command you rely on that `tkr` does not support yet, [open an issue](https://github.com/devxdh/tokrim/issues/new) and we will do our best to add it. Still want both installed? Run `tkr init --exclude-rtk` so they do not wrap the same commands twice.
+**How `tokrim` differs from `rtk`:**
+- **Single MIT binary, no telemetry:** everything stays local on your machine; nothing is sent anywhere.
+- **Filesystem `.raw` recovery:** shortened outputs write plain `0600` `.raw` files that any tool (`rg`, `head`, `read_file`) can inspect directly without an extra wrapper hop, while keeping failing `pytest` `print()` output visible.
+- **Focused shell scope:** `tkr` covers 49 common tools (52 commands). If you run both, `tkr init --exclude-rtk` keeps them from wrapping the same commands twice.
+- **Credit where it is due:** `rtk` has broader host and filter coverage (19 agent integrations, 62 TOML filters). In our benchmarks, `rtk 1.4.0` beat `tkr` on `go` (`79.8%` vs `79.0%`), `bun test`, `kubectl get pods`, `9/37` commands in the Opus 5.5 matrix, and `9/14` smaller tasks in the API eval (where 3 outlier tasks drove its total: `curl`/`wget`, `gh` PR, and `glab` repo).
 
-*How to read these numbers:* Cutting command output by 90% does not cut your whole AI bill by 90%. In sessions spent mostly reading and editing files, `tkr` only trims the terminal, web, and MCP parts—and leaves small outputs untouched so it never gets in the way. Run `tkr discover --replay` to check what it would have saved on your own past sessions, offline and free.
+*How to read these numbers:* Cutting command output by 90% does not cut your whole AI bill by 90%. In sessions spent mostly reading and editing files via built-in tools, shell hooks rarely fire—so `tkr` leaves small outputs untouched and session cost stays roughly flat. Run `tkr discover --replay` to check what it would have saved on your own past sessions, offline and free.
 
 <!-- BEGIN:TKR_README_AGENT_EVAL -->
 | Mode (14 coding tasks, Gemini API) | Total Tokens | Output Cut | Cut-offs | Repeated Calls | Accuracy |
@@ -243,7 +249,10 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 - **67.2% fewer total tokens than `rtk`** on the same 14 tasks, with **91.5%** smaller output and 0 cut-off outputs ([run logs](./reports/agent_eval.md)).
 <!-- END:TKR_README_AGENT_EVAL -->
 
-- **Live Antigravity (`agy 1.6.4` · Gemini Neon High, 38 commands + 4 sessions):** `tkr 1.30.2` cut **82.3%** vs `rtk 1.4.0` **53.8%**, kept **56/58** facts (100% of `raw`, `rtk` dropped 4), and grew no outputs (`rtk` grew 5). [Report](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md) · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md).
+- **Live paired Antigravity sessions (`agy 1.6.4`, `tkr 1.33.0+dev`, `k = 3`, 6 tasks per model):**
+  - **Gemini Neon High:** fresh tool-output input **-24.4%** (`p = 0.675`), est. USD **-8.7% / -6.6%** (Shell-Heavy: **-20.3% / -15.5%**; Mixed: `+2.6% / +2.1%`), turns `16 → 14`, **18/18** pass ([report](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md) · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md)).
+  - **Gemini Neon Low:** fresh tool-output input **-9.3%** (Shell-Heavy: **-30.9%**; Mixed: `+14.7%`), est. USD **-4.6% / -2.8%** (Shell-Heavy: **-11.1% / -8.1%**; Mixed: `+1.6% / +2.4%`), turns `15 → 14`, **18/18** pass ([report](./reports/agents/AGY_GEMINI_NEON_LOW_TEST.md) · [log](./reports/agents/AGY_GEMINI_NEON_LOW_LOG.md)).
+  - *Variance note:* `n = 3` tasks per bucket, so treat live USD deltas as directional (`p > 0.05`). Mixed Coding stayed inside baseline `raw`-only variance (`2.2%` Low / `4.3%` High).
 
 <!-- BEGIN:TKR_README_BENCH_TABLE -->
 <details>
@@ -300,10 +309,13 @@ You can run `tkr` automatically via `tkr init`, or put `tkr` in front of any com
 ## Questions
 
 **Will `tkr` hide an error my agent needs?**  
-No. Error messages, failing tests, stack traces, and captured `print()` lines from failing tests stay in the output. Even on huge logs, `tkr` keeps the error section in view and saves the full raw text to disk.
+It is built not to. Error messages, failing tests, stack traces, and captured `print()` lines from failing tests stay in the output, and full logs within the 32 MB cap are saved to `.raw`. If a detail does get trimmed, your agent reads that `.raw` file instead of re-running the command.
+
+**When does `tkr` *not* save money?**  
+In sessions spent mostly reading and editing files with built-in `Read`/`Edit`/`Grep` tools, shell hooks rarely fire, so total cost stays roughly flat (within normal model variance). Run `tkr discover --replay` on your local transcripts first to see whether your workflow is shell-heavy enough to benefit.
 
 **Does it slow anything down?**  
-No. It is a single small compiled Rust binary running locally with no network calls or background processes. Linux release binaries are statically linked (`musl`) so they work in Alpine and older containers without glibc issues.
+Minimal overhead — a single compiled Rust binary (~2.2 ms hook cold start on Linux) with no network calls or background processes. Linux release binaries are statically linked (`musl`) so they work in Alpine and older containers without glibc issues.
 
 **What about JavaScript-heavy websites?**  
 `curl` only fetches initial HTML. If a page renders exclusively in JavaScript, `tkr` falls back to its title and meta description.
