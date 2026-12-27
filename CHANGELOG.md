@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.4](https://github.com/devxdh/tokrim/compare/v1.33.3...v1.33.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bench:** refresh remaining 7 tool groups on rtk 1.4.0 ([#192](https://github.com/devxdh/tokrim/issues/192)) ([6953df2](https://github.com/devxdh/tokrim/commit/6953df24bf1dc6ea8342c7636dfb35ac370872c7))
+
 ## [1.33.3](https://github.com/devxdh/tokrim/compare/v1.33.2...v1.33.3) (2026-12-27)
 
 
