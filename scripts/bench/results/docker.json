@@ -2,8 +2,8 @@
   "id": "docker",
   "title": "Docker CLI (`docker`) Benchmark Report",
   "report_path": "reports/docker.md",
-  "date": "2026-12-25",
-  "env": "Linux (x86_64), `tkr 1.27.0`, `rtk 1.4.0`",
+  "date": "2026-12-27",
+  "env": "Linux (x86_64), `tkr 1.33.1`, `rtk 1.4.0`",
   "notes": [
     "Skipped automatically when no Docker daemon is reachable.",
     "`inspect` and `--format json` use `JsonProfile::Docker` to strip `GraphDriver` overlay paths, zero resource limits, and default-false state/config flags while preserving `ExitCode` and `Error`.",
@@ -23,7 +23,7 @@
       "category": "docker-json",
       "name": "docker_info_json",
       "cmd_display": "docker info --format json",
-      "raw_bytes": 10423,
+      "raw_bytes": 10422,
       "rtk_bytes": 10423,
       "rtk_exit": 0,
       "tkr_bytes": 2595

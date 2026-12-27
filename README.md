@@ -47,7 +47,7 @@ We tested `tkr` against bare commands (`raw`) and telling the agent to filter ou
 
 - **49.8% cheaper than `prompt_only`** (`p=0.0145`, cache-aware Sonnet 4 pricing, [task logs](./reports/prompt_vs_tkr.md)).
 - **Same-action check:** **20/20 (100%)** exact match vs `raw` with **55.8%** fewer prompt tokens ([details](./reports/nap_eval.md)).
-- **Single-command cuts:** **90.9%** smaller output across 83 commands · **67.2% fewer** tokens than `rtk` ([comparison below](#full-benchmark-and-switching-from-rtk)).
+- **Single-command cuts:** **94.9%** smaller output across 83 commands · **67.2% fewer** tokens than `rtk` ([comparison below](#full-benchmark-and-switching-from-rtk)).
 - **Live agent harness runs:** Real sessions in Antigravity (Gemini Neon High, Claude Opus 5.5) ([reports/agents/](./reports/agents/README.md)).
 <!-- END:TKR_README_BENCH_SUMMARY -->
 
@@ -247,26 +247,26 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 
 <!-- BEGIN:TKR_README_BENCH_TABLE -->
 <details>
-<summary>Full 83-command benchmark table (90.9% combined cut vs 4.8% <code>rtk</code>)</summary>
+<summary>Full 83-command benchmark table (94.9% combined cut vs 12.5% <code>rtk</code>)</summary>
 
 | Tool | Commands | Raw Size | `rtk` Cut | **`tkr` Cut** | Report |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| **`gh`** | 10 | 285 KB | 3.3% | **84.0%** | [reports/gh.md](./reports/gh.md) |
-| **`curl_wget`** | 7 | 2,153 KB | 0.0% | **95.1%** | [reports/curl_wget.md](./reports/curl_wget.md) |
+| **`gh`** | 10 | 285 KB | 3.3% | **90.4%** | [reports/gh.md](./reports/gh.md) |
+| **`curl_wget`** | 7 | 2,154 KB | 0.0% larger | **97.9%** | [reports/curl_wget.md](./reports/curl_wget.md) |
 | **`kubectl`** | 8 | 175 KB | 0.7% | **79.7%** | [reports/kubectl.md](./reports/kubectl.md) |
-| **`glab`** | 7 | 62 KB | 5.5% | **41.0%** | [reports/glab.md](./reports/glab.md) |
-| **`docker`** | 7 | 15 KB | 4.0% | **69.8%** | [reports/docker.md](./reports/docker.md) |
-| **`git`** | 6 | 224 KB | 34.0% | **84.3%** | [reports/git.md](./reports/git.md) |
+| **`glab`** | 7 | 52 KB | 6.7% | **30.8%** | [reports/glab.md](./reports/glab.md) |
+| **`docker`** | 7 | 15 KB | 3.9% | **69.8%** | [reports/docker.md](./reports/docker.md) |
+| **`git`** | 6 | 990 KB | 40.9% | **97.3%** | [reports/git.md](./reports/git.md) |
 | **`pytest`** | 4 | 1 KB | 53.7% | **93.2%** | [reports/pytest.md](./reports/pytest.md) |
-| **`cargo`** | 4 | 90 KB | 19.9% | **95.2%** | [reports/cargo.md](./reports/cargo.md) |
+| **`cargo`** | 4 | 112 KB | 22.6% | **95.5%** | [reports/cargo.md](./reports/cargo.md) |
 | **`jstest`** | 4 | 5 KB | 33.9% | **65.9%** | [reports/jstest.md](./reports/jstest.md) |
 | **`jsdiag`** | 4 | 34 KB | 0.2% larger | **92.6%** | [reports/jsdiag.md](./reports/jsdiag.md) |
 | **`jspkg`** | 5 | 3 KB | 1.2% | **51.9%** | [reports/jspkg.md](./reports/jspkg.md) |
 | **`go`** | 5 | 4 KB | 76.6% | **80.7%** | [reports/go.md](./reports/go.md) |
 | **`pytool`** | 5 | 8 KB | 50.0% | **69.0%** | [reports/pytool.md](./reports/pytool.md) |
 | **`cpp`** | 2 | 3 KB | 91.0% | **95.9%** | [reports/cpp.md](./reports/cpp.md) |
-| **`fs`** | 5 | 35 KB | 77.5% | **82.7%** | [reports/fs.md](./reports/fs.md) |
-| **Combined** | **83** | **3,096 KB** | **4.8%** | **90.9%** | [REPORT.md](./REPORT.md) |
+| **`fs`** | 5 | 35 KB | 77.6% | **82.2%** | [reports/fs.md](./reports/fs.md) |
+| **Combined** | **83** | **3,876 KB** | **12.5%** | **94.9%** | [REPORT.md](./REPORT.md) |
 
 Every report records the exact `tkr`/`rtk` version measured. You can reproduce these numbers with `make bench` or run your own agent comparison with `make eval` (see [`.agents/skills/bench-sync/SKILL.md`](./.agents/skills/bench-sync/SKILL.md) and [`reports/agents/`](./reports/agents/README.md)).
 
