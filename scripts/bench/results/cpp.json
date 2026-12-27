@@ -2,8 +2,8 @@
   "id": "cpp",
   "title": "C/C++ Build & Test (`ninja`, `ctest`) Benchmark Report",
   "report_path": "reports/cpp.md",
-  "date": "2026-12-21",
-  "env": "Linux (x86_64), `tkr 1.5.1`, `rtk 1.3.0`",
+  "date": "2026-12-27",
+  "env": "Linux (x86_64), `tkr 1.33.3`, `rtk 1.4.0`",
   "notes": [
     "Runs against `/tmp/cpp-bench` (25 passing tests, 1 failing test with stdout, repeated GCC warnings).",
     "All targets use `capture_both: true` so both `stdout` and `stderr` are measured fairly.",
@@ -17,16 +17,25 @@
       "raw_bytes": 56,
       "rtk_bytes": 56,
       "rtk_exit": 0,
-      "tkr_bytes": 22
+      "tkr_bytes": 56
     },
     {
       "category": "ctest",
       "name": "ctest_run",
       "cmd_display": "ctest --test-dir build --output-on-failure",
-      "raw_bytes": 2723,
-      "rtk_bytes": 195,
+      "raw_bytes": 2713,
+      "rtk_bytes": 185,
       "rtk_exit": 8,
-      "tkr_bytes": 93
+      "tkr_bytes": 110
+    },
+    {
+      "category": "make",
+      "name": "make_build",
+      "cmd_display": "make -C build -n",
+      "raw_bytes": 156,
+      "rtk_bytes": 156,
+      "rtk_exit": 2,
+      "tkr_bytes": 156
     }
   ]
 }

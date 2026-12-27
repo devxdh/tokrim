@@ -1,7 +1,7 @@
 # JS/TS Test Runners (`bun test` & `node --test`) Benchmark Report
 
-**Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
+**Updated:** 2026-12-27  
+**Environment:** Linux (x86_64), `tkr 1.33.3`, `rtk 1.4.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -12,16 +12,16 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
-| `node-pass` | `node --test /tmp/jstest-sample/pass.test.mjs` | 1,226 B (~307 tok) | 1,224 B (0%) | 25 B (**97%**) |
-| `node-fail` | `node --test /tmp/jstest-sample/fail.test.mjs` | 1,632 B (~408 tok) | 1,636 B (0%) | 721 B (**55%**) |
-| `bun-pass` | `bun test /tmp/jstest-sample/bun_pass.test.js` | 1,233 B (~309 tok) | 70 B (94%) | 83 B (**93%**) |
-| `bun-fail` | `bun test /tmp/jstest-sample/bun_fail.test.js` | 980 B (~245 tok) | 422 B (56%) | 901 B (**8%**) |
+| `node-pass` | `node --test /tmp/jstest-sample/pass.test.mjs` | 1,225 B (~307 tok) | 1,222 B (0%) | 25 B (**97%**) |
+| `node-fail` | `node --test /tmp/jstest-sample/fail.test.mjs` | 1,540 B (~385 tok) | 1,540 B (0%) | 475 B (**69%**) |
+| `bun-pass` | `bun test /tmp/jstest-sample/bun_pass.test.js` | 979 B (~245 tok) | 69 B (92%) | 83 B (**91%**) |
+| `bun-fail` | `bun test /tmp/jstest-sample/bun_fail.test.js` | 988 B (~247 tok) | 249 B (74%) | 270 B (**72%**) |
 
 ---
 
 ## Totals
 
-- **All 4 targets**: Raw 5,071 B (~1,268 tok) → `tkr` 1,730 B (~433 tok) (**65.9%**) | `rtk` 3,352 B (~838 tok) (33.9%)
+- **All 4 targets**: Raw 4,732 B (~1,183 tok) → `tkr` 853 B (~214 tok) (**82.0%**) | `rtk` 3,080 B (~770 tok) (34.9%)
 
 
 
