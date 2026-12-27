@@ -55,7 +55,7 @@ We tested `tkr` against bare commands (`raw`) and telling the agent to filter ou
 **How to read these numbers:**
 - **Byte cuts are not API bills.** A `95.4%` command output cut shrinks terminal text before host truncation (`~10 KB` in Antigravity, `~24–30 KB` in Claude Code) and prompt caching already discount much of the cost.
 - **API evals are small single runs (`runs = 1`).** On `gemini-3.1-flash-lite-preview`, `tkr` beat `prompt_only` on **7/12** tasks and lost on **5** (`p = 0.1698`).
-- **Live sessions depend on workload.** In paired Antigravity runs (`agy 1.6.4`, `k = 3`, `n = 3` tasks/bucket, directional since total USD stayed above `p = 0.05`), **shell-heavy** tasks cut est. USD **11.1–20.3%** (Gem ref) with zero extra turns (`36/36`), while **mixed file-reading** tasks sat inside baseline `raw`-only variance (`+1.6%` / `+2.6%`). Full writeup and limits: [devxdh.github.io/cli-token-savers](https://devxdh.github.io/cli-token-savers/).
+- **Live sessions depend on workload.** In paired Antigravity runs (`agy 1.6.4`, `k = 3`, `n = 3` tasks/bucket, directional since total USD stayed above `p = 0.05`), **shell-heavy** tasks cut est. USD **11.1–20.3%** (Gem ref) with zero extra turns (`36/36`), while **mixed file-reading** tasks sat inside baseline variance (details in [`reports/agents/`](./reports/agents/README.md)). Full writeup and limits: [devxdh.github.io/cli-token-savers](https://devxdh.github.io/cli-token-savers/).
 
 ---
 
