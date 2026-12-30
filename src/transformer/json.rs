@@ -181,6 +181,7 @@ pub fn cap_json_value_with_report(
             0
         };
         let Some((path, orig_len, new_len, keys)) = shrink_heaviest_array(val, excess + reserve)
+            .or_else(|| shrink_longest_string(val, excess + reserve))
         else {
             break;
         };
@@ -301,6 +302,101 @@ fn shrink_heaviest_array(
     let keep = prop_keep.max(1).min(orig_len - 1);
     retain_high_signal_items(arr, keep);
     Some((path_label, orig_len, arr.len(), sample_keys))
+}
+
+/// Fallback for oversized JSON objects whose byte size is dominated by long string
+/// fields (e.g. a 25 KB `gh pr view --json body,reviews` payload) after multi-element
+/// arrays are exhausted. Keeps UTF-8-safe head + tail context and valid JSON.
+fn shrink_longest_string(
+    val: &mut Value,
+    excess_bytes: usize,
+) -> Option<(String, usize, usize, Vec<String>)> {
+    let mut best_len = 512usize;
+    let mut best_path: Vec<PathSeg<'_>> = Vec::new();
+    let mut cur_path: Vec<PathSeg<'_>> = Vec::new();
+    find_longest_string(val, &mut cur_path, &mut best_len, &mut best_path);
+    if best_len <= 512 {
+        return None;
+    }
+    let path_label = format_json_path(&best_path);
+    let owned_path: Vec<OwnedPathSeg> = best_path
+        .into_iter()
+        .map(|seg| match seg {
+            PathSeg::Key(k) => OwnedPathSeg::Key(k.to_string()),
+            PathSeg::Index(i) => OwnedPathSeg::Index(i),
+        })
+        .collect();
+    let target = get_value_at_path_mut(val, &owned_path)?;
+    let Value::String(s) = target else {
+        return None;
+    };
+    let orig_len = s.len();
+    if orig_len <= 512 {
+        return None;
+    }
+    let target_len = orig_len.saturating_sub(excess_bytes).max(256);
+    if target_len + 64 >= orig_len {
+        return None;
+    }
+    let marker_reserve = 48usize;
+    let keep_budget = target_len.saturating_sub(marker_reserve).max(160);
+    let head_budget = (keep_budget * 65) / 100;
+    let tail_budget = keep_budget.saturating_sub(head_budget);
+
+    let mut head_end = head_budget.min(orig_len);
+    while head_end > 0 && !s.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let mut tail_start = orig_len.saturating_sub(tail_budget);
+    while tail_start < orig_len && !s.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    if tail_start <= head_end {
+        return None;
+    }
+    let omitted = tail_start.saturating_sub(head_end);
+    let trimmed = format!(
+        "{}\n... [tkr: {omitted} chars omitted] ...\n{}",
+        &s[..head_end],
+        &s[tail_start..]
+    );
+    if trimmed.len() >= orig_len {
+        return None;
+    }
+    let new_len = trimmed.len();
+    *s = trimmed;
+    Some((path_label, orig_len, new_len, Vec::new()))
+}
+
+fn find_longest_string<'a>(
+    val: &'a Value,
+    cur_path: &mut Vec<PathSeg<'a>>,
+    best_len: &mut usize,
+    best_path: &mut Vec<PathSeg<'a>>,
+) {
+    match val {
+        Value::String(s) => {
+            if s.len() > *best_len {
+                *best_len = s.len();
+                best_path.clone_from(cur_path);
+            }
+        }
+        Value::Array(arr) => {
+            for (i, item) in arr.iter().enumerate() {
+                cur_path.push(PathSeg::Index(i));
+                find_longest_string(item, cur_path, best_len, best_path);
+                cur_path.pop();
+            }
+        }
+        Value::Object(map) => {
+            for (k, child) in map {
+                cur_path.push(PathSeg::Key(k.as_str()));
+                find_longest_string(child, cur_path, best_len, best_path);
+                cur_path.pop();
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Retains `keep` items from `arr`, prioritizing statistical outlier objects (items whose
@@ -705,6 +801,29 @@ fn compact_value(val: &mut Value, profile: JsonProfile) {
                 {
                     compact_embedded_repo(branch_map);
                 }
+                if profile == JsonProfile::GitHub
+                    && key == "statusCheckRollup"
+                    && let Value::Array(ref mut checks) = child
+                {
+                    compact_status_check_rollup(checks);
+                }
+                if profile == JsonProfile::GitLab
+                    && matches!(
+                        key.as_str(),
+                        "author" | "assignee" | "closed_by" | "merged_by"
+                    )
+                    && let Value::Object(ref mut user_map) = child
+                    && user_map.contains_key("username")
+                {
+                    slim_gitlab_user(user_map);
+                }
+                if profile == JsonProfile::GitHub
+                    && matches!(key.as_str(), "author" | "user" | "mergedBy" | "closedBy")
+                    && let Value::Object(ref mut user_map) = child
+                    && user_map.contains_key("login")
+                {
+                    slim_github_user(user_map);
+                }
                 compact_value(&mut child, profile);
                 if profile == JsonProfile::GitHub && is_github_default_noise(&key, &child) {
                     continue;
@@ -798,6 +917,68 @@ fn is_docker_default_noise(key: &str, val: &Value) -> bool {
     }
 }
 
+/// Folds passing/skipped entries in GitHub's `statusCheckRollup` array into a single
+/// summary object while keeping every failing, pending, error, or cancelled check verbatim.
+fn compact_status_check_rollup(checks: &mut Vec<Value>) {
+    if checks.len() < 4 {
+        return;
+    }
+    let mut passed = 0usize;
+    let mut skipped = 0usize;
+    let mut kept = Vec::new();
+    for item in checks.drain(..) {
+        let conclusion = item
+            .get("conclusion")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        let status = item
+            .get("status")
+            .or_else(|| item.get("state"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        if matches!(conclusion.as_str(), "SUCCESS")
+            || (conclusion.is_empty() && status == "SUCCESS")
+        {
+            passed += 1;
+        } else if matches!(conclusion.as_str(), "SKIPPED" | "NEUTRAL") {
+            skipped += 1;
+        } else {
+            kept.push(item);
+        }
+    }
+    if passed > 0 || skipped > 0 {
+        let mut summary = serde_json::Map::new();
+        summary.insert(
+            "_summary".to_string(),
+            Value::String(format!("{passed} passed, {skipped} skipped")),
+        );
+        kept.push(Value::Object(summary));
+    }
+    *checks = kept;
+}
+
+/// Retains only `username` and `name` on verbose GitLab user objects.
+fn slim_gitlab_user(map: &mut serde_json::Map<String, Value>) {
+    let old = std::mem::take(map);
+    for (k, v) in old {
+        if matches!(k.as_str(), "username" | "name") {
+            map.insert(k, v);
+        }
+    }
+}
+
+/// Retains only `login` (and `is_bot` when true) on verbose GitHub user objects.
+fn slim_github_user(map: &mut serde_json::Map<String, Value>) {
+    let old = std::mem::take(map);
+    for (k, v) in old {
+        if k == "login" || (k == "is_bot" && v.as_bool() == Some(true)) {
+            map.insert(k, v);
+        }
+    }
+}
+
 /// Returns true for GitLab API avatar, hypermedia, and duplicate reference keys.
 fn is_gitlab_noise_key(key: &str) -> bool {
     matches!(
@@ -820,12 +1001,20 @@ fn is_gitlab_default_noise(key: &str, val: &Value) -> bool {
             m.get("count").and_then(Value::as_u64) == Some(0)
                 && m.get("completed_count").and_then(Value::as_u64) == Some(0)
         }),
-        "upvotes" | "downvotes" | "user_notes_count" | "merge_requests_count" => {
-            val.as_u64() == Some(0)
-        }
-        "locked" | "imported" | "has_conflicts" | "draft" | "work_in_progress" | "bot" => {
-            val.as_bool() == Some(false)
-        }
+        "upvotes"
+        | "downvotes"
+        | "user_notes_count"
+        | "merge_requests_count"
+        | "blocking_issues_count" => val.as_u64() == Some(0),
+        "locked"
+        | "imported"
+        | "has_conflicts"
+        | "draft"
+        | "work_in_progress"
+        | "bot"
+        | "has_tasks"
+        | "merge_when_pipeline_succeeds"
+        | "squash" => val.as_bool() == Some(false),
         "imported_from" => val.as_str() == Some("none"),
         _ => false,
     }

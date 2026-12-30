@@ -1,7 +1,7 @@
 # Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`) Benchmark Report
 
-**Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
+**Updated:** 2026-12-27  
+**Environment:** Linux (x86_64), `tkr 1.33.3`, `rtk 1.4.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -12,17 +12,17 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
-| `ruff-check` | `ruff check .` | 3,989 B (~998 tok) | 1,087 B (72%) | 503 B (**87%**) |
-| `ruff-format` | `ruff format --check .` | 370 B (~93 tok) | 370 B (0%) | 40 B (**89%**) |
-| `mypy` | `/tmp/py-bench/.venv/bin/mypy app.py utils.py` | 316 B (~79 tok) | 316 B (0%) | 115 B (**63%**) |
-| `pip-list` | `pip list` | 3,320 B (~830 tok) | 2,183 B (34%) | 1,762 B (**46%**) |
-| `uv-dry-run` | `uv pip install --python /tmp/py-bench/.venv/bin/python --dry-run ruff` | 93 B (~24 tok) | 91 B (2%) | 91 B (**2%**) |
+| `ruff-check` | `ruff check .` | 4,428 B (~1,107 tok) | 1,285 B (70%) | 707 B (**84%**) |
+| `ruff-format` | `ruff format --check .` | 728 B (~182 tok) | 728 B (0%) | 40 B (**94%**) |
+| `mypy` | `/tmp/py-bench/.venv/bin/mypy app.py utils.py` | 361 B (~91 tok) | 361 B (0%) | 46 B (**87%**) |
+| `pip-list` | `pip list` | 3,322 B (~831 tok) | 2,185 B (34%) | 1,764 B (**46%**) |
+| `uv-dry-run` | `uv pip install --python /tmp/py-bench/.venv/bin/python --dry-run ruff` | 50 B (~13 tok) | 50 B (0%) | 50 B (**0%**) |
 
 ---
 
 ## Totals
 
-- **All 5 targets**: Raw 8,088 B (~2,022 tok) → `tkr` 2,511 B (~628 tok) (**69.0%**) | `rtk` 4,047 B (~1,012 tok) (50.0%)
+- **All 5 targets**: Raw 8,889 B (~2,223 tok) → `tkr` 2,607 B (~652 tok) (**70.7%**) | `rtk` 4,609 B (~1,153 tok) (48.1%)
 
 
 

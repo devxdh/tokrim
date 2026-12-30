@@ -39,9 +39,14 @@ fn gemini_cli_hook_rewrites_and_installs_cleanly() {
     assert_eq!(code, 0);
     let val: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(val["decision"], "allow");
+    let expected_gemini = if cfg!(windows) {
+        "tkr --hook git status"
+    } else {
+        "TOKRIM_HOOK=1 tkr git status"
+    };
     assert_eq!(
         val["hookSpecificOutput"]["tool_input"]["command"],
-        "TOKRIM_HOOK=1 tkr git status"
+        expected_gemini
     );
 
     let (code_bad, bad_out) = run_hook_bin("gemini", "not json");
@@ -79,10 +84,12 @@ fn copilot_hook_parses_stringified_tool_args_and_installs() {
     let val: Value = serde_json::from_str(&stdout).unwrap();
     // Copilot CLI applies `modifiedArgs` under its own permission policy when omitted.
     assert!(val.get("permissionDecision").is_none(), "{val}");
-    assert_eq!(
-        val["modifiedArgs"]["command"],
+    let expected_copilot = if cfg!(windows) {
+        "tkr --hook cargo test --locked"
+    } else {
         "TOKRIM_HOOK=1 tkr cargo test --locked"
-    );
+    };
+    assert_eq!(val["modifiedArgs"]["command"], expected_copilot);
 
     let home = temp_home("copilot");
     assert!(matches!(
@@ -313,9 +320,23 @@ fn antigravity_hook_binds_conversation_id_and_skips_tiny_noops() {
     assert_eq!(code, 0);
     let val: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(val["decision"], "allow");
-    assert_eq!(
-        val["overwrite"]["CommandLine"],
+    let expected_agy = if cfg!(windows) {
+        "tkr --hook --session conv-42 cargo test --locked 2>&1"
+    } else {
         "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=conv-42 tkr cargo test --locked 2>&1"
+    };
+    assert_eq!(val["overwrite"]["CommandLine"], expected_agy);
+
+    // Explicit PowerShell shell payloads always emit cross-platform `--hook` flags even on Unix.
+    let (code_ps, stdout_ps) = run_hook_bin(
+        "antigravity",
+        r#"{"conversationId":"conv-42","toolCall":{"name":"run_command","args":{"Shell":"powershell","CommandLine":"dotnet build --nologo -v q \"-clp:ErrorsOnly;Summary\" --no-restore"}}}"#,
+    );
+    assert_eq!(code_ps, 0);
+    let val_ps: Value = serde_json::from_str(&stdout_ps).unwrap();
+    assert_eq!(
+        val_ps["overwrite"]["CommandLine"],
+        r#"tkr --hook --session conv-42 dotnet build --nologo -v q "-clp:ErrorsOnly;Summary" --no-restore"#
     );
 
     // Ultra-short low-yield commands skip overwrite so Antigravity's ~18-token notice isn't added.
@@ -327,6 +348,16 @@ fn antigravity_hook_binds_conversation_id_and_skips_tiny_noops() {
     let val2: Value = serde_json::from_str(&stdout2).unwrap();
     assert_eq!(val2["decision"], "allow");
     assert!(val2.get("overwrite").is_none());
+
+    // Narrow single-test cargo invocations also skip overwrite on Antigravity.
+    let (code3, stdout3) = run_hook_bin(
+        "antigravity",
+        r#"{"conversationId":"conv-42","toolCall":{"name":"run_command","args":{"CommandLine":"cargo test --locked --test offline my_specific_test"}}}"#,
+    );
+    assert_eq!(code3, 0);
+    let val3: Value = serde_json::from_str(&stdout3).unwrap();
+    assert_eq!(val3["decision"], "allow");
+    assert!(val3.get("overwrite").is_none());
 }
 
 #[test]

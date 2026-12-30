@@ -1,7 +1,7 @@
 # C/C++ Build & Test (`ninja`, `ctest`) Benchmark Report
 
-**Updated:** 2026-12-21  
-**Environment:** Linux (x86_64), `tkr 1.5.1`, `rtk 1.3.0`  
+**Updated:** 2026-12-27  
+**Environment:** Linux (x86_64), `tkr 1.33.3`, `rtk 1.4.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -12,14 +12,15 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
-| `ninja` | `ninja -C build` | 56 B (~14 tok) | 56 B (0%) | 22 B (**60%**) |
-| `ctest` | `ctest --test-dir build --output-on-failure` | 2,723 B (~681 tok) | 195 B (92%) | 93 B (**96%**) |
+| `ninja` | `ninja -C build` | 56 B (~14 tok) | 56 B (0%) | 56 B (**0%**) |
+| `ctest` | `ctest --test-dir build --output-on-failure` | 2,713 B (~679 tok) | 185 B (93%) | 110 B (**95%**) |
+| `make` | `make -C build -n` | 156 B (~39 tok) | 156 B (0%) | 156 B (**0%**) |
 
 ---
 
 ## Totals
 
-- **All 2 targets**: Raw 2,779 B (~695 tok) → `tkr` 115 B (~29 tok) (**95.9%**) | `rtk` 251 B (~63 tok) (91.0%)
+- **All 3 targets**: Raw 2,925 B (~732 tok) → `tkr` 322 B (~81 tok) (**89.0%**) | `rtk` 397 B (~100 tok) (86.4%)
 
 
 

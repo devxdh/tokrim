@@ -120,3 +120,48 @@ fn repo_map_prunes_noise_dirs_and_respects_byte_budget() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn outline_end_lines_and_constants() {
+    use tokrim::outline::compute_end_lines;
+
+    let rs = "\
+pub const MAX_ITEMS: usize = 10;
+pub static TAGS: &[&str] = &[
+    \"a\",
+    \"b\",
+];
+pub fn alpha() -> i32 {
+    let x = 1;
+    x + 2
+}
+";
+    let mut rs_syms = extract_symbols("rs", rs);
+    compute_end_lines("rs", rs, &mut rs_syms);
+    let max_items = rs_syms.iter().find(|s| s.name == "MAX_ITEMS").unwrap();
+    assert_eq!(max_items.line, 1);
+    assert_eq!(max_items.end_line, 1);
+    let tags = rs_syms.iter().find(|s| s.name == "TAGS").unwrap();
+    assert_eq!(tags.line, 2);
+    assert_eq!(tags.end_line, 5);
+    let alpha = rs_syms.iter().find(|s| s.name == "alpha").unwrap();
+    assert_eq!(alpha.line, 6);
+    assert_eq!(alpha.end_line, 9);
+
+    let py =
+        "DEFAULT_TIMEOUT = 30\n\ndef run():\n    x = 1\n    return x\n\ndef other():\n    pass\n";
+    let mut py_syms = extract_symbols("py", py);
+    compute_end_lines("py", py, &mut py_syms);
+    assert!(py_syms.iter().any(|s| s.name == "DEFAULT_TIMEOUT"));
+    let run = py_syms.iter().find(|s| s.name == "run").unwrap();
+    assert_eq!(run.line, 3);
+    assert_eq!(run.end_line, 5);
+
+    let ts = "export const VERSION = '1.2.3';\nexport const build = (x: number) => {\n  return x + 1;\n};\n";
+    let mut ts_syms = extract_symbols("ts", ts);
+    compute_end_lines("ts", ts, &mut ts_syms);
+    assert!(ts_syms.iter().any(|s| s.name == "VERSION"));
+    let build = ts_syms.iter().find(|s| s.name == "build").unwrap();
+    assert_eq!(build.line, 2);
+    assert_eq!(build.end_line, 4);
+}

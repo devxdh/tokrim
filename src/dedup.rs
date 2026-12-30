@@ -193,6 +193,7 @@ pub fn apply_dedup(cfg: &DedupConfig, input: &DedupInput<'_>) -> DedupOutcome {
         normalized.as_bytes(),
     ]);
     let out_len = normalized.len();
+    let sess_tag = session_tag(&cfg.session_id);
     let key_hash = fnv1a_64_multi(&[
         cfg.session_id.as_bytes(),
         b"\0",
@@ -202,7 +203,7 @@ pub fn apply_dedup(cfg: &DedupConfig, input: &DedupInput<'_>) -> DedupOutcome {
         b"\0",
         args.join("\0").as_bytes(),
     ]);
-    let entry_path = cfg.dir.join(format!("{key_hash:016x}.dedup"));
+    let entry_path = cfg.dir.join(format!("{sess_tag}-{key_hash:016x}.dedup"));
 
     let prev = read_fresh_record(&entry_path, now, cfg.ttl_secs);
     let combined_len = compacted_stdout.len() + compacted_stderr.len();
@@ -256,6 +257,48 @@ pub fn apply_dedup(cfg: &DedupConfig, input: &DedupInput<'_>) -> DedupOutcome {
     outcome
 }
 
+/// Invalidates all cached repeat-run shell snapshots for `session_id` (both direct
+/// `PreToolUse` and `PostToolUse` `post-<session_id>` namespaces) in the default dedup dir.
+/// Called when an agent edits or writes a file so subsequent checks emit fresh output.
+pub fn invalidate_session(session_id: &str) -> usize {
+    if session_id.is_empty() {
+        return 0;
+    }
+    let dir = spill::resolve_spill_dir().join("dedup");
+    invalidate_session_in_dir(&dir, session_id)
+}
+
+/// Same as [`invalidate_session`], operating on an explicit `dir` (for offline tests).
+pub fn invalidate_session_in_dir(dir: &Path, session_id: &str) -> usize {
+    if session_id.is_empty() {
+        return 0;
+    }
+    let p1 = format!("{}-", session_tag(session_id));
+    let p2 = format!("{}-", session_tag(&format!("post-{session_id}")));
+    let Ok(rd) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in rd.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if name_str.ends_with(".dedup")
+            && (name_str.starts_with(&p1) || name_str.starts_with(&p2))
+            && fs::remove_file(entry.path()).is_ok()
+        {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn session_tag(session_id: &str) -> String {
+    let h = fnv1a_64_multi(&[session_id.as_bytes()]);
+    format!("{:08x}", (h & 0xffff_ffff) as u32)
+}
+
 fn combine_streams(stdout: &[u8], stderr: &[u8]) -> String {
     let mut out = String::with_capacity(stdout.len() + stderr.len() + 1);
     if !stdout.is_empty() {
@@ -270,13 +313,42 @@ fn combine_streams(stdout: &[u8], stderr: &[u8]) -> String {
     out
 }
 
-/// Strips volatile numeric timing tokens (`0.42s`, `12ms`, `12.34ms`) strictly for
-/// repeat-run comparison so identical test/build runs match across clock jitter.
+/// Strips volatile numeric timing tokens (`0.42s`, `12ms`, `12.34ms`), ephemeral
+/// test-harness temp paths (`/tmp/foo-<pid>-<rand>/`), and Rust test panic thread IDs
+/// (`thread '...' (12345) panicked`) strictly for repeat-run hash/delta comparison so
+/// identical test/build runs match across clock jitter and random temp directories.
 pub fn normalize_volatile_timings(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let bytes = input.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
+        // Normalize volatile `/tmp/<name>-<id>/` (or `\\Temp\\<name>-<id>\\`) segments
+        // written by test binaries printing created/removed temp paths.
+        if (bytes[i..].starts_with(b"/tmp/")
+            || bytes[i..].starts_with(b"\\Temp\\")
+            || bytes[i..].starts_with(b"/Temp/"))
+            && let Some(end) = find_volatile_tmp_segment_end(bytes, i)
+        {
+            let prefix_len = if bytes[i..].starts_with(b"/tmp/") {
+                5
+            } else {
+                6
+            };
+            out.push_str(&input[i..i + prefix_len]);
+            out.push_str("<TMP>");
+            i = end;
+            continue;
+        }
+        // Normalize Rust panic thread IDs: `) panicked at` preceded by ` (<digits>`.
+        if bytes[i..].starts_with(b" (")
+            && let Some(close_rel) = bytes[i + 2..].iter().position(|&b| !b.is_ascii_digit())
+            && close_rel > 0
+            && bytes[i + 2 + close_rel..].starts_with(b") panicked")
+        {
+            out.push_str(" (<TID>) panicked");
+            i += 2 + close_rel + b") panicked".len();
+            continue;
+        }
         if bytes[i].is_ascii_digit() {
             let start = i;
             while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
@@ -309,6 +381,40 @@ pub fn normalize_volatile_timings(input: &str) -> String {
         i += ch.len_utf8();
     }
     out
+}
+
+/// Returns the byte index ending the first path component after `/tmp/` (or `\Temp\`)
+/// when that component contains a volatile numeric/hex suffix (`>= 4` digits or hex chars
+/// following `-` or `_`, e.g. `tokrim-opencode-upgrade-45263-2538245276750798979`).
+fn find_volatile_tmp_segment_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let prefix_len = if bytes[start..].starts_with(b"/tmp/") {
+        5
+    } else {
+        6
+    };
+    let seg_start = start + prefix_len;
+    let mut end = seg_start;
+    while end < bytes.len()
+        && !matches!(
+            bytes[end],
+            b'/' | b'\\' | b' ' | b'\t' | b'\r' | b'\n' | b')' | b']' | b'\'' | b'"'
+        )
+    {
+        end += 1;
+    }
+    if end == seg_start {
+        return None;
+    }
+    let seg = &bytes[seg_start..end];
+    // Require a `-`/`_` followed by an id suffix containing at least 4 hex digits and >= 1 digit.
+    let split = seg.iter().position(|&b| b == b'-' || b == b'_')?;
+    let suffix = &seg[split + 1..];
+    let has_volatile = suffix.split(|&b| b == b'-' || b == b'_').any(|part| {
+        part.len() >= 4
+            && part.iter().all(|b| b.is_ascii_hexdigit())
+            && part.iter().any(|b| b.is_ascii_digit())
+    });
+    has_volatile.then_some(end)
 }
 
 /// Builds a compact line-set delta showing removed/added lines relative to the previous snapshot.

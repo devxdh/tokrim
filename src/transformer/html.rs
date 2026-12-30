@@ -9,6 +9,7 @@ use memchr::memchr;
 
 use crate::transformer::{
     TransformContext, TransformResult, Transformer, collapse_blank_lines_preserving_fences,
+    is_closing_fence, opening_fence,
 };
 
 mod entities;
@@ -233,6 +234,18 @@ impl HtmlScanState {
                 self.cell_is_header = tag_name == "th";
                 self.cell_buf.clear();
             }
+            "dt" => {
+                ensure_newline(&mut self.out);
+            }
+            "dd" => {
+                if !self.out.is_empty()
+                    && !self.out.ends_with('\n')
+                    && !self.out.ends_with(": ")
+                    && !self.out.ends_with(' ')
+                {
+                    self.out.push_str(": ");
+                }
+            }
             "p" | "br" | "div" | "section" => {
                 if self.in_cell {
                     if !self.cell_buf.ends_with(' ') && !self.cell_buf.is_empty() {
@@ -279,10 +292,10 @@ impl HtmlScanState {
                         (max_run + 1).max(3)
                     })
                     .unwrap_or(3);
-                if let Some(start) = fence_start {
-                    for _ in 3..fence_len {
-                        self.out.insert(start, '`');
-                    }
+                if let Some(start) = fence_start
+                    && fence_len > 3
+                {
+                    self.out.insert_str(start, &"`".repeat(fence_len - 3));
                 }
                 ensure_newline(&mut self.out);
                 for _ in 0..fence_len {
@@ -332,7 +345,9 @@ impl HtmlScanState {
                     self.row_has_header = false;
                 }
             }
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "div" if !self.in_cell => {
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "div" | "dt" | "dd"
+                if !self.in_cell =>
+            {
                 ensure_newline(&mut self.out);
             }
             "a" => {
@@ -592,30 +607,20 @@ fn strip_doc_ui_chrome(md: &str) -> String {
     let mut fence: Option<(char, usize)> = None;
     for line in md.lines() {
         let trimmed = line.trim();
+        let leading = line.trim_start();
         if let Some((fence_ch, fence_len)) = fence {
             out.push_str(line);
             out.push('\n');
-            let close_len = line
-                .trim_start()
-                .chars()
-                .take_while(|&c| c == fence_ch)
-                .count();
-            if close_len >= fence_len && line.trim_start()[close_len..].trim().is_empty() {
+            if is_closing_fence(leading, fence_ch, fence_len) {
                 fence = None;
             }
             continue;
         }
-        let leading = line.trim_start();
-        let ch = leading.chars().next();
-        if matches!(ch, Some('`' | '~')) {
-            let ch = ch.unwrap();
-            let fence_len = leading.chars().take_while(|&c| c == ch).count();
-            if fence_len >= 3 {
-                fence = Some((ch, fence_len));
-                out.push_str(line);
-                out.push('\n');
-                continue;
-            }
+        if let Some(opened) = opening_fence(leading) {
+            fence = Some(opened);
+            out.push_str(line);
+            out.push('\n');
+            continue;
         }
         if fence.is_none() {
             if matches!(

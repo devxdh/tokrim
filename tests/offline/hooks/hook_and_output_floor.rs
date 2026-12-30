@@ -248,4 +248,33 @@ fn min_bytes_env_override_respects_floor() {
         "floor bypassed redaction: {stdout:?}"
     );
     assert!(!stdout.contains(token), "floor leaked token: {stdout:?}");
+
+    // Under TOKRIM_MIN_BYTES floor, JSON with an unterminated PEM block must stay valid JSON.
+    let json_pem = r#"{"msg":"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAtruncated"}"#;
+    let mut child = Command::new(bin)
+        .args(["pipe", "--json"])
+        .env("TOKRIM_MIN_BYTES", "10000")
+        .env("TOKRIM_REDACT", "1")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn tkr pipe --json");
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(json_pem.as_bytes())
+            .unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).is_ok(),
+        "TOKRIM_MIN_BYTES floor produced invalid JSON: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
 }

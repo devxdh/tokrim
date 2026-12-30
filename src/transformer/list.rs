@@ -158,10 +158,15 @@ fn compact_table(text: &str) -> String {
 
 /// Formats `glab` tab-separated lists while dropping duplicate `Name == Tag` or
 /// `!id` prefixes (`!4785 | group/proj!4785`), verbose `"about "` age prefixes, and
-/// shortening relative ages (`2 days ago` -> `2d ago`).
+/// shortening relative ages (`2 days ago` -> `2d ago`). Uses `\t` delimiters so
+/// rows never grow wider than upstream output.
 fn compact_glab_table(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+    let mut rows: Vec<Vec<String>> = Vec::new();
     for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || (trimmed.starts_with("Showing ") && trimmed.contains(" on ")) {
+            continue;
+        }
         let mut cols: Vec<String> = line
             .split('\t')
             .map(str::trim)
@@ -174,9 +179,37 @@ fn compact_glab_table(text: &str) -> String {
             cols.remove(0);
         }
         if !cols.is_empty() {
-            out.push_str(&cols.join(" | "));
-            out.push('\n');
+            rows.push(cols);
         }
+    }
+
+    // Factor a shared `group/project!` or `group/project#` prefix across >= 3 rows.
+    let mut out = String::with_capacity(text.len());
+    if rows.len() >= 3
+        && let Some(prefix) = rows[0].first().and_then(|first_col| {
+            let sep_pos = first_col.rfind(['!', '#'])?;
+            let p = &first_col[..=sep_pos];
+            (p.len() >= 4
+                && p.contains('/')
+                && rows
+                    .iter()
+                    .all(|r| r.first().is_some_and(|c| c.starts_with(p))))
+            .then(|| p.to_string())
+        })
+    {
+        let prefix_len = prefix.len();
+        out.push_str(&format!("({prefix})\n"));
+        for r in &mut rows {
+            if let Some(c0) = r.first_mut() {
+                let rest = c0[prefix_len..].to_string();
+                *c0 = rest;
+            }
+        }
+    }
+
+    for cols in rows {
+        out.push_str(&cols.join("\t"));
+        out.push('\n');
     }
     out
 }
@@ -247,7 +280,7 @@ fn compact_whitespace_table(text: &str) -> String {
                 attention.push(row);
             }
         }
-        if healthy >= 6 {
+        if healthy >= 4 {
             let mut out = String::new();
             if !attention.is_empty() {
                 out.push_str(&header.join(" | "));
@@ -264,13 +297,24 @@ fn compact_whitespace_table(text: &str) -> String {
 
     // Detect `kubectl events` table (`LAST SEEN | TYPE | REASON | OBJECT | MESSAGE`).
     if header.contains(&"REASON") && header.contains(&"MESSAGE") {
+        let type_i = header.iter().position(|&c| c == "TYPE");
+        let reason_i = header.iter().position(|&c| c == "REASON");
+        let msg_i = header.iter().position(|&c| c == "MESSAGE");
         let mut out = String::with_capacity(text.len() / 2);
         out.push_str(&header.join(" | "));
         out.push('\n');
         let mut groups: Vec<(String, String, usize)> = Vec::new();
         for row in &lines[1..] {
             let age = row.first().copied().unwrap_or("");
-            let key = if row.len() > 1 {
+            let is_normal = type_i.and_then(|i| row.get(i)).copied() == Some("Normal");
+            // Keep Warning/Error events exact; normalize volatile pod suffixes on Normal events.
+            let key = if is_normal
+                && let (Some(ri), Some(mi)) = (reason_i, msg_i)
+                && let (Some(reason), Some(msg)) = (row.get(ri), row.get(mi))
+            {
+                let norm_msg = crate::transformer::normalize_diag_signature(msg);
+                format!("Normal | {reason} | {norm_msg}")
+            } else if row.len() > 1 {
                 row[1..].join(" | ")
             } else {
                 row.join(" | ")
@@ -289,6 +333,37 @@ fn compact_whitespace_table(text: &str) -> String {
             }
         }
         return out;
+    }
+
+    // Detect `kubectl api-resources` table (`NAME | SHORTNAMES | APIVERSION | NAMESPACED | KIND`).
+    if header.contains(&"APIVERSION")
+        && header.contains(&"KIND")
+        && let (Some(name_i), Some(ver_i)) = (
+            header.iter().position(|&c| c == "NAME"),
+            header.iter().position(|&c| c == "APIVERSION"),
+        )
+        && lines.len() >= 6
+    {
+        let mut by_ver: Vec<(String, Vec<String>)> = Vec::new();
+        for row in &lines[1..] {
+            let name = row.get(name_i).copied().unwrap_or("");
+            let ver = row.get(ver_i).copied().unwrap_or("?");
+            if name.is_empty() {
+                continue;
+            }
+            if let Some((_, names)) = by_ver.iter_mut().find(|(v, _)| v == ver) {
+                names.push(name.to_string());
+            } else {
+                by_ver.push((ver.to_string(), vec![name.to_string()]));
+            }
+        }
+        if by_ver.len() * 2 <= lines.len() {
+            let mut out = String::with_capacity(text.len() / 2);
+            for (ver, names) in by_ver {
+                out.push_str(&format!("{ver}: {}\n", names.join(", ")));
+            }
+            return out;
+        }
     }
 
     let mut out = String::with_capacity(text.len());

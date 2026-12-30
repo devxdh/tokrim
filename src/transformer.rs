@@ -185,7 +185,7 @@ pub fn apply_pipeline_with_pointer(
             && raw.len() < floor
         {
             return PipelineOutput {
-                bytes: redact_low_roi_bytes(raw),
+                bytes: redact_low_roi_bytes(pipeline, raw),
                 spilled: false,
                 stderr_pointer: None,
             };
@@ -209,7 +209,7 @@ pub fn apply_pipeline_with_pointer(
             || (!is_test_runner && saved < 64 && raw.len() < 4_096);
         if low_roi {
             return PipelineOutput {
-                bytes: redact_low_roi_bytes(raw),
+                bytes: redact_low_roi_bytes(pipeline, raw),
                 spilled: false,
                 stderr_pointer: None,
             };
@@ -278,14 +278,24 @@ fn is_clean_pass_summary(out: &[u8]) -> bool {
 }
 
 /// Redacts credentials even when a transformation is discarded by the low-ROI raw fallback.
-fn redact_low_roi_bytes(raw: Vec<u8>) -> Vec<u8> {
+/// Preserves the valid-JSON `stdout` invariant: if redacting a `Pipeline::Json(_)` payload
+/// would produce invalid JSON (e.g., an unterminated PEM block redacted to EOF), keeps `raw`.
+fn redact_low_roi_bytes(pipeline: crate::router::Pipeline, raw: Vec<u8>) -> Vec<u8> {
     if !redact::is_enabled() {
         return raw;
     }
     match std::str::from_utf8(&raw) {
         Ok(text) => match redact::redact_secrets(text) {
             std::borrow::Cow::Borrowed(_) => raw,
-            std::borrow::Cow::Owned(redacted) => redacted.into_bytes(),
+            std::borrow::Cow::Owned(redacted) => {
+                let bytes = redacted.into_bytes();
+                if matches!(pipeline, crate::router::Pipeline::Json(_))
+                    && serde_json::from_slice::<serde_json::Value>(&bytes).is_err()
+                {
+                    return raw;
+                }
+                bytes
+            }
         },
         Err(_) => raw,
     }
@@ -301,22 +311,20 @@ pub(crate) fn collapse_blank_lines_preserving_fences(input: &str) -> String {
     for raw_line in input.split_inclusive('\n') {
         let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
         let line = line.strip_suffix('\r').unwrap_or(line);
+        let trimmed_start = line.trim_start();
         if let Some((fence_ch, fence_len)) = fence {
             out.push_str(line);
             out.push('\n');
-            let trimmed = line.trim_start();
-            let close_len = trimmed.chars().take_while(|&c| c == fence_ch).count();
-            if close_len >= fence_len && trimmed[close_len..].trim().is_empty() {
+            if is_closing_fence(trimmed_start, fence_ch, fence_len) {
                 fence = None;
             }
             blank_run = 0;
             continue;
         }
-        let trimmed_start = line.trim_start();
-        if let Some((fence_ch, fence_len)) = opening_fence(trimmed_start) {
+        if let Some(opened) = opening_fence(trimmed_start) {
             out.push_str(line);
             out.push('\n');
-            fence = Some((fence_ch, fence_len));
+            fence = Some(opened);
             blank_run = 0;
             continue;
         }
@@ -345,13 +353,28 @@ pub(crate) fn collapse_blank_lines_preserving_fences(input: &str) -> String {
     out
 }
 
-fn opening_fence(trimmed: &str) -> Option<(char, usize)> {
+/// Returns `(fence_char, fence_len)` when `trimmed` opens a CommonMark fenced code block.
+/// Rejects backtick fences whose info string contains another backtick (e.g. inline `` ```foo``` ``).
+pub(crate) fn opening_fence(trimmed: &str) -> Option<(char, usize)> {
     let ch = trimmed.chars().next()?;
     if ch != '`' && ch != '~' {
         return None;
     }
     let len = trimmed.chars().take_while(|&c| c == ch).count();
-    (len >= 3).then_some((ch, len))
+    if len < 3 {
+        return None;
+    }
+    let info = trimmed[len..].trim_end_matches(['\r', '\n']);
+    if ch == '`' && info.contains('`') {
+        return None;
+    }
+    Some((ch, len))
+}
+
+/// Returns `true` when `trimmed` closes an active CommonMark fenced code block.
+pub(crate) fn is_closing_fence(trimmed: &str, fence_ch: char, fence_len: usize) -> bool {
+    let close_len = trimmed.chars().take_while(|&c| c == fence_ch).count();
+    close_len >= fence_len && trimmed[close_len..].trim().is_empty()
 }
 
 /// Collapses runs of multiple blank lines into at most one blank line and trims trailing spaces.

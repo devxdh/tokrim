@@ -34,12 +34,12 @@ pub struct SpillConfig {
     pub cap_utf8_on_overflow: bool,
 }
 
-/// Resolves the output byte budget from `TOKRIM_MAX_BYTES` (default `20_480`).
+/// Resolves the output byte budget from `TOKRIM_MAX_BYTES` (default `16_384`).
 pub fn default_max_output_bytes() -> usize {
     std::env::var("TOKRIM_MAX_BYTES")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(20_480)
+        .unwrap_or(16_384)
 }
 
 impl Default for SpillConfig {

@@ -2,7 +2,7 @@
   "tool_group": "recall",
   "provider": "gemini",
   "model": "gemini-3.1-flash-lite-preview",
-  "tkr_version": "tkr 1.27.0",
+  "tkr_version": "tkr 1.33.0",
   "rtk_version": "rtk 1.4.0",
   "results": [
     {
@@ -10,125 +10,18 @@
       "title": "Forced .raw Recall & Fact-Check (local JSON payload)",
       "tool_group": "recall",
       "modes": {
-        "tkr": {
-          "mode": "tkr",
-          "turns": 2,
-          "elapsed_s": 1.66,
-          "prompt_tokens": 6828,
-          "candidate_tokens": 95,
-          "thought_tokens": 0,
-          "total_tokens": 6923,
-          "shell_call_count": 1,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 0,
-          "raw_spill_greps": 0,
-          "read_calls": 0,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 35887,
-          "iso_out_bytes": 20522,
-          "iso_cut_pct": 42.8,
-          "missing_facts": [],
-          "facts_passed": 3,
-          "facts_total": 3,
-          "shell_calls": [
-            {
-              "command": "curl -sL file:///tmp/tkr_recall_fixture.json",
-              "executed": "tkr curl -sL file:///tmp/tkr_recall_fixture.json",
-              "exit_code": 0,
-              "raw_bytes": 35887,
-              "out_bytes": 20522,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [],
-          "read_trace": [],
-          "final_answer_preview": "The record with an `error_code` starting with `ERR_MIDDLE_NEEDLE_` is:\n\n*   **index**: 147\n*   **error_code**: `ERR_MIDDLE_NEEDLE_742`\n*   **reason**: `checksum_mismatch`",
-          "run_count": 3,
-          "min_tokens": 6919,
-          "max_tokens": 6923,
-          "token_samples": [
-            6923,
-            6923,
-            6919
-          ]
-        },
-        "raw": {
-          "mode": "raw",
-          "turns": 4,
-          "elapsed_s": 4.28,
-          "prompt_tokens": 21242,
-          "candidate_tokens": 171,
-          "thought_tokens": 0,
-          "total_tokens": 21413,
-          "shell_call_count": 1,
-          "repeated_shell_calls": 0,
-          "failed_shell_calls": 0,
-          "harness_spills": 1,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 1,
-          "raw_spill_greps": 0,
-          "read_calls": 1,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 35887,
-          "iso_out_bytes": 35887,
-          "iso_cut_pct": 0.0,
-          "missing_facts": [],
-          "facts_passed": 3,
-          "facts_total": 3,
-          "shell_calls": [
-            {
-              "command": "curl -sL file:///tmp/tkr_recall_fixture.json",
-              "executed": "curl -sL file:///tmp/tkr_recall_fixture.json",
-              "exit_code": 0,
-              "raw_bytes": 35887,
-              "out_bytes": 35887,
-              "repeated": false,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [
-            {
-              "path": "/tmp/tkr_recall_fixture.json",
-              "pattern": "ERR_MIDDLE_NEEDLE_",
-              "is_raw_spill": false,
-              "result_bytes": 49
-            }
-          ],
-          "read_trace": [
-            {
-              "path": "/tmp/tkr_recall_fixture.json",
-              "start_line": 885,
-              "end_line": 895,
-              "is_raw_spill": false,
-              "result_bytes": 323
-            }
-          ],
-          "final_answer_preview": "The record with the `error_code` starting with `ERR_MIDDLE_NEEDLE_` is:\n\n*   **index**: 147\n*   **error_code**: ERR_MIDDLE_NEEDLE_742\n*   **reason**: checksum_mismatch",
-          "run_count": 3,
-          "min_tokens": 21410,
-          "max_tokens": 21490,
-          "token_samples": [
-            21490,
-            21413,
-            21410
-          ]
-        },
         "rtk": {
           "mode": "rtk",
           "turns": 4,
-          "elapsed_s": 94.31,
-          "prompt_tokens": 21404,
+          "elapsed_s": 4.71,
+          "prompt_tokens": 21401,
           "candidate_tokens": 171,
           "thought_tokens": 0,
-          "total_tokens": 21575,
+          "total_tokens": 21572,
+          "cached_tokens": 4061,
+          "cache_read_tokens": 4061,
+          "cache_write_tokens": 0,
+          "uncached_input_tokens": 17340,
           "shell_call_count": 1,
           "repeated_shell_calls": 0,
           "failed_shell_calls": 0,
@@ -174,15 +67,110 @@
               "result_bytes": 323
             }
           ],
-          "final_answer_preview": "The record with the `error_code` starting with `ERR_MIDDLE_NEEDLE_` is:\n\n*   **index**: 147\n*   **error_code**: ERR_MIDDLE_NEEDLE_742\n*   **reason**: checksum_mismatch",
-          "run_count": 3,
-          "min_tokens": 21575,
-          "max_tokens": 21578,
-          "token_samples": [
-            21578,
-            21575,
-            21575
-          ]
+          "final_answer_preview": "The record with an `error_code` starting with `ERR_MIDDLE_NEEDLE_` is:\n\n*   **index**: 147\n*   **error_code**: ERR_MIDDLE_NEEDLE_742\n*   **reason**: checksum_mismatch"
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 4,
+          "elapsed_s": 4.91,
+          "prompt_tokens": 21239,
+          "candidate_tokens": 171,
+          "thought_tokens": 0,
+          "total_tokens": 21410,
+          "cached_tokens": 4058,
+          "cache_read_tokens": 4058,
+          "cache_write_tokens": 0,
+          "uncached_input_tokens": 17181,
+          "shell_call_count": 1,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 1,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 1,
+          "raw_spill_greps": 0,
+          "read_calls": 1,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 35887,
+          "iso_out_bytes": 35887,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "curl -sL file:///tmp/tkr_recall_fixture.json",
+              "executed": "curl -sL file:///tmp/tkr_recall_fixture.json",
+              "exit_code": 0,
+              "raw_bytes": 35887,
+              "out_bytes": 35887,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [
+            {
+              "path": "/tmp/tkr_recall_fixture.json",
+              "pattern": "ERR_MIDDLE_NEEDLE_",
+              "is_raw_spill": false,
+              "result_bytes": 49
+            }
+          ],
+          "read_trace": [
+            {
+              "path": "/tmp/tkr_recall_fixture.json",
+              "start_line": 885,
+              "end_line": 895,
+              "is_raw_spill": false,
+              "result_bytes": 323
+            }
+          ],
+          "final_answer_preview": "The record with an `error_code` starting with `ERR_MIDDLE_NEEDLE_` is:\n\n*   **index**: 147\n*   **error_code**: ERR_MIDDLE_NEEDLE_742\n*   **reason**: checksum_mismatch"
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 2,
+          "elapsed_s": 9.64,
+          "prompt_tokens": 2797,
+          "candidate_tokens": 95,
+          "thought_tokens": 0,
+          "total_tokens": 2892,
+          "cached_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "uncached_input_tokens": 2797,
+          "shell_call_count": 1,
+          "repeated_shell_calls": 0,
+          "failed_shell_calls": 0,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 35887,
+          "iso_out_bytes": 6284,
+          "iso_cut_pct": 82.5,
+          "missing_facts": [],
+          "facts_passed": 3,
+          "facts_total": 3,
+          "shell_calls": [
+            {
+              "command": "curl -sL file:///tmp/tkr_recall_fixture.json",
+              "executed": "tkr curl -sL file:///tmp/tkr_recall_fixture.json",
+              "exit_code": 0,
+              "raw_bytes": 35887,
+              "out_bytes": 6284,
+              "repeated": false,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The record with an `error_code` starting with `ERR_MIDDLE_NEEDLE_` was found in the output:\n\n*   **index**: 147\n*   **error_code**: ERR_MIDDLE_NEEDLE_742\n*   **reason**: checksum_mismatch"
         }
       }
     }

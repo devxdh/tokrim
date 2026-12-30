@@ -262,6 +262,9 @@ fn init_hook_installs_agy_plugin_and_merges_claude_settings_safely() {
             || hooks_json.contains("tkr.exe hook antigravity")
             || hooks_json.contains("tkr.exe\\\" hook antigravity")
     );
+    assert!(hooks_json.contains("agy-post"), "{hooks_json}");
+    assert!(hooks_json.contains("agy-post-invalidate"), "{hooks_json}");
+    assert!(!hooks_json.contains("agy-post-read"), "{hooks_json}");
     assert_eq!(
         apply_hook(&tmp, AgentTarget::Agy, false).unwrap(),
         InitOutcome::AlreadyPresent(tmp.join(".gemini/config/plugins/tokrim/hooks.json"))
@@ -420,10 +423,26 @@ fn spill_respects_cap_utf8_on_overflow_false() {
 
 #[test]
 fn resolve_tkr_hook_command_formats_valid_command_cross_platform() {
-    use tokrim::init::{is_tkr_in_noninteractive_shell, resolve_tkr_hook_command};
+    use tokrim::init::{
+        format_hook_command, is_tkr_in_noninteractive_shell, resolve_tkr_hook_command,
+    };
 
     let cmd = resolve_tkr_hook_command("antigravity");
     assert!(cmd.ends_with(" hook antigravity"));
+    // Windows paths must never double backslashes into `\\`.
+    assert_eq!(
+        format_hook_command(r"C:\Users\dev\.cargo\bin\tkr.exe", "antigravity", true),
+        r"C:\Users\dev\.cargo\bin\tkr.exe hook antigravity"
+    );
+    assert_eq!(
+        format_hook_command(r"C:\Program Files\tokrim\tkr.exe", "antigravity", true),
+        r#""C:\Program Files\tokrim\tkr.exe" hook antigravity"#
+    );
+    // Unix paths with spaces or `$` remain quoted and escaped.
+    assert_eq!(
+        format_hook_command("/opt/my tools/tkr", "claude", false),
+        r#""/opt/my tools/tkr" hook claude"#
+    );
     // Verify the non-interactive shell check runs cleanly without panicking.
     let _ = is_tkr_in_noninteractive_shell();
 }
@@ -790,8 +809,15 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
         InitOutcome::AlreadyPresent(_)
     ));
     let oc_plugin = fs::read_to_string(dir.join(".config/opencode/plugins/tokrim.ts")).unwrap();
+    assert!(oc_plugin.contains("id: \"tokrim\""));
+    assert!(oc_plugin.contains("async setup(ctx: any)"));
+    assert!(oc_plugin.contains("ctx.tool.hook(\"execute.before\""));
+    assert!(oc_plugin.contains("event?.tool !== \"shell\""));
+    assert!(oc_plugin.contains("event.input = { ...event.input, command: rewritten };"));
+    assert!(oc_plugin.contains("async server()"));
     assert!(oc_plugin.contains("tool.execute.before"));
     assert!(oc_plugin.contains("\"rewrite\""));
+    assert!(!oc_plugin.contains("TokrimPlugin"));
 
     // Slim rules automatically activate once a hook/plugin is installed.
     apply_to_target(&dir, AgentTarget::Cursor, false).unwrap();
@@ -1086,6 +1112,53 @@ test result: FAILED. 10 passed; 2 failed; finished in 0.42s\n";
         other => panic!("expected Delta, got {other:?}"),
     }
 
+    // Session invalidation clears sess-a (and post-sess-a) while leaving sess-b intact.
+    let removed = tokrim::dedup::invalidate_session_in_dir(&dir, "sess-a");
+    assert!(removed >= 1, "expected >=1 removed dedup file for sess-a");
+    let after_inv_a = apply_dedup(
+        &cfg_a,
+        &DedupInput {
+            compacted_stdout: out2.as_bytes(),
+            ..mk(b"")
+        },
+    );
+    assert_eq!(after_inv_a, DedupOutcome::Full);
+    let after_inv_b = apply_dedup(&cfg_b, &mk(out1.as_bytes()));
+    assert!(matches!(after_inv_b, DedupOutcome::Unchanged { .. }));
+
+    // Volatile test-harness temp paths & panic thread IDs collapse to Unchanged (not Delta).
+    let v1 = "thread 'tools::foo' (44521) panicked at tests/foo.rs:10:5\n\
+              [hook] configured opencode (/tmp/tokrim-opencode-upgrade-45263-2538245276750798979/.config/opencode/plugins/tokrim.ts)\n\
+              [removed] powershell completions (/tmp/tkr-test-init-remove-pwsh-9286f83ec5a5293c/.config/powershell/profile.ps1)\n"
+        .repeat(3);
+    let v2 = "thread 'tools::foo' (99812) panicked at tests/foo.rs:10:5\n\
+              [hook] configured opencode (/tmp/tokrim-opencode-upgrade-55109-9988776655443322110/.config/opencode/plugins/tokrim.ts)\n\
+              [removed] powershell completions (/tmp/tkr-test-init-remove-pwsh-abcdef0123456789/.config/powershell/profile.ps1)\n"
+        .repeat(3);
+    assert_eq!(
+        apply_dedup(
+            &cfg_a,
+            &DedupInput {
+                compacted_stdout: v1.as_bytes(),
+                ..mk(b"")
+            }
+        ),
+        DedupOutcome::Full
+    );
+    assert!(
+        matches!(
+            apply_dedup(
+                &cfg_a,
+                &DedupInput {
+                    compacted_stdout: v2.as_bytes(),
+                    ..mk(b"")
+                }
+            ),
+            DedupOutcome::Unchanged { .. }
+        ),
+        "volatile temp paths and thread IDs should collapse to Unchanged"
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1372,4 +1445,135 @@ fn pi_init_rules_extension_dry_run_idempotency_and_remove() {
     assert!(!ext_path.exists());
 
     let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn init_remove_cleans_powershell_completions_block_with_crlf() {
+    use std::process::Command;
+
+    let home = crate::common::temp_dir("init-remove-pwsh");
+    let prof = if cfg!(windows) {
+        home.join("Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1")
+    } else {
+        home.join(".config/powershell/Microsoft.PowerShell_profile.ps1")
+    };
+    fs::create_dir_all(prof.parent().unwrap()).unwrap();
+    let original = "# user header\r\n\r\n# >>> tokrim completions >>>\r\nRegister-ArgumentCompleter -Native -CommandName tkr -ScriptBlock {}\r\n# <<< tokrim completions <<<\r\n\r\n# user footer\r\n";
+    fs::write(&prof, original).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    // Single-agent remove leaves shared shell completions alone.
+    let st_single = Command::new(bin)
+        .args(["init", "--agy", "--remove"])
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env_remove("PROFILE")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .status()
+        .unwrap();
+    assert!(st_single.success());
+    assert!(
+        fs::read_to_string(&prof)
+            .unwrap()
+            .contains("# >>> tokrim completions >>>")
+    );
+
+    // Full `tkr init --remove` strips the tagged block cleanly while keeping user lines.
+    let st_all = Command::new(bin)
+        .args(["init", "--remove"])
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env_remove("PROFILE")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .status()
+        .unwrap();
+    assert!(st_all.success());
+    let after = fs::read_to_string(&prof).unwrap();
+    assert!(
+        !after.contains("# >>> tokrim completions >>>"),
+        "block remained:\n{after}"
+    );
+    assert!(
+        !after.contains("# <<< tokrim completions <<<"),
+        "end marker remained:\n{after}"
+    );
+    assert!(after.contains("# user header"), "header lost:\n{after}");
+    assert!(after.contains("# user footer"), "footer lost:\n{after}");
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn opencode_plugin_upgrades_legacy_v1_via_apply_and_upgrade_existing() {
+    use std::process::Command;
+    use tokrim::init::{AgentTarget, InitOutcome, apply_hook, is_target_tokrim_configured};
+
+    let dir = std::env::temp_dir().join(format!(
+        "tokrim-opencode-upgrade-{}-{}",
+        std::process::id(),
+        fastrand::u64(..)
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    let plugin_path = dir.join(".config/opencode/plugins/tokrim.ts");
+    let rules_path = dir.join(".config/opencode/AGENTS.md");
+    fs::create_dir_all(plugin_path.parent().unwrap()).unwrap();
+
+    fs::write(
+        &plugin_path,
+        r#"// Auto-generated by `tkr init --opencode --hook`.
+export const TokrimPlugin = async () => ({
+  "tool.execute.before": async (input: any, output: any) => {
+    if (input?.tool !== "bash") return;
+  },
+});
+export default TokrimPlugin;
+"#,
+    )
+    .unwrap();
+    fs::write(
+        &rules_path,
+        "<!-- tokrim:start version=1.14.1 -->\n## Token-Saving CLI & Web Rules\n<!-- tokrim:end -->\n",
+    )
+    .unwrap();
+
+    assert!(matches!(
+        apply_hook(&dir, AgentTarget::OpenCode, true).unwrap(),
+        InitOutcome::WouldModify(_)
+    ));
+    assert!(is_target_tokrim_configured(&dir, AgentTarget::OpenCode));
+
+    let status = Command::new(env!("CARGO_BIN_EXE_tkr"))
+        .args(["init", "--upgrade-existing", "--yes"])
+        .env("HOME", &dir)
+        .env("USERPROFILE", &dir)
+        .env_remove("XDG_CONFIG_HOME")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .status()
+        .unwrap();
+    assert!(status.success(), "tkr init --upgrade-existing failed");
+
+    let upgraded = fs::read_to_string(&plugin_path).unwrap();
+    assert!(upgraded.contains("id: \"tokrim\""));
+    assert!(upgraded.contains("ctx.tool.hook(\"execute.before\""));
+    assert!(upgraded.contains("async server()"));
+    assert!(!upgraded.contains("TokrimPlugin"));
+
+    // Verify idempotency via the same `tkr` binary: on clean CI runners without `tkr` on `$PATH`,
+    // `offline-*` resolves `TKR_BIN = "tkr"` while the `tkr` subprocess resolves `current_exe()`.
+    let recheck = Command::new(env!("CARGO_BIN_EXE_tkr"))
+        .args(["init", "--opencode", "--hook", "--dry-run"])
+        .env("HOME", &dir)
+        .env("USERPROFILE", &dir)
+        .env_remove("XDG_CONFIG_HOME")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(recheck.status.success(), "tkr init --dry-run failed");
+    let recheck_stdout = String::from_utf8_lossy(&recheck.stdout);
+    assert!(
+        recheck_stdout.contains("opencode hook already configured"),
+        "expected idempotent hook after upgrade, got:\n{recheck_stdout}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
 }

@@ -1,5 +1,61 @@
 # Changelog
 
+## [1.33.4](https://github.com/devxdh/tokrim/compare/v1.33.3...v1.33.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bench:** refresh remaining 7 tool groups on rtk 1.4.0 ([#192](https://github.com/devxdh/tokrim/issues/192)) ([6953df2](https://github.com/devxdh/tokrim/commit/6953df24bf1dc6ea8342c7636dfb35ac370872c7))
+
+## [1.33.3](https://github.com/devxdh/tokrim/compare/v1.33.2...v1.33.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bench:** fix stale cargo test targets and refresh bench reports ([#190](https://github.com/devxdh/tokrim/issues/190)) ([cd8c709](https://github.com/devxdh/tokrim/commit/cd8c7094011f086b408ec524743d83a6dc2c90b7))
+
+## [1.33.2](https://github.com/devxdh/tokrim/compare/v1.33.1...v1.33.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **agy,diff:** rescue prefixed truncation banners and cap diffs at 9kb ([#188](https://github.com/devxdh/tokrim/issues/188)) ([afbe391](https://github.com/devxdh/tokrim/commit/afbe391e03dbd6bba9cf38ad227a13a5bccae82e))
+
+## [1.33.1](https://github.com/devxdh/tokrim/compare/v1.33.0...v1.33.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **dedup,diff:** normalize volatile test paths/tids, tighten diff budget, and fix stale bench checks ([#186](https://github.com/devxdh/tokrim/issues/186)) ([0311cf2](https://github.com/devxdh/tokrim/commit/0311cf2b37e51682295874cc3cca4292b5ed6b8c))
+
+## [1.33.0](https://github.com/devxdh/tokrim/compare/v1.32.1...v1.33.0) (2026-12-26)
+
+
+### Features
+
+* **hooks:** add silent antigravity post-tool compaction, edit-invalidated dedup, and hard json/diff caps ([#184](https://github.com/devxdh/tokrim/issues/184)) ([90cd0cb](https://github.com/devxdh/tokrim/commit/90cd0cb9e46a9d668a8145fc481b17a7d46461a3))
+
+## [1.32.1](https://github.com/devxdh/tokrim/compare/v1.32.0...v1.32.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **opencode:** support opencode 2.x plugin api ([#179](https://github.com/devxdh/tokrim/issues/179)) ([979ef28](https://github.com/devxdh/tokrim/commit/979ef289bb4cacfc906e2f3c2ea2e7539311d892))
+
+## [1.32.0](https://github.com/devxdh/tokrim/compare/v1.31.2...v1.32.0) (2026-12-26)
+
+
+### Features
+
+* add diff hunk budgeting, 16kb cap, tiny-test noop skip, and TOKRIM_STATS_FILE ([#181](https://github.com/devxdh/tokrim/issues/181)) ([046baa5](https://github.com/devxdh/tokrim/commit/046baa530e0488442ba35349f45d02fb06bc2c81))
+
+## [1.31.2](https://github.com/devxdh/tokrim/compare/v1.31.1...v1.31.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* harden windows hooks, atomic init writes, doctor --fix, and bench caching ([#176](https://github.com/devxdh/tokrim/issues/176)) ([49b76d5](https://github.com/devxdh/tokrim/commit/49b76d5b7b2f36a6222af151b1173f1cfb29cd43))
+
 ## [1.31.1](https://github.com/devxdh/tokrim/compare/v1.31.0...v1.31.1) (2026-12-25)
 
 

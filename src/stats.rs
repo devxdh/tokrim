@@ -104,6 +104,9 @@ pub struct DetailedStats {
 /// Resolves the stats file path under `$XDG_STATE_HOME/tokrim/stats.tsv`
 /// (falling back to `$HOME/.local/state/tokrim/stats.tsv` or temp dir).
 pub fn default_stats_path() -> PathBuf {
+    if let Some(custom) = std::env::var_os("TOKRIM_STATS_FILE").filter(|s| !s.is_empty()) {
+        return PathBuf::from(custom);
+    }
     if let Ok(state_home) = std::env::var("XDG_STATE_HOME")
         && !state_home.is_empty()
     {

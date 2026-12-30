@@ -1,8 +1,8 @@
 {
-  "updated": "2026-12-25 13:43 UTC",
+  "updated": "2026-12-26 14:45 UTC",
   "provider": "gemini",
   "model": "gemini-3.1-flash-lite-preview",
-  "runs_per_mode": 3,
+  "runs_per_mode": 1,
   "tasks": [
     {
       "id": "gh_pr_triage",
@@ -11,10 +11,14 @@
         "tkr": {
           "mode": "tkr",
           "turns": 5,
-          "elapsed_s": 9.11,
+          "elapsed_s": 9.53,
           "prompt_tokens": 3555,
           "output_tokens": 293,
           "total_tokens": 3848,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
           "provider_usd": 0.000296,
           "sonnet_cached_usd": 0.009591,
           "shell_calls_count": 4,
@@ -38,7 +42,7 @@
             },
             {
               "command": "gh pr view 2356 --repo asyncapi/generator --json title,author,baseRefName",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_pr_triage-tkr-5568435 tkr gh pr view 2356 --repo asyncapi/generator --json title,author,baseRefName",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_pr_triage-tkr-6710480 tkr gh pr view 2356 --repo asyncapi/generator --json title,author,baseRefName",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
@@ -46,7 +50,7 @@
             },
             {
               "command": "gh pr checks 2356 --repo asyncapi/generator",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_pr_triage-tkr-5568435 tkr gh pr checks 2356 --repo asyncapi/generator",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_pr_triage-tkr-6710480 tkr gh pr checks 2356 --repo asyncapi/generator",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
@@ -54,7 +58,7 @@
             },
             {
               "command": "gh pr diff 2356 --repo asyncapi/generator",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_pr_triage-tkr-5568435 tkr gh pr diff 2356 --repo asyncapi/generator",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_pr_triage-tkr-6710480 tkr gh pr diff 2356 --repo asyncapi/generator",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
@@ -62,28 +66,12 @@
             }
           ],
           "final_answer_preview": "The inspection of pull request #2356 in `asyncapi/generator` yielded the following information:\n\n1.  **Title and Author:** \"chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template\" by **app/dependabot**.\n2.  **CI Checks:** Passed (19 passed, 2 skipped).\n3.  **Updated Dependency:** `protobufjs`.\n4.  **Default Branch:** `master`.",
-          "runs_n": 3,
+          "runs_n": 1,
           "median_total_tokens": 3848.0,
           "median_output_tokens": 293.0,
           "median_sonnet_usd": 0.009591,
           "median_provider_usd": 0.000296,
           "all_runs_summary": [
-            {
-              "total_tokens": 3864,
-              "output_tokens": 309,
-              "sonnet_cached_usd": 0.009831,
-              "turns": 5,
-              "failed_shells": 1,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 3848,
-              "output_tokens": 293,
-              "sonnet_cached_usd": 0.009591,
-              "turns": 5,
-              "failed_shells": 1,
-              "facts": "3/3"
-            },
             {
               "total_tokens": 3848,
               "output_tokens": 293,
@@ -97,12 +85,16 @@
         "raw": {
           "mode": "raw",
           "turns": 4,
-          "elapsed_s": 6.34,
+          "elapsed_s": 13.31,
           "prompt_tokens": 3448,
-          "output_tokens": 275,
-          "total_tokens": 3723,
-          "provider_usd": 0.000333,
-          "sonnet_cached_usd": 0.011442,
+          "output_tokens": 232,
+          "total_tokens": 3680,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000316,
+          "sonnet_cached_usd": 0.010797,
           "shell_calls_count": 3,
           "failed_shells": 1,
           "pipes_or_filters": 2,
@@ -110,9 +102,11 @@
           "grep_calls": 0,
           "read_calls": 0,
           "raw_recalls": 0,
-          "facts_passed": 3,
+          "facts_passed": 2,
           "facts_total": 3,
-          "missing_facts": [],
+          "missing_facts": [
+            "2356"
+          ],
           "shell_calls": [
             {
               "command": "gh pr view 2356 --repo asyncapi/generator --json title,author,statusCheckRollup,baseRefName --jq '{title: .title, author: .author.login, status: .statusCheckRollup.state, baseBranch: .baseRefName}'",
@@ -139,48 +133,36 @@
               "out_bytes": 2333
             }
           ],
-          "final_answer_preview": "The inspection of pull request #2356 in `asyncapi/generator` yielded the following:\n\n1.  **Title and Author:** \"chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template\" by **app/dependabot**.\n2.  **CI Checks:** All relevant CI checks **passed**.\n3.  **Updated Dependency:** The package **`protobufjs`** was updated.\n4.  **Default Branch:** The repositor",
-          "runs_n": 3,
-          "median_total_tokens": 3723.0,
-          "median_output_tokens": 275.0,
-          "median_sonnet_usd": 0.011442,
-          "median_provider_usd": 0.000333,
+          "final_answer_preview": "(1) **Title and Author:** \"chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template\" by `app/dependabot`.\n(2) **CI Checks:** Passed.\n(3) **Updated Dependency:** `protobufjs`.\n(4) **Default Branch:** `master`.",
+          "runs_n": 1,
+          "median_total_tokens": 3680.0,
+          "median_output_tokens": 232.0,
+          "median_sonnet_usd": 0.010797,
+          "median_provider_usd": 0.000316,
           "all_runs_summary": [
             {
-              "total_tokens": 3720,
-              "output_tokens": 272,
-              "sonnet_cached_usd": 0.011397,
+              "total_tokens": 3680,
+              "output_tokens": 232,
+              "sonnet_cached_usd": 0.010797,
               "turns": 4,
               "failed_shells": 1,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 3723,
-              "output_tokens": 275,
-              "sonnet_cached_usd": 0.011442,
-              "turns": 4,
-              "failed_shells": 1,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 3723,
-              "output_tokens": 275,
-              "sonnet_cached_usd": 0.011442,
-              "turns": 4,
-              "failed_shells": 1,
-              "facts": "3/3"
+              "facts": "2/3"
             }
           ]
         },
         "prompt_only": {
           "mode": "prompt_only",
           "turns": 7,
-          "elapsed_s": 159.16,
+          "elapsed_s": 204.81,
           "prompt_tokens": 11185,
-          "output_tokens": 699,
-          "total_tokens": 11884,
-          "provider_usd": 0.000884,
-          "sonnet_cached_usd": 0.0288,
+          "output_tokens": 711,
+          "total_tokens": 11896,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000889,
+          "sonnet_cached_usd": 0.02898,
           "shell_calls_count": 6,
           "failed_shells": 0,
           "pipes_or_filters": 6,
@@ -241,33 +223,17 @@
               "out_bytes": 6582
             }
           ],
-          "final_answer_preview": "The inspection of pull request #2356 in `asyncapi/generator` yields the following information:\n\n1.  **Title and Author:** The PR is titled \"chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template\" and the author is `app/dependabot`.\n2.  **CI Checks:** All relevant CI checks passed (with some non-critical checks skipped).\n3.  **Updated Dependency:** Th",
-          "runs_n": 3,
-          "median_total_tokens": 11884.0,
-          "median_output_tokens": 699.0,
-          "median_sonnet_usd": 0.0288,
-          "median_provider_usd": 0.000884,
+          "final_answer_preview": "The inspection of pull request #2356 in `asyncapi/generator` yields the following:\n\n1.  **Title and Author:**\n    *   **Title:** `chore(deps): bump protobufjs from 7.6.5 to 7.6.6 in /apps/generator/test/test-templates/react-template`\n    *   **Author:** `app/dependabot`\n2.  **CI Checks:** Passed (all relevant checks concluded with `SUCCESS` or `SKIPPED`).\n3.  **Updated Dependency:** `protobufjs` (",
+          "runs_n": 1,
+          "median_total_tokens": 11896.0,
+          "median_output_tokens": 711.0,
+          "median_sonnet_usd": 0.02898,
+          "median_provider_usd": 0.000889,
           "all_runs_summary": [
             {
-              "total_tokens": 15933,
-              "output_tokens": 825,
-              "sonnet_cached_usd": 0.032539,
-              "turns": 9,
-              "failed_shells": 1,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 10051,
-              "output_tokens": 563,
-              "sonnet_cached_usd": 0.025771,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 11884,
-              "output_tokens": 699,
-              "sonnet_cached_usd": 0.0288,
+              "total_tokens": 11896,
+              "output_tokens": 711,
+              "sonnet_cached_usd": 0.02898,
               "turns": 7,
               "failed_shells": 0,
               "facts": "3/3"
@@ -280,112 +246,22 @@
       "id": "gh_ci_release_audit",
       "title": "GitHub Issue, Repo License & Release Audit",
       "modes": {
-        "raw": {
-          "mode": "raw",
-          "turns": 6,
-          "elapsed_s": 21.92,
-          "prompt_tokens": 7087,
-          "output_tokens": 495,
-          "total_tokens": 7582,
-          "provider_usd": 0.000565,
-          "sonnet_cached_usd": 0.01828,
-          "shell_calls_count": 5,
-          "failed_shells": 0,
-          "pipes_or_filters": 4,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 0,
-          "raw_recalls": 0,
-          "facts_passed": 3,
-          "facts_total": 3,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "gh issue view 2351 -R asyncapi/generator --json title -q .title\ngh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef -q '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'\ngh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body",
-              "executed": "gh issue view 2351 -R asyncapi/generator --json title -q .title\ngh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef -q '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'\ngh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 1322
-            },
-            {
-              "command": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "executed": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 65
-            },
-            {
-              "command": "gh repo view tokio-rs/tokio --json licenseInfo -q .licenseInfo.spdxId",
-              "executed": "gh repo view tokio-rs/tokio --json licenseInfo -q .licenseInfo.spdxId",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 1
-            },
-            {
-              "command": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "executed": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 65
-            },
-            {
-              "command": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/license",
-              "executed": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/license",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 2346
-            }
-          ],
-          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`asyncapi/generator` Issue #2351:**\n    *   **Title:** \"[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError\"\n\n2.  **`tokio-rs/tokio` Repository:**\n    *   **SPDX ID:** `MIT`\n    *   **Default Branch:** `master`\n\n3.  **`BurntSushi/ripgrep` Release `14.1.0` Highlights:**\n    *   **Summary:** A minor relea",
-          "runs_n": 3,
-          "median_total_tokens": 7582.0,
-          "median_output_tokens": 495.0,
-          "median_sonnet_usd": 0.01828,
-          "median_provider_usd": 0.000565,
-          "all_runs_summary": [
-            {
-              "total_tokens": 7582,
-              "output_tokens": 495,
-              "sonnet_cached_usd": 0.01828,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 9076,
-              "output_tokens": 589,
-              "sonnet_cached_usd": 0.020572,
-              "turns": 7,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 7556,
-              "output_tokens": 469,
-              "sonnet_cached_usd": 0.01789,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            }
-          ]
-        },
         "prompt_only": {
           "mode": "prompt_only",
           "turns": 6,
-          "elapsed_s": 91.88,
-          "prompt_tokens": 5417,
-          "output_tokens": 448,
-          "total_tokens": 5865,
-          "provider_usd": 0.0004,
-          "sonnet_cached_usd": 0.012292,
+          "elapsed_s": 15.66,
+          "prompt_tokens": 5477,
+          "output_tokens": 419,
+          "total_tokens": 5896,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000391,
+          "sonnet_cached_usd": 0.011892,
           "shell_calls_count": 5,
-          "failed_shells": 0,
-          "pipes_or_filters": 5,
+          "failed_shells": 1,
+          "pipes_or_filters": 4,
           "harness_spills": 0,
           "grep_calls": 0,
           "read_calls": 0,
@@ -419,67 +295,55 @@
               "out_bytes": 1
             },
             {
-              "command": "gh repo view tokio-rs/tokio --json licenseInfo --jq .licenseInfo.key",
-              "executed": "gh repo view tokio-rs/tokio --json licenseInfo --jq .licenseInfo.key",
+              "command": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/contents/LICENSE-MIT",
+              "executed": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/contents/LICENSE-MIT",
               "hook_rewritten": false,
               "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 4
+              "exit_code": 1,
+              "out_bytes": 152
             },
             {
-              "command": "# Check if there is a LICENSE file in the repo to confirm SPDX\ngh api repos/tokio-rs/tokio/contents/LICENSE | jq -r .content | base64 -d | head -n 5",
-              "executed": "# Check if there is a LICENSE file in the repo to confirm SPDX\ngh api repos/tokio-rs/tokio/contents/LICENSE | jq -r .content | base64 -d | head -n 5",
+              "command": "gh api repos/tokio-rs/tokio | jq .license.spdx_id",
+              "executed": "gh api repos/tokio-rs/tokio | jq .license.spdx_id",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 124
+              "out_bytes": 6
             }
           ],
-          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`asyncapi/generator` Issue #2351:**\n    *   **Title:** `[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError`\n\n2.  **`tokio-rs/tokio` Repository:**\n    *   **Default Branch:** `master`\n    *   **License:** MIT (SPDX ID: `MIT`)\n\n3.  **`BurntSushi/ripgrep` Release 14.1.0 Highlights:**\n    *   Fixed a bug c",
-          "runs_n": 3,
-          "median_total_tokens": 5865.0,
-          "median_output_tokens": 448.0,
-          "median_sonnet_usd": 0.012292,
-          "median_provider_usd": 0.0004,
+          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`asyncapi/generator` Issue #2351:**\n    *   **Title:** \"[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError\"\n2.  **`tokio-rs/tokio` Repository:**\n    *   **SPDX ID:** MIT\n    *   **Default Branch:** `master`\n3.  **`BurntSushi/ripgrep` Release 14.1.0 Highlights:**\n    *   Fixed a bug causing unbounded me",
+          "runs_n": 1,
+          "median_total_tokens": 5896.0,
+          "median_output_tokens": 419.0,
+          "median_sonnet_usd": 0.011892,
+          "median_provider_usd": 0.000391,
           "all_runs_summary": [
             {
-              "total_tokens": 5865,
-              "output_tokens": 448,
-              "sonnet_cached_usd": 0.012292,
+              "total_tokens": 5896,
+              "output_tokens": 419,
+              "sonnet_cached_usd": 0.011892,
               "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 5849,
-              "output_tokens": 432,
-              "sonnet_cached_usd": 0.012052,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 7055,
-              "output_tokens": 461,
-              "sonnet_cached_usd": 0.013026,
-              "turns": 7,
-              "failed_shells": 0,
+              "failed_shells": 1,
               "facts": "3/3"
             }
           ]
         },
-        "tkr": {
-          "mode": "tkr",
+        "raw": {
+          "mode": "raw",
           "turns": 6,
-          "elapsed_s": 100.77,
-          "prompt_tokens": 6931,
-          "output_tokens": 500,
-          "total_tokens": 7431,
-          "provider_usd": 0.000551,
-          "sonnet_cached_usd": 0.01777,
+          "elapsed_s": 38.13,
+          "prompt_tokens": 5767,
+          "output_tokens": 445,
+          "total_tokens": 6212,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000413,
+          "sonnet_cached_usd": 0.01258,
           "shell_calls_count": 5,
           "failed_shells": 0,
-          "pipes_or_filters": 4,
+          "pipes_or_filters": 5,
           "harness_spills": 0,
           "grep_calls": 0,
           "read_calls": 0,
@@ -498,7 +362,89 @@
             },
             {
               "command": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-9763493 tkr gh repo view tokio-rs/tokio --json licenseInfo",
+              "executed": "gh repo view tokio-rs/tokio --json licenseInfo",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 65
+            },
+            {
+              "command": "gh repo view tokio-rs/tokio --json licenseInfo -q .licenseInfo.spdxId",
+              "executed": "gh repo view tokio-rs/tokio --json licenseInfo -q .licenseInfo.spdxId",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 1
+            },
+            {
+              "command": "gh repo view tokio-rs/tokio --json licenseInfo",
+              "executed": "gh repo view tokio-rs/tokio --json licenseInfo",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 65
+            },
+            {
+              "command": "curl -s https://api.github.com/repos/tokio-rs/tokio/license | jq .license.spdx_id",
+              "executed": "curl -s https://api.github.com/repos/tokio-rs/tokio/license | jq .license.spdx_id",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 6
+            }
+          ],
+          "final_answer_preview": "Here is the requested information:\n\n1.  **asyncapi/generator issue #2351:** \"[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError\"\n2.  **tokio-rs/tokio:**\n    *   **SPDX ID:** MIT\n    *   **Default Branch:** master\n3.  **BurntSushi/ripgrep release 14.1.0 highlights:**\n    *   Fixed unbounded memory growth in the `ignore` crate.\n    *   Added/improved file type",
+          "runs_n": 1,
+          "median_total_tokens": 6212.0,
+          "median_output_tokens": 445.0,
+          "median_sonnet_usd": 0.01258,
+          "median_provider_usd": 0.000413,
+          "all_runs_summary": [
+            {
+              "total_tokens": 6212,
+              "output_tokens": 445,
+              "sonnet_cached_usd": 0.01258,
+              "turns": 6,
+              "failed_shells": 0,
+              "facts": "3/3"
+            }
+          ]
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 8,
+          "elapsed_s": 126.36,
+          "prompt_tokens": 8794,
+          "output_tokens": 568,
+          "total_tokens": 9362,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000564,
+          "sonnet_cached_usd": 0.016544,
+          "shell_calls_count": 7,
+          "failed_shells": 0,
+          "pipes_or_filters": 5,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 0,
+          "raw_recalls": 0,
+          "facts_passed": 3,
+          "facts_total": 3,
+          "missing_facts": [],
+          "shell_calls": [
+            {
+              "command": "gh issue view 2351 -R asyncapi/generator --json title -q .title\ngh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef -q '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'\ngh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body",
+              "executed": "gh issue view 2351 -R asyncapi/generator --json title -q .title\ngh repo view tokio-rs/tokio --json licenseInfo,defaultBranchRef -q '{license: .licenseInfo.spdxId, branch: .defaultBranchRef.name}'\ngh release view 14.1.0 -R BurntSushi/ripgrep --json body -q .body",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 1322
+            },
+            {
+              "command": "gh repo view tokio-rs/tokio --json licenseInfo",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-6915289 tkr gh repo view tokio-rs/tokio --json licenseInfo",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
@@ -514,49 +460,49 @@
             },
             {
               "command": "gh repo view tokio-rs/tokio --json licenseInfo",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-9763493 tkr gh repo view tokio-rs/tokio --json licenseInfo",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-6915289 tkr gh repo view tokio-rs/tokio --json licenseInfo",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 65
             },
             {
-              "command": "# Check the license file directly to confirm SPDX ID if possible\ngh api repos/tokio-rs/tokio/license",
-              "executed": "# Check the license file directly to confirm SPDX ID if possible\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-9763493 tkr gh api repos/tokio-rs/tokio/license",
+              "command": "# Check if I can get the SPDX ID directly from the license key or name if it's not in the JSON\n# Actually, MIT license SPDX ID is MIT.",
+              "executed": "# Check if I can get the SPDX ID directly from the license key or name if it's not in the JSON\n# Actually, MIT license SPDX ID is MIT.",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 0
+            },
+            {
+              "command": "# Let's verify the license file content to be sure\ngh api repos/tokio-rs/tokio/contents/LICENSE",
+              "executed": "# Let's verify the license file content to be sure\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-gh_ci_release_audit-tkr-6915289 tkr gh api repos/tokio-rs/tokio/contents/LICENSE",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 1979
+              "out_bytes": 413
+            },
+            {
+              "command": "curl -s https://raw.githubusercontent.com/tokio-rs/tokio/master/LICENSE | head -n 5",
+              "executed": "curl -s https://raw.githubusercontent.com/tokio-rs/tokio/master/LICENSE | head -n 5",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 124
             }
           ],
-          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`asyncapi/generator` Issue #2351:**\n    *   **Title:** \"[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError\"\n\n2.  **`tokio-rs/tokio` Repository:**\n    *   **SPDX ID:** `MIT`\n    *   **Default Branch:** `master`\n\n3.  **`BurntSushi/ripgrep` Release 14.1.0 Highlights:**\n    *   **Bug Fixes:** Fixed unbound",
-          "runs_n": 3,
-          "median_total_tokens": 7431.0,
-          "median_output_tokens": 500.0,
-          "median_sonnet_usd": 0.01777,
-          "median_provider_usd": 0.000551,
+          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **AsyncAPI/generator Issue #2351:**\n    *   **Title:** `[BUG] Any non-JS file in a template's hooks/ directory crashes generation with SyntaxError`\n\n2.  **Tokio-rs/tokio Repository:**\n    *   **SPDX ID:** `MIT`\n    *   **Default Branch:** `master`\n\n3.  **BurntSushi/ripgrep Release 14.1.0 Highlights:**\n    *   **Bug Fixes:** Fixed unbounded mem",
+          "runs_n": 1,
+          "median_total_tokens": 9362.0,
+          "median_output_tokens": 568.0,
+          "median_sonnet_usd": 0.016544,
+          "median_provider_usd": 0.000564,
           "all_runs_summary": [
             {
-              "total_tokens": 7431,
-              "output_tokens": 500,
-              "sonnet_cached_usd": 0.01777,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 7377,
-              "output_tokens": 446,
-              "sonnet_cached_usd": 0.01696,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 8717,
-              "output_tokens": 507,
-              "sonnet_cached_usd": 0.018507,
-              "turns": 7,
+              "total_tokens": 9362,
+              "output_tokens": 568,
+              "sonnet_cached_usd": 0.016544,
+              "turns": 8,
               "failed_shells": 0,
               "facts": "3/3"
             }
@@ -568,101 +514,19 @@
       "id": "web_docs_api",
       "title": "Web Docs & Crates.io JSON Research",
       "modes": {
-        "prompt_only": {
-          "mode": "prompt_only",
-          "turns": 5,
-          "elapsed_s": 9.73,
-          "prompt_tokens": 9442,
-          "output_tokens": 498,
-          "total_tokens": 9940,
-          "provider_usd": 0.000614,
-          "sonnet_cached_usd": 0.018524,
-          "shell_calls_count": 4,
-          "failed_shells": 0,
-          "pipes_or_filters": 4,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 0,
-          "raw_recalls": 0,
-          "facts_passed": 3,
-          "facts_total": 3,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "curl -sL https://docs.rs/memchr/latest/memchr/ | grep -A 20 \"crate\" | head -n 20\ncurl -sL https://crates.io/api/v1/crates/serde_json | jq '.crate | {newest_version, downloads}'\ncurl -sL https://doc.rust-lang.org/cargo/reference/manifest.html | grep -A 10 \"required\" | grep \"name\" -A 5",
-              "executed": "curl -sL https://docs.rs/memchr/latest/memchr/ | grep -A 20 \"crate\" | head -n 20\ncurl -sL https://crates.io/api/v1/crates/serde_json | jq '.crate | {newest_version, downloads}'\ncurl -sL https://doc.rust-lang.org/cargo/reference/manifest.html | grep -A 10 \"required\" | grep \"name\" -A 5",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 3973
-            },
-            {
-              "command": "# Get memchr functions\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'fn [a-z_]+' | head -n 2",
-              "executed": "# Get memchr functions\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'fn [a-z_]+' | head -n 2",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 20
-            },
-            {
-              "command": "# Get memchr functions more accurately\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'fn [a-zA-Z0-9_]+' | sort -u | head -n 5",
-              "executed": "# Get memchr functions more accurately\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'fn [a-zA-Z0-9_]+' | sort -u | head -n 5",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 10
-            },
-            {
-              "command": "# Try to find functions in the memchr docs\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'class=\"fn\"[^>]*>[^<]+' | sed 's/.*>//' | head -n 5",
-              "executed": "# Try to find functions in the memchr docs\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'class=\"fn\"[^>]*>[^<]+' | sed 's/.*>//' | head -n 5",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 41
-            }
-          ],
-          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`memchr` crate:**\n    *   **Purpose:** Provides heavily optimized routines for string search primitives.\n    *   **Exported functions:** `memchr`, `memchr2` (among others).\n\n2.  **`serde_json` crate (via crates.io API):**\n    *   **Newest version:** `1.0.138`\n    *   **Total downloads:** `1,065,555,555`\n\n3.  **Cargo manifest:**\n    *   **Req",
-          "runs_n": 3,
-          "median_total_tokens": 9940.0,
-          "median_output_tokens": 498.0,
-          "median_sonnet_usd": 0.018524,
-          "median_provider_usd": 0.000614,
-          "all_runs_summary": [
-            {
-              "total_tokens": 12763,
-              "output_tokens": 634,
-              "sonnet_cached_usd": 0.022326,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 9940,
-              "output_tokens": 498,
-              "sonnet_cached_usd": 0.018524,
-              "turns": 5,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 7516,
-              "output_tokens": 413,
-              "sonnet_cached_usd": 0.016278,
-              "turns": 4,
-              "failed_shells": 0,
-              "facts": "3/3"
-            }
-          ]
-        },
         "raw": {
           "mode": "raw",
           "turns": 5,
-          "elapsed_s": 6.62,
-          "prompt_tokens": 10339,
-          "output_tokens": 516,
-          "total_tokens": 10855,
-          "provider_usd": 0.000665,
-          "sonnet_cached_usd": 0.020026,
+          "elapsed_s": 14.03,
+          "prompt_tokens": 10323,
+          "output_tokens": 531,
+          "total_tokens": 10854,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000669,
+          "sonnet_cached_usd": 0.020194,
           "shell_calls_count": 4,
           "failed_shells": 0,
           "pipes_or_filters": 4,
@@ -691,50 +555,34 @@
               "out_bytes": 20
             },
             {
-              "command": "# Try to get more distinct functions\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z0-9_]+' | sort -u | head -n 5",
-              "executed": "# Try to get more distinct functions\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z0-9_]+' | sort -u | head -n 5",
+              "command": "# Get more functions to ensure they are distinct\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z_]+' | sort -u | head -n 5",
+              "executed": "# Get more functions to ensure they are distinct\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -oE 'fn [a-z_]+' | sort -u | head -n 5",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 10
             },
             {
-              "command": "# The previous grep was too restrictive. Let's look for the function list in the HTML.\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 50 \"Functions\" | grep -oE 'href=\"fn\\.[a-z_]+\\.html\"' | head -n 5",
-              "executed": "# The previous grep was too restrictive. Let's look for the function list in the HTML.\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 50 \"Functions\" | grep -oE 'href=\"fn\\.[a-z_]+\\.html\"' | head -n 5",
+              "command": "# The previous grep was too restrictive. Let's look for the functions list in the HTML.\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 50 \"Functions\" | grep -oE 'href=\"fn\\.[a-z_]+\\.html\"' | sed 's/href=\"fn\\.\\([a-z_]*\\)\\.html\"/\\1/' | head -n 2",
+              "executed": "# The previous grep was too restrictive. Let's look for the functions list in the HTML.\ncurl -sL \"https://docs.rs/memchr/latest/memchr/\" | grep -A 50 \"Functions\" | grep -oE 'href=\"fn\\.[a-z_]+\\.html\"' | sed 's/href=\"fn\\.\\([a-z_]*\\)\\.html\"/\\1/' | head -n 2",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 100
+              "out_bytes": 19
             }
           ],
-          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`memchr` crate**:\n    *   **Purpose**: Provides heavily optimized routines for string search primitives.\n    *   **Exported functions**: `memchr`, `memchr_iter`, `memrchr`, `memrchr_iter`.\n\n2.  **`serde_json` crate**:\n    *   **Newest version**: `1.0.138`\n    *   **Total downloads**: `1,755,555,555`\n\n3.  **Cargo manifest**:\n    *   **Require",
-          "runs_n": 3,
-          "median_total_tokens": 10855.0,
-          "median_output_tokens": 516.0,
-          "median_sonnet_usd": 0.020026,
-          "median_provider_usd": 0.000665,
+          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`memchr` crate**:\n    *   **Purpose**: Provides heavily optimized routines for string search primitives.\n    *   **Exported functions**: `memchr`, `memchr_iter` (among others).\n\n2.  **`serde_json` crate**:\n    *   **Newest version**: `1.0.138`\n    *   **Total downloads**: `1,765,555,558`\n\n3.  **Cargo manifest**:\n    *   **Required `[package]",
+          "runs_n": 1,
+          "median_total_tokens": 10854.0,
+          "median_output_tokens": 531.0,
+          "median_sonnet_usd": 0.020194,
+          "median_provider_usd": 0.000669,
           "all_runs_summary": [
             {
-              "total_tokens": 10855,
-              "output_tokens": 516,
-              "sonnet_cached_usd": 0.020026,
+              "total_tokens": 10854,
+              "output_tokens": 531,
+              "sonnet_cached_usd": 0.020194,
               "turns": 5,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 10820,
-              "output_tokens": 500,
-              "sonnet_cached_usd": 0.019711,
-              "turns": 5,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 24990,
-              "output_tokens": 938,
-              "sonnet_cached_usd": 0.039481,
-              "turns": 9,
               "failed_shells": 0,
               "facts": "3/3"
             }
@@ -743,10 +591,14 @@
         "tkr": {
           "mode": "tkr",
           "turns": 5,
-          "elapsed_s": 44.44,
+          "elapsed_s": 103.04,
           "prompt_tokens": 10320,
           "output_tokens": 500,
           "total_tokens": 10820,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
           "provider_usd": 0.000656,
           "sonnet_cached_usd": 0.019711,
           "shell_calls_count": 4,
@@ -794,33 +646,83 @@
             }
           ],
           "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`memchr` crate**:\n    *   **Purpose**: Provides heavily optimized routines for string search primitives.\n    *   **Exported functions**: `memchr`, `memchr_iter`, `memrchr`, `memrchr_iter` (among others).\n\n2.  **`serde_json` crate**:\n    *   **Newest version**: `1.0.138`\n    *   **Total downloads**: `1,065,555,558`\n\n3.  **Cargo manifest**:\n  ",
-          "runs_n": 3,
+          "runs_n": 1,
           "median_total_tokens": 10820.0,
           "median_output_tokens": 500.0,
           "median_sonnet_usd": 0.019711,
           "median_provider_usd": 0.000656,
           "all_runs_summary": [
             {
-              "total_tokens": 10857,
-              "output_tokens": 532,
-              "sonnet_cached_usd": 0.020213,
-              "turns": 5,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
               "total_tokens": 10820,
               "output_tokens": 500,
               "sonnet_cached_usd": 0.019711,
               "turns": 5,
               "failed_shells": 0,
               "facts": "3/3"
+            }
+          ]
+        },
+        "prompt_only": {
+          "mode": "prompt_only",
+          "turns": 4,
+          "elapsed_s": 112.48,
+          "prompt_tokens": 7103,
+          "output_tokens": 414,
+          "total_tokens": 7517,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000516,
+          "sonnet_cached_usd": 0.016293,
+          "shell_calls_count": 3,
+          "failed_shells": 0,
+          "pipes_or_filters": 3,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 0,
+          "raw_recalls": 0,
+          "facts_passed": 3,
+          "facts_total": 3,
+          "missing_facts": [],
+          "shell_calls": [
+            {
+              "command": "curl -sL https://docs.rs/memchr/latest/memchr/ | grep -A 20 \"crate\" | head -n 20\ncurl -sL https://crates.io/api/v1/crates/serde_json | jq '.crate | {newest_version, downloads}'\ncurl -sL https://doc.rust-lang.org/cargo/reference/manifest.html | grep -A 10 \"required\" | grep \"name\" -A 5",
+              "executed": "curl -sL https://docs.rs/memchr/latest/memchr/ | grep -A 20 \"crate\" | head -n 20\ncurl -sL https://crates.io/api/v1/crates/serde_json | jq '.crate | {newest_version, downloads}'\ncurl -sL https://doc.rust-lang.org/cargo/reference/manifest.html | grep -A 10 \"required\" | grep \"name\" -A 5",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 3973
             },
             {
-              "total_tokens": 10820,
-              "output_tokens": 500,
-              "sonnet_cached_usd": 0.019711,
-              "turns": 5,
+              "command": "# Get memchr functions\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'fn [a-z_]+' | head -n 2",
+              "executed": "# Get memchr functions\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'fn [a-z_]+' | head -n 2",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 20
+            },
+            {
+              "command": "# Try to get functions more reliably\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'class=\"fn\"[^>]*>[^<]+' | head -n 2",
+              "executed": "# Try to get functions more reliably\ncurl -sL https://docs.rs/memchr/latest/memchr/ | grep -oE 'class=\"fn\"[^>]*>[^<]+' | head -n 2",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 135
+            }
+          ],
+          "final_answer_preview": "Here is the summary of the requested information:\n\n1.  **`memchr` crate:**\n    *   **Purpose:** Provides heavily optimized routines for string search primitives.\n    *   **Exported functions:** `memchr`, `memchr2` (among others).\n\n2.  **`serde_json` crate (crates.io):**\n    *   **Newest version:** `1.0.138`\n    *   **Total downloads:** `1,765,555,558`\n\n3.  **Cargo manifest:**\n    *   **Required `[",
+          "runs_n": 1,
+          "median_total_tokens": 7517.0,
+          "median_output_tokens": 414.0,
+          "median_sonnet_usd": 0.016293,
+          "median_provider_usd": 0.000516,
+          "all_runs_summary": [
+            {
+              "total_tokens": 7517,
+              "output_tokens": 414,
+              "sonnet_cached_usd": 0.016293,
+              "turns": 4,
               "failed_shells": 0,
               "facts": "3/3"
             }
@@ -832,113 +734,23 @@
       "id": "unknown_json_needle",
       "title": "Unknown-Schema 110 KB JSON Needle Search",
       "modes": {
-        "tkr": {
-          "mode": "tkr",
+        "raw": {
+          "mode": "raw",
           "turns": 7,
-          "elapsed_s": 105.16,
-          "prompt_tokens": 12122,
-          "output_tokens": 230,
-          "total_tokens": 12352,
-          "provider_usd": 0.000663,
-          "sonnet_cached_usd": 0.019403,
-          "shell_calls_count": 5,
+          "elapsed_s": 16.75,
+          "prompt_tokens": 4786,
+          "output_tokens": 222,
+          "total_tokens": 5008,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000289,
+          "sonnet_cached_usd": 0.008461,
+          "shell_calls_count": 4,
           "failed_shells": 0,
           "pipes_or_filters": 0,
           "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 1,
-          "raw_recalls": 0,
-          "facts_passed": 3,
-          "facts_total": 3,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "ls -F",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-10221547 tkr ls -F",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 23
-            },
-            {
-              "command": "ls -F\nls -F ./",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-10221547 tkr ls -F\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-10221547 tkr ls -F ./",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 46
-            },
-            {
-              "command": "cat fleet_dump.json",
-              "executed": "cat fleet_dump.json",
-              "hook_rewritten": false,
-              "post_compacted": true,
-              "exit_code": 0,
-              "out_bytes": 6456
-            },
-            {
-              "command": "grep -C 5 \"degraded\" fleet_dump.json",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-10221547 tkr grep -C 5 \"degraded\" fleet_dump.json",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 334
-            },
-            {
-              "command": "grep -A 10 \"node-c17-19\" fleet_dump.json",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-10221547 tkr grep -A 10 \"node-c17-19\" fleet_dump.json",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 370
-            }
-          ],
-          "final_answer_preview": "The degraded node found in `fleet_dump.json` is:\n\n*   **node_id**: `node-c17-19`\n*   **last_error**: `OOM_GUARD_TRIPPED`\n*   **maintenance_token**: `MNT-9482-DELTA`",
-          "runs_n": 3,
-          "median_total_tokens": 12352.0,
-          "median_output_tokens": 230.0,
-          "median_sonnet_usd": 0.019403,
-          "median_provider_usd": 0.000663,
-          "all_runs_summary": [
-            {
-              "total_tokens": 12352,
-              "output_tokens": 230,
-              "sonnet_cached_usd": 0.019403,
-              "turns": 7,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 15962,
-              "output_tokens": 263,
-              "sonnet_cached_usd": 0.021164,
-              "turns": 8,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 8746,
-              "output_tokens": 194,
-              "sonnet_cached_usd": 0.017157,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "3/3"
-            }
-          ]
-        },
-        "raw": {
-          "mode": "raw",
-          "turns": 8,
-          "elapsed_s": 58.84,
-          "prompt_tokens": 26721,
-          "output_tokens": 265,
-          "total_tokens": 26986,
-          "provider_usd": 0.001255,
-          "sonnet_cached_usd": 0.034113,
-          "shell_calls_count": 5,
-          "failed_shells": 0,
-          "pipes_or_filters": 0,
-          "harness_spills": 1,
           "grep_calls": 1,
           "read_calls": 1,
           "raw_recalls": 0,
@@ -955,66 +767,116 @@
               "out_bytes": 23
             },
             {
-              "command": "ls -F\nls -F ./",
-              "executed": "ls -F\nls -F ./",
+              "command": "ls -l fleet_dump.json",
+              "executed": "ls -l fleet_dump.json",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 46
+              "out_bytes": 58
             },
             {
-              "command": "cat fleet_dump.json",
-              "executed": "cat fleet_dump.json",
+              "command": "head -n 20 fleet_dump.json",
+              "executed": "head -n 20 fleet_dump.json",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 214205
+              "out_bytes": 529
             },
             {
-              "command": "grep -B 5 \"degraded\" fleet_dump.json",
-              "executed": "grep -B 5 \"degraded\" fleet_dump.json",
+              "command": "grep -C 5 \"degraded\" fleet_dump.json",
+              "executed": "grep -C 5 \"degraded\" fleet_dump.json",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 145
-            },
-            {
-              "command": "grep -A 10 -B 5 \"node-c17-19\" fleet_dump.json",
-              "executed": "grep -A 10 -B 5 \"node-c17-19\" fleet_dump.json",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 452
+              "out_bytes": 334
             }
           ],
-          "final_answer_preview": "The degraded node is `node-c17-19`. Its details are:\n\n*   **node_id**: `node-c17-19`\n*   **last_error**: `OOM_GUARD_TRIPPED`\n*   **maintenance_token**: `MNT-9482-DELTA`",
-          "runs_n": 3,
-          "median_total_tokens": 26986.0,
-          "median_output_tokens": 265.0,
-          "median_sonnet_usd": 0.034113,
-          "median_provider_usd": 0.001255,
+          "final_answer_preview": "The degraded node has been identified with the following details:\n\n*   **node_id**: `node-c17-19`\n*   **last_error**: `OOM_GUARD_TRIPPED`\n*   **maintenance_token**: `MNT-9482-DELTA`",
+          "runs_n": 1,
+          "median_total_tokens": 5008.0,
+          "median_output_tokens": 222.0,
+          "median_sonnet_usd": 0.008461,
+          "median_provider_usd": 0.000289,
           "all_runs_summary": [
             {
-              "total_tokens": 4029,
-              "output_tokens": 195,
-              "sonnet_cached_usd": 0.007594,
-              "turns": 6,
+              "total_tokens": 5008,
+              "output_tokens": 222,
+              "sonnet_cached_usd": 0.008461,
+              "turns": 7,
               "failed_shells": 0,
               "facts": "3/3"
+            }
+          ]
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 7,
+          "elapsed_s": 63.84,
+          "prompt_tokens": 4786,
+          "output_tokens": 222,
+          "total_tokens": 5008,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000289,
+          "sonnet_cached_usd": 0.008461,
+          "shell_calls_count": 4,
+          "failed_shells": 0,
+          "pipes_or_filters": 0,
+          "harness_spills": 0,
+          "grep_calls": 1,
+          "read_calls": 1,
+          "raw_recalls": 0,
+          "facts_passed": 3,
+          "facts_total": 3,
+          "missing_facts": [],
+          "shell_calls": [
+            {
+              "command": "ls -F",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-7154134 tkr ls -F",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 23
             },
             {
-              "total_tokens": 27511,
-              "output_tokens": 267,
-              "sonnet_cached_usd": 0.03499,
-              "turns": 8,
-              "failed_shells": 0,
-              "facts": "3/3"
+              "command": "ls -l fleet_dump.json",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-7154134 tkr ls -l fleet_dump.json",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 58
             },
             {
-              "total_tokens": 26986,
-              "output_tokens": 265,
-              "sonnet_cached_usd": 0.034113,
-              "turns": 8,
+              "command": "head -n 20 fleet_dump.json",
+              "executed": "head -n 20 fleet_dump.json",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 529
+            },
+            {
+              "command": "grep -C 5 \"degraded\" fleet_dump.json",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-unknown_json_needle-tkr-7154134 tkr grep -C 5 \"degraded\" fleet_dump.json",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 334
+            }
+          ],
+          "final_answer_preview": "The degraded node has been identified with the following details:\n\n*   **node_id**: `node-c17-19`\n*   **last_error**: `OOM_GUARD_TRIPPED`\n*   **maintenance_token**: `MNT-9482-DELTA`",
+          "runs_n": 1,
+          "median_total_tokens": 5008.0,
+          "median_output_tokens": 222.0,
+          "median_sonnet_usd": 0.008461,
+          "median_provider_usd": 0.000289,
+          "all_runs_summary": [
+            {
+              "total_tokens": 5008,
+              "output_tokens": 222,
+              "sonnet_cached_usd": 0.008461,
+              "turns": 7,
               "failed_shells": 0,
               "facts": "3/3"
             }
@@ -1023,10 +885,14 @@
         "prompt_only": {
           "mode": "prompt_only",
           "turns": 5,
-          "elapsed_s": 185.55,
+          "elapsed_s": 189.39,
           "prompt_tokens": 3849,
           "output_tokens": 175,
           "total_tokens": 4024,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
           "provider_usd": 0.000249,
           "sonnet_cached_usd": 0.007592,
           "shell_calls_count": 4,
@@ -1074,28 +940,12 @@
             }
           ],
           "final_answer_preview": "The degraded node has been identified with the following details:\n\n*   **node_id**: `node-c17-19`\n*   **last_error**: `OOM_GUARD_TRIPPED`\n*   **maintenance_token**: `MNT-9482-DELTA`",
-          "runs_n": 3,
+          "runs_n": 1,
           "median_total_tokens": 4024.0,
           "median_output_tokens": 175.0,
           "median_sonnet_usd": 0.007592,
           "median_provider_usd": 0.000249,
           "all_runs_summary": [
-            {
-              "total_tokens": 4024,
-              "output_tokens": 175,
-              "sonnet_cached_usd": 0.007592,
-              "turns": 5,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 3960,
-              "output_tokens": 170,
-              "sonnet_cached_usd": 0.007296,
-              "turns": 5,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
             {
               "total_tokens": 4024,
               "output_tokens": 175,
@@ -1112,189 +962,322 @@
       "id": "cargo_test_repeat_loop",
       "title": "Cargo Test & Repeat-Verify Loop",
       "modes": {
-        "raw": {
-          "mode": "raw",
-          "turns": 2,
-          "elapsed_s": 2.03,
-          "prompt_tokens": 1689,
-          "output_tokens": 139,
-          "total_tokens": 1828,
-          "provider_usd": 0.000192,
-          "sonnet_cached_usd": 0.006939,
-          "shell_calls_count": 1,
-          "failed_shells": 0,
-          "pipes_or_filters": 0,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 0,
-          "raw_recalls": 0,
-          "facts_passed": 3,
-          "facts_total": 3,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "cargo test --locked --test wiring_tests && cargo test --locked --test phase1_tests && ls src/router.rs && cargo test --locked --test wiring_tests",
-              "executed": "cargo test --locked --test wiring_tests && cargo test --locked --test phase1_tests && ls src/router.rs && cargo test --locked --test wiring_tests",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 2187
-            }
-          ],
-          "final_answer_preview": "The tests were executed as requested. `src/router.rs` exists in the workspace.\n\n**Test Results:**\n\n*   **`wiring_tests` (first run):** 8 passed, 0 failed.\n*   **`phase1_tests`:** 4 passed, 0 failed.\n*   **`wiring_tests` (second run):** 8 passed, 0 failed.",
-          "runs_n": 3,
-          "median_total_tokens": 1828.0,
-          "median_output_tokens": 139.0,
-          "median_sonnet_usd": 0.006939,
-          "median_provider_usd": 0.000192,
-          "all_runs_summary": [
-            {
-              "total_tokens": 1828,
-              "output_tokens": 139,
-              "sonnet_cached_usd": 0.006939,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 1828,
-              "output_tokens": 139,
-              "sonnet_cached_usd": 0.006939,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 1828,
-              "output_tokens": 139,
-              "sonnet_cached_usd": 0.006939,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            }
-          ]
-        },
         "prompt_only": {
           "mode": "prompt_only",
-          "turns": 2,
-          "elapsed_s": 97.62,
-          "prompt_tokens": 1921,
-          "output_tokens": 158,
-          "total_tokens": 2079,
-          "provider_usd": 0.000216,
-          "sonnet_cached_usd": 0.007745,
-          "shell_calls_count": 1,
-          "failed_shells": 0,
+          "turns": 6,
+          "elapsed_s": 11.44,
+          "prompt_tokens": 42371,
+          "output_tokens": 352,
+          "total_tokens": 42723,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.002694,
+          "sonnet_cached_usd": 0.086712,
+          "shell_calls_count": 5,
+          "failed_shells": 2,
           "pipes_or_filters": 0,
           "harness_spills": 0,
           "grep_calls": 0,
           "read_calls": 0,
           "raw_recalls": 0,
-          "facts_passed": 3,
+          "facts_passed": 1,
           "facts_total": 3,
-          "missing_facts": [],
+          "missing_facts": [
+            "8",
+            "4"
+          ],
           "shell_calls": [
             {
               "command": "cargo test --locked --test wiring_tests && cargo test --locked --test phase1_tests && ls -l src/router.rs && cargo test --locked --test wiring_tests",
               "executed": "cargo test --locked --test wiring_tests && cargo test --locked --test phase1_tests && ls -l src/router.rs && cargo test --locked --test wiring_tests",
               "hook_rewritten": false,
               "post_compacted": false,
+              "exit_code": 101,
+              "out_bytes": 136
+            },
+            {
+              "command": "cargo test --list --locked",
+              "executed": "cargo test --list --locked",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 1,
+              "out_bytes": 225
+            },
+            {
+              "command": "cargo test --locked -- --list",
+              "executed": "cargo test --locked -- --list",
+              "hook_rewritten": false,
+              "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 2228
+              "out_bytes": 18787
+            },
+            {
+              "command": "cargo test --locked --test live_integration_tests && cargo test --locked --test offline",
+              "executed": "cargo test --locked --test live_integration_tests && cargo test --locked --test offline",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 20556
+            },
+            {
+              "command": "ls -l src/router.rs && cargo test --locked --test offline",
+              "executed": "ls -l src/router.rs && cargo test --locked --test offline",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 19702
             }
           ],
-          "final_answer_preview": "The tests were executed as requested. Here are the results:\n\n1.  **`wiring_tests` (first run):** 8 passed, 0 failed.\n2.  **`phase1_tests`:** 4 passed, 0 failed.\n3.  **`src/router.rs`:** Verified to exist.\n4.  **`wiring_tests` (second run):** 8 passed, 0 failed.\n\nThe tests are repeatable and passed consistently.",
-          "runs_n": 3,
-          "median_total_tokens": 2079.0,
-          "median_output_tokens": 158.0,
-          "median_sonnet_usd": 0.007745,
-          "median_provider_usd": 0.000216,
+          "final_answer_preview": "The requested test binaries `wiring_tests` and `phase1_tests` do not exist in this workspace. Based on the available test targets, the equivalent tests are `live_integration_tests` and `offline`.\n\nHere are the results for the requested operations:\n\n1.  **Test Execution:**\n    *   `cargo test --locked --test live_integration_tests`: **0 passed, 0 failed** (7 tests were ignored as they require live ",
+          "runs_n": 1,
+          "median_total_tokens": 42723.0,
+          "median_output_tokens": 352.0,
+          "median_sonnet_usd": 0.086712,
+          "median_provider_usd": 0.002694,
           "all_runs_summary": [
             {
-              "total_tokens": 2079,
-              "output_tokens": 158,
-              "sonnet_cached_usd": 0.007745,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 2064,
-              "output_tokens": 143,
-              "sonnet_cached_usd": 0.00752,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 2111,
-              "output_tokens": 190,
-              "sonnet_cached_usd": 0.008225,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
+              "total_tokens": 42723,
+              "output_tokens": 352,
+              "sonnet_cached_usd": 0.086712,
+              "turns": 6,
+              "failed_shells": 2,
+              "facts": "1/3"
             }
           ]
         },
         "tkr": {
           "mode": "tkr",
-          "turns": 2,
-          "elapsed_s": 10.04,
-          "prompt_tokens": 997,
-          "output_tokens": 157,
-          "total_tokens": 1154,
-          "provider_usd": 0.00013,
-          "sonnet_cached_usd": 0.004614,
-          "shell_calls_count": 1,
-          "failed_shells": 0,
+          "turns": 9,
+          "elapsed_s": 28.88,
+          "prompt_tokens": 18515,
+          "output_tokens": 403,
+          "total_tokens": 18918,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000883,
+          "sonnet_cached_usd": 0.023492,
+          "shell_calls_count": 8,
+          "failed_shells": 2,
           "pipes_or_filters": 0,
           "harness_spills": 0,
           "grep_calls": 0,
           "read_calls": 0,
           "raw_recalls": 0,
-          "facts_passed": 3,
+          "facts_passed": 1,
           "facts_total": 3,
-          "missing_facts": [],
+          "missing_facts": [
+            "8",
+            "4"
+          ],
           "shell_calls": [
             {
               "command": "cargo test --locked --test wiring_tests && cargo test --locked --test phase1_tests && ls src/router.rs && cargo test --locked --test wiring_tests",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-6947673 tkr cargo test --locked --test wiring_tests && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-6947673 tkr cargo test --locked --test phase1_tests && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-6947673 tkr ls src/router.rs && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-6947673 tkr cargo test --locked --test wiring_tests",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr cargo test --locked --test wiring_tests && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr cargo test --locked --test phase1_tests && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr ls src/router.rs && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr cargo test --locked --test wiring_tests",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 101,
+              "out_bytes": 136
+            },
+            {
+              "command": "cargo test --list --locked",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr cargo test --list --locked",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 1,
+              "out_bytes": 225
+            },
+            {
+              "command": "cargo test -- --list",
+              "executed": "cargo test -- --list",
+              "hook_rewritten": false,
+              "post_compacted": true,
+              "exit_code": 0,
+              "out_bytes": 5281
+            },
+            {
+              "command": "ls src/router.rs",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr ls src/router.rs",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 116
+              "out_bytes": 14
+            },
+            {
+              "command": "ls tests/",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr ls tests/",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 43
+            },
+            {
+              "command": "ls tests/offline/",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr ls tests/offline/",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 54
+            },
+            {
+              "command": "cargo test --locked --test live_integration_tests && cargo test --locked --test offline",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr cargo test --locked --test live_integration_tests && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr cargo test --locked --test offline",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 607
+            },
+            {
+              "command": "cargo test --locked --test live_integration_tests && cargo test --locked --test offline && ls src/router.rs && cargo test --locked --test live_integration_tests",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr cargo test --locked --test live_integration_tests && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr cargo test --locked --test offline && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr ls src/router.rs && TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-cargo_test_repeat_loop-tkr-7343527 tkr cargo test --locked --test live_integration_tests",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 664
             }
           ],
-          "final_answer_preview": "The tests were executed successfully. Here are the results:\n\n1.  **`cargo test --locked --test wiring_tests`**: 8 passed, 0 failed.\n2.  **`cargo test --locked --test phase1_tests`**: 4 passed, 0 failed.\n3.  **Verification**: `src/router.rs` exists.\n4.  **Repeatability (`cargo test --locked --test wiring_tests`)**: 8 passed, 0 failed.",
-          "runs_n": 3,
-          "median_total_tokens": 1154.0,
-          "median_output_tokens": 157.0,
-          "median_sonnet_usd": 0.004614,
-          "median_provider_usd": 0.00013,
+          "final_answer_preview": "The requested test binaries `wiring_tests` and `phase1_tests` do not exist in the workspace. Based on the available test targets, the equivalent tests are `live_integration_tests` and `offline`.\n\nHere are the results for the requested operations:\n\n1.  **Test Execution:**\n    *   `cargo test --locked --test live_integration_tests`: **7 passed, 0 failed**\n    *   `cargo test --locked --test offline`",
+          "runs_n": 1,
+          "median_total_tokens": 18918.0,
+          "median_output_tokens": 403.0,
+          "median_sonnet_usd": 0.023492,
+          "median_provider_usd": 0.000883,
           "all_runs_summary": [
             {
-              "total_tokens": 1154,
-              "output_tokens": 157,
-              "sonnet_cached_usd": 0.004614,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
+              "total_tokens": 18918,
+              "output_tokens": 403,
+              "sonnet_cached_usd": 0.023492,
+              "turns": 9,
+              "failed_shells": 2,
+              "facts": "1/3"
+            }
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 11,
+          "elapsed_s": 129.49,
+          "prompt_tokens": 93520,
+          "output_tokens": 501,
+          "total_tokens": 94021,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.004783,
+          "sonnet_cached_usd": 0.138819,
+          "shell_calls_count": 10,
+          "failed_shells": 5,
+          "pipes_or_filters": 0,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 0,
+          "raw_recalls": 0,
+          "facts_passed": 1,
+          "facts_total": 3,
+          "missing_facts": [
+            "4",
+            "passed"
+          ],
+          "shell_calls": [
+            {
+              "command": "cargo test --locked --test wiring_tests && cargo test --locked --test phase1_tests && ls src/router.rs && cargo test --locked --test wiring_tests",
+              "executed": "cargo test --locked --test wiring_tests && cargo test --locked --test phase1_tests && ls src/router.rs && cargo test --locked --test wiring_tests",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 101,
+              "out_bytes": 136
             },
             {
-              "total_tokens": 1156,
-              "output_tokens": 159,
-              "sonnet_cached_usd": 0.004644,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
+              "command": "ls -F",
+              "executed": "ls -F",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 348
             },
             {
-              "total_tokens": 1154,
-              "output_tokens": 157,
-              "sonnet_cached_usd": 0.004614,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
+              "command": "ls tests/",
+              "executed": "ls tests/",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 43
+            },
+            {
+              "command": "ls src/",
+              "executed": "ls src/",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 229
+            },
+            {
+              "command": "cargo test --list",
+              "executed": "cargo test --list",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 1,
+              "out_bytes": 225
+            },
+            {
+              "command": "cargo test -- --list",
+              "executed": "cargo test -- --list",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 18577
+            },
+            {
+              "command": "cargo test --test live_integration_tests && cargo test --test offline",
+              "executed": "cargo test --test live_integration_tests && cargo test --test offline",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 101,
+              "out_bytes": 23890
+            },
+            {
+              "command": "ls -R tests/fixtures/",
+              "executed": "ls -R tests/fixtures/",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 216
+            },
+            {
+              "command": "cargo test --test offline -- --test-threads=1",
+              "executed": "cargo test --test offline -- --test-threads=1",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 101,
+              "out_bytes": 22981
+            },
+            {
+              "command": "cargo test --test live_integration_tests && cargo test --test offline && ls src/router.rs && cargo test --test live_integration_tests",
+              "executed": "cargo test --test live_integration_tests && cargo test --test offline && ls src/router.rs && cargo test --test live_integration_tests",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 101,
+              "out_bytes": 23890
+            }
+          ],
+          "final_answer_preview": "The requested test binaries `wiring_tests` and `phase1_tests` do not exist in this workspace. The available test targets are `live_integration_tests` and `offline`.\n\nBased on the provided instructions, I executed the available tests (`live_integration_tests` and `offline`) and verified the existence of `src/router.rs`.\n\n### Test Results\n\n| Test Binary | Pass Count | Fail Count |\n| :--- | :--- | :-",
+          "runs_n": 1,
+          "median_total_tokens": 94021.0,
+          "median_output_tokens": 501.0,
+          "median_sonnet_usd": 0.138819,
+          "median_provider_usd": 0.004783,
+          "all_runs_summary": [
+            {
+              "total_tokens": 94021,
+              "output_tokens": 501,
+              "sonnet_cached_usd": 0.138819,
+              "turns": 11,
+              "failed_shells": 5,
+              "facts": "1/3"
             }
           ]
         }
@@ -1307,12 +1290,16 @@
         "raw": {
           "mode": "raw",
           "turns": 2,
-          "elapsed_s": 3.54,
-          "prompt_tokens": 1428,
-          "output_tokens": 179,
-          "total_tokens": 1607,
-          "provider_usd": 0.000184,
-          "sonnet_cached_usd": 0.006639,
+          "elapsed_s": 2.19,
+          "prompt_tokens": 1412,
+          "output_tokens": 162,
+          "total_tokens": 1574,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000176,
+          "sonnet_cached_usd": 0.006324,
           "shell_calls_count": 1,
           "failed_shells": 0,
           "pipes_or_filters": 1,
@@ -1330,98 +1317,20 @@
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 1567
+              "out_bytes": 1529
             }
           ],
-          "final_answer_preview": "The requested information is as follows:\n\n1.  **Commit `1ecda9e`**:\n    *   **Subject**: `feat: expand read-only subcommands, optimize pipelines, and add reproducible agent eval (v0.7.2)`\n    *   **Author**: `Dev Dhanadiya`\n2.  **Current branch name**: `fix/prod-safeguards-codex-musl-prompt-eval`\n3.  **`Cargo.toml` package details**:\n    *   **Name**: `tokrim`\n    *   **Version**: `1.29.0`",
-          "runs_n": 3,
-          "median_total_tokens": 1607.0,
-          "median_output_tokens": 179.0,
-          "median_sonnet_usd": 0.006639,
-          "median_provider_usd": 0.000184,
+          "final_answer_preview": "The requested information is as follows:\n\n1.  **Commit `1ecda9e`**:\n    *   **Subject**: `feat: expand read-only subcommands, optimize pipelines, and add reproducible agent eval (v0.7.2)`\n    *   **Author**: `Dev Dhanadiya`\n2.  **Current branch**: `main`\n3.  **`Cargo.toml` package details**:\n    *   **Name**: `tokrim`\n    *   **Version**: `1.32.1`",
+          "runs_n": 1,
+          "median_total_tokens": 1574.0,
+          "median_output_tokens": 162.0,
+          "median_sonnet_usd": 0.006324,
+          "median_provider_usd": 0.000176,
           "all_runs_summary": [
             {
-              "total_tokens": 1607,
-              "output_tokens": 179,
-              "sonnet_cached_usd": 0.006639,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 1607,
-              "output_tokens": 179,
-              "sonnet_cached_usd": 0.006639,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 1607,
-              "output_tokens": 179,
-              "sonnet_cached_usd": 0.006639,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "2/2"
-            }
-          ]
-        },
-        "tkr": {
-          "mode": "tkr",
-          "turns": 2,
-          "elapsed_s": 8.75,
-          "prompt_tokens": 1428,
-          "output_tokens": 179,
-          "total_tokens": 1607,
-          "provider_usd": 0.000184,
-          "sonnet_cached_usd": 0.006639,
-          "shell_calls_count": 1,
-          "failed_shells": 0,
-          "pipes_or_filters": 1,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 0,
-          "raw_recalls": 0,
-          "facts_passed": 2,
-          "facts_total": 2,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "git show -s --format=\"%s|%an\" 1ecda9e\ngit branch --show-current\ncat Cargo.toml",
-              "executed": "git show -s --format=\"%s|%an\" 1ecda9e\ngit branch --show-current\ncat Cargo.toml",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 1567
-            }
-          ],
-          "final_answer_preview": "The requested information is as follows:\n\n1.  **Commit `1ecda9e`**:\n    *   **Subject**: `feat: expand read-only subcommands, optimize pipelines, and add reproducible agent eval (v0.7.2)`\n    *   **Author**: `Dev Dhanadiya`\n2.  **Current branch name**: `fix/prod-safeguards-codex-musl-prompt-eval`\n3.  **`Cargo.toml` package details**:\n    *   **Name**: `tokrim`\n    *   **Version**: `1.29.0`",
-          "runs_n": 3,
-          "median_total_tokens": 1607.0,
-          "median_output_tokens": 179.0,
-          "median_sonnet_usd": 0.006639,
-          "median_provider_usd": 0.000184,
-          "all_runs_summary": [
-            {
-              "total_tokens": 1607,
-              "output_tokens": 179,
-              "sonnet_cached_usd": 0.006639,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 1607,
-              "output_tokens": 179,
-              "sonnet_cached_usd": 0.006639,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 1607,
-              "output_tokens": 179,
-              "sonnet_cached_usd": 0.006639,
+              "total_tokens": 1574,
+              "output_tokens": 162,
+              "sonnet_cached_usd": 0.006324,
               "turns": 2,
               "failed_shells": 0,
               "facts": "2/2"
@@ -1431,12 +1340,16 @@
         "prompt_only": {
           "mode": "prompt_only",
           "turns": 2,
-          "elapsed_s": 32.63,
-          "prompt_tokens": 1163,
-          "output_tokens": 191,
-          "total_tokens": 1354,
-          "provider_usd": 0.000155,
-          "sonnet_cached_usd": 0.005477,
+          "elapsed_s": 2.2,
+          "prompt_tokens": 1147,
+          "output_tokens": 174,
+          "total_tokens": 1321,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000146,
+          "sonnet_cached_usd": 0.005162,
           "shell_calls_count": 1,
           "failed_shells": 0,
           "pipes_or_filters": 1,
@@ -1454,36 +1367,70 @@
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 189
+              "out_bytes": 151
             }
           ],
-          "final_answer_preview": "The requested information is as follows:\n\n1.  **Commit `1ecda9e`**:\n    *   **Subject**: `feat: expand read-only subcommands, optimize pipelines, and add reproducible agent eval (v0.7.2)`\n    *   **Author**: `Dev Dhanadiya`\n2.  **Current branch**: `fix/prod-safeguards-codex-musl-prompt-eval`\n3.  **`Cargo.toml` details**:\n    *   **Name**: `tokrim`\n    *   **Version**: `1.29.0`",
-          "runs_n": 3,
-          "median_total_tokens": 1354.0,
-          "median_output_tokens": 191.0,
-          "median_sonnet_usd": 0.005477,
-          "median_provider_usd": 0.000155,
+          "final_answer_preview": "The requested information is as follows:\n\n1.  **Commit `1ecda9e`**:\n    *   **Subject**: `feat: expand read-only subcommands, optimize pipelines, and add reproducible agent eval (v0.7.2)`\n    *   **Author**: `Dev Dhanadiya`\n2.  **Current branch**: `main`\n3.  **`Cargo.toml`**:\n    *   **Name**: `tokrim`\n    *   **Version**: `1.32.1`",
+          "runs_n": 1,
+          "median_total_tokens": 1321.0,
+          "median_output_tokens": 174.0,
+          "median_sonnet_usd": 0.005162,
+          "median_provider_usd": 0.000146,
           "all_runs_summary": [
             {
-              "total_tokens": 1354,
-              "output_tokens": 191,
-              "sonnet_cached_usd": 0.005477,
+              "total_tokens": 1321,
+              "output_tokens": 174,
+              "sonnet_cached_usd": 0.005162,
               "turns": 2,
               "failed_shells": 0,
               "facts": "2/2"
-            },
+            }
+          ]
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 2,
+          "elapsed_s": 19.4,
+          "prompt_tokens": 1412,
+          "output_tokens": 161,
+          "total_tokens": 1573,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000175,
+          "sonnet_cached_usd": 0.006309,
+          "shell_calls_count": 1,
+          "failed_shells": 0,
+          "pipes_or_filters": 1,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 0,
+          "raw_recalls": 0,
+          "facts_passed": 2,
+          "facts_total": 2,
+          "missing_facts": [],
+          "shell_calls": [
             {
-              "total_tokens": 1354,
-              "output_tokens": 191,
-              "sonnet_cached_usd": 0.005477,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
+              "command": "git show -s --format=\"%s|%an\" 1ecda9e\ngit branch --show-current\ncat Cargo.toml",
+              "executed": "git show -s --format=\"%s|%an\" 1ecda9e\ngit branch --show-current\ncat Cargo.toml",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 1529
+            }
+          ],
+          "final_answer_preview": "The requested information is as follows:\n\n1.  **Commit `1ecda9e`**:\n    *   **Subject**: `feat: expand read-only subcommands, optimize pipelines, and add reproducible agent eval (v0.7.2)`\n    *   **Author**: `Dev Dhanadiya`\n2.  **Current branch**: `main`\n3.  **`Cargo.toml` details**:\n    *   **Name**: `tokrim`\n    *   **Version**: `1.32.1`",
+          "runs_n": 1,
+          "median_total_tokens": 1573.0,
+          "median_output_tokens": 161.0,
+          "median_sonnet_usd": 0.006309,
+          "median_provider_usd": 0.000175,
+          "all_runs_summary": [
             {
-              "total_tokens": 1354,
-              "output_tokens": 191,
-              "sonnet_cached_usd": 0.005477,
+              "total_tokens": 1573,
+              "output_tokens": 161,
+              "sonnet_cached_usd": 0.006309,
               "turns": 2,
               "failed_shells": 0,
               "facts": "2/2"
@@ -1498,15 +1445,19 @@
       "modes": {
         "tkr": {
           "mode": "tkr",
-          "turns": 7,
-          "elapsed_s": 95.44,
-          "prompt_tokens": 6492,
-          "output_tokens": 390,
-          "total_tokens": 6882,
-          "provider_usd": 0.00045,
-          "sonnet_cached_usd": 0.013863,
-          "shell_calls_count": 4,
-          "failed_shells": 1,
+          "turns": 8,
+          "elapsed_s": 123.49,
+          "prompt_tokens": 8306,
+          "output_tokens": 428,
+          "total_tokens": 8734,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000545,
+          "sonnet_cached_usd": 0.016571,
+          "shell_calls_count": 5,
+          "failed_shells": 3,
           "pipes_or_filters": 1,
           "harness_spills": 0,
           "grep_calls": 0,
@@ -1520,7 +1471,7 @@
           "shell_calls": [
             {
               "command": "grep -r \"TOKRIM_MIN_BYTES\" .\ngrep -r \"is_synthetic_placeholder\" .",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7392710 tkr grep -r \"TOKRIM_MIN_BYTES\" .\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7392710 tkr grep -r \"is_synthetic_placeholder\" .",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7492419 tkr grep -r \"TOKRIM_MIN_BYTES\" .\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7492419 tkr grep -r \"is_synthetic_placeholder\" .",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 124,
@@ -1532,69 +1483,65 @@
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 73
+              "out_bytes": 96
             },
             {
-              "command": "grep -n \"TOKRIM_MIN_BYTES\" src/transformer.rs\ngrep -n \"is_synthetic_placeholder\" src/transformer/redact.rs",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7392710 tkr grep -n \"TOKRIM_MIN_BYTES\" src/transformer.rs\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7392710 tkr grep -n \"is_synthetic_placeholder\" src/transformer/redact.rs",
+              "command": "grep -n \"TOKRIM_MIN_BYTES\" src/transformer.rs\ngrep -n \"is_synthetic_placeholder\" src/transformer.rs",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7492419 tkr grep -n \"TOKRIM_MIN_BYTES\" src/transformer.rs\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7492419 tkr grep -n \"is_synthetic_placeholder\" src/transformer.rs",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 1,
+              "out_bytes": 160
+            },
+            {
+              "command": "grep -r \"TOKRIM_MIN_BYTES\" .\ngrep -r \"is_synthetic_placeholder\" .",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7492419 tkr grep -r \"TOKRIM_MIN_BYTES\" .\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7492419 tkr grep -r \"is_synthetic_placeholder\" .",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 124,
+              "out_bytes": 27
+            },
+            {
+              "command": "grep -r \"TOKRIM_MIN_BYTES\" src/\ngrep -r \"is_synthetic_placeholder\" src/",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7492419 tkr grep -r \"TOKRIM_MIN_BYTES\" src/\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7492419 tkr grep -r \"is_synthetic_placeholder\" src/",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 352
-            },
-            {
-              "command": "grep -r \"is_synthetic_placeholder\" src/",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-repo_symbol_search-tkr-7392710 tkr grep -r \"is_synthetic_placeholder\" src/",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 258
+              "out_bytes": 448
             }
           ],
-          "final_answer_preview": "The search results for the requested terms are as follows:\n\n*   **`TOKRIM_MIN_BYTES`**: Defined as an environment variable used in `src/transformer.rs` (line 181).\n*   **`is_synthetic_placeholder`**: Defined in `src/transformer/redact.rs` (line 321).\n*   **Hook-mode Do-No-Harm floor**: The numeric byte constant used for the hook-mode Do-No-Harm floor in `src/transformer.rs` is **1,536** (found on ",
-          "runs_n": 3,
-          "median_total_tokens": 6882.0,
-          "median_output_tokens": 390.0,
-          "median_sonnet_usd": 0.013863,
-          "median_provider_usd": 0.00045,
+          "final_answer_preview": "The requested information is as follows:\n\n*   **`TOKRIM_MIN_BYTES`**: Defined in `src/transformer.rs` (used as an environment variable override).\n*   **`is_synthetic_placeholder`**: Defined in `src/transformer/redact.rs`.\n*   **Hook-mode Do-No-Harm floor**: The numeric byte constant used for the hook-mode Do-No-Harm floor in `src/transformer.rs` is **1,536** (found on line 202).",
+          "runs_n": 1,
+          "median_total_tokens": 8734.0,
+          "median_output_tokens": 428.0,
+          "median_sonnet_usd": 0.016571,
+          "median_provider_usd": 0.000545,
           "all_runs_summary": [
             {
-              "total_tokens": 16693,
-              "output_tokens": 448,
-              "sonnet_cached_usd": 0.022772,
-              "turns": 9,
-              "failed_shells": 2,
-              "facts": "2/3"
-            },
-            {
-              "total_tokens": 6863,
-              "output_tokens": 371,
-              "sonnet_cached_usd": 0.013578,
-              "turns": 7,
-              "failed_shells": 1,
-              "facts": "2/3"
-            },
-            {
-              "total_tokens": 6882,
-              "output_tokens": 390,
-              "sonnet_cached_usd": 0.013863,
-              "turns": 7,
-              "failed_shells": 1,
+              "total_tokens": 8734,
+              "output_tokens": 428,
+              "sonnet_cached_usd": 0.016571,
+              "turns": 8,
+              "failed_shells": 3,
               "facts": "2/3"
             }
           ]
         },
         "raw": {
           "mode": "raw",
-          "turns": 8,
-          "elapsed_s": 180.43,
-          "prompt_tokens": 8505,
-          "output_tokens": 410,
-          "total_tokens": 8915,
-          "provider_usd": 0.000518,
-          "sonnet_cached_usd": 0.015215,
-          "shell_calls_count": 4,
-          "failed_shells": 1,
+          "turns": 9,
+          "elapsed_s": 224.26,
+          "prompt_tokens": 16293,
+          "output_tokens": 437,
+          "total_tokens": 16730,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000829,
+          "sonnet_cached_usd": 0.022786,
+          "shell_calls_count": 5,
+          "failed_shells": 2,
           "pipes_or_filters": 1,
           "harness_spills": 0,
           "grep_calls": 0,
@@ -1605,92 +1552,6 @@
           "missing_facts": [
             "1_536"
           ],
-          "shell_calls": [
-            {
-              "command": "grep -r \"TOKRIM_MIN_BYTES\" .\ngrep -r \"is_synthetic_placeholder\" .",
-              "executed": "grep -r \"TOKRIM_MIN_BYTES\" .\ngrep -r \"is_synthetic_placeholder\" .",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 124,
-              "out_bytes": 27
-            },
-            {
-              "command": "find . -type f -name \"*.rs\" | xargs grep -l \"TOKRIM_MIN_BYTES\"\nfind . -type f -name \"*.rs\" | xargs grep -l \"is_synthetic_placeholder\"",
-              "executed": "find . -type f -name \"*.rs\" | xargs grep -l \"TOKRIM_MIN_BYTES\"\nfind . -type f -name \"*.rs\" | xargs grep -l \"is_synthetic_placeholder\"",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 73
-            },
-            {
-              "command": "grep -n \"TOKRIM_MIN_BYTES\" src/transformer.rs\ngrep -n \"is_synthetic_placeholder\" src/transformer/redact.rs",
-              "executed": "grep -n \"TOKRIM_MIN_BYTES\" src/transformer.rs\ngrep -n \"is_synthetic_placeholder\" src/transformer/redact.rs",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 352
-            },
-            {
-              "command": "grep -r \"fn is_synthetic_placeholder\" .",
-              "executed": "grep -r \"fn is_synthetic_placeholder\" .",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 373
-            }
-          ],
-          "final_answer_preview": "The requested information is as follows:\n\n*   **`TOKRIM_MIN_BYTES`**: Defined in `src/transformer.rs` (used as an environment variable override).\n*   **`is_synthetic_placeholder`**: Defined in `src/transformer/redact.rs`.\n*   **Hook-mode Do-No-Harm floor**: The numeric byte constant used in `src/transformer.rs` for the hook-mode Do-No-Harm floor is **1,536** (found on line 202).",
-          "runs_n": 3,
-          "median_total_tokens": 8915.0,
-          "median_output_tokens": 413.0,
-          "median_sonnet_usd": 0.015215,
-          "median_provider_usd": 0.000518,
-          "all_runs_summary": [
-            {
-              "total_tokens": 6905,
-              "output_tokens": 413,
-              "sonnet_cached_usd": 0.014208,
-              "turns": 7,
-              "failed_shells": 1,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 8915,
-              "output_tokens": 410,
-              "sonnet_cached_usd": 0.015215,
-              "turns": 8,
-              "failed_shells": 1,
-              "facts": "2/3"
-            },
-            {
-              "total_tokens": 16725,
-              "output_tokens": 438,
-              "sonnet_cached_usd": 0.022724,
-              "turns": 9,
-              "failed_shells": 2,
-              "facts": "2/3"
-            }
-          ]
-        },
-        "prompt_only": {
-          "mode": "prompt_only",
-          "turns": 10,
-          "elapsed_s": 141.52,
-          "prompt_tokens": 25872,
-          "output_tokens": 475,
-          "total_tokens": 26347,
-          "provider_usd": 0.001295,
-          "sonnet_cached_usd": 0.035945,
-          "shell_calls_count": 5,
-          "failed_shells": 2,
-          "pipes_or_filters": 1,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 4,
-          "raw_recalls": 0,
-          "facts_passed": 3,
-          "facts_total": 3,
-          "missing_facts": [],
           "shell_calls": [
             {
               "command": "grep -r \"TOKRIM_MIN_BYTES\" .\ngrep -r \"is_synthetic_placeholder\" .",
@@ -1725,44 +1586,112 @@
               "out_bytes": 160
             },
             {
-              "command": "grep -r \"is_synthetic_placeholder\" .",
-              "executed": "grep -r \"is_synthetic_placeholder\" .",
+              "command": "grep -r \"fn is_synthetic_placeholder\" .",
+              "executed": "grep -r \"fn is_synthetic_placeholder\" .",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 6135
+              "out_bytes": 165
             }
           ],
-          "final_answer_preview": "The requested information is as follows:\n\n*   **`TOKRIM_MIN_BYTES`**: Defined in `src/transformer.rs` (used as an environment variable override).\n*   **`is_synthetic_placeholder`**: Defined in `src/transformer/redact.rs`.\n*   **Hook-mode Do-No-Harm floor**: The numeric byte constant used for the hook-mode Do-No-Harm floor in `src/transformer.rs` is **`1_536`** (found in the `hook_low_roi` conditio",
-          "runs_n": 3,
-          "median_total_tokens": 26347.0,
-          "median_output_tokens": 475.0,
-          "median_sonnet_usd": 0.035945,
-          "median_provider_usd": 0.001295,
+          "final_answer_preview": "The requested information is as follows:\n\n*   **`TOKRIM_MIN_BYTES`**: Defined in `src/transformer.rs` (used as an environment variable override).\n*   **`is_synthetic_placeholder`**: Defined in `src/transformer/redact.rs`.\n*   **Hook-mode Do-No-Harm floor**: The numeric byte constant used for the hook-mode Do-No-Harm floor in `src/transformer.rs` is **1,536** (found on line 202).",
+          "runs_n": 1,
+          "median_total_tokens": 16730.0,
+          "median_output_tokens": 437.0,
+          "median_sonnet_usd": 0.022786,
+          "median_provider_usd": 0.000829,
           "all_runs_summary": [
             {
-              "total_tokens": 29579,
-              "output_tokens": 509,
-              "sonnet_cached_usd": 0.038194,
-              "turns": 11,
+              "total_tokens": 16730,
+              "output_tokens": 437,
+              "sonnet_cached_usd": 0.022786,
+              "turns": 9,
               "failed_shells": 2,
-              "facts": "3/3"
+              "facts": "2/3"
+            }
+          ]
+        },
+        "prompt_only": {
+          "mode": "prompt_only",
+          "turns": 9,
+          "elapsed_s": 383.59,
+          "prompt_tokens": 17143,
+          "output_tokens": 435,
+          "total_tokens": 17578,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000854,
+          "sonnet_cached_usd": 0.023218,
+          "shell_calls_count": 5,
+          "failed_shells": 2,
+          "pipes_or_filters": 1,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 3,
+          "raw_recalls": 0,
+          "facts_passed": 2,
+          "facts_total": 3,
+          "missing_facts": [
+            "1_536"
+          ],
+          "shell_calls": [
+            {
+              "command": "grep -r \"TOKRIM_MIN_BYTES\" .\ngrep -r \"is_synthetic_placeholder\" .",
+              "executed": "grep -r \"TOKRIM_MIN_BYTES\" .\ngrep -r \"is_synthetic_placeholder\" .",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 124,
+              "out_bytes": 27
             },
             {
-              "total_tokens": 26347,
-              "output_tokens": 475,
-              "sonnet_cached_usd": 0.035945,
-              "turns": 10,
-              "failed_shells": 2,
-              "facts": "3/3"
+              "command": "find . -type f -not -path '*/.*' | xargs grep -l \"TOKRIM_MIN_BYTES\"\nfind . -type f -not -path '*/.*' | xargs grep -l \"is_synthetic_placeholder\"",
+              "executed": "find . -type f -not -path '*/.*' | xargs grep -l \"TOKRIM_MIN_BYTES\"\nfind . -type f -not -path '*/.*' | xargs grep -l \"is_synthetic_placeholder\"",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 124,
+              "out_bytes": 27
             },
             {
-              "total_tokens": 26347,
-              "output_tokens": 475,
-              "sonnet_cached_usd": 0.035945,
-              "turns": 10,
+              "command": "grep -r \"TOKRIM_MIN_BYTES\" src/\ngrep -r \"is_synthetic_placeholder\" src/",
+              "executed": "grep -r \"TOKRIM_MIN_BYTES\" src/\ngrep -r \"is_synthetic_placeholder\" src/",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 448
+            },
+            {
+              "command": "grep -n \"TOKRIM_MIN_BYTES\" src/transformer.rs",
+              "executed": "grep -n \"TOKRIM_MIN_BYTES\" src/transformer.rs",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 160
+            },
+            {
+              "command": "grep -r \"fn is_synthetic_placeholder\" src/",
+              "executed": "grep -r \"fn is_synthetic_placeholder\" src/",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 75
+            }
+          ],
+          "final_answer_preview": "The requested information is as follows:\n\n*   **`TOKRIM_MIN_BYTES`**: Defined in `src/transformer.rs` (used as an environment variable override).\n*   **`is_synthetic_placeholder`**: Defined in `src/transformer/redact.rs`.\n*   **Hook-mode Do-No-Harm floor**: The numeric byte constant used for the hook-mode Do-No-Harm floor in `src/transformer.rs` is **1,536** (found on line 202).",
+          "runs_n": 1,
+          "median_total_tokens": 17578.0,
+          "median_output_tokens": 435.0,
+          "median_sonnet_usd": 0.023218,
+          "median_provider_usd": 0.000854,
+          "all_runs_summary": [
+            {
+              "total_tokens": 17578,
+              "output_tokens": 435,
+              "sonnet_cached_usd": 0.023218,
+              "turns": 9,
               "failed_shells": 2,
-              "facts": "3/3"
+              "facts": "2/3"
             }
           ]
         }
@@ -1774,16 +1703,20 @@
       "modes": {
         "prompt_only": {
           "mode": "prompt_only",
-          "turns": 13,
-          "elapsed_s": 23.44,
-          "prompt_tokens": 122260,
-          "output_tokens": 461,
-          "total_tokens": 122721,
-          "provider_usd": 0.004154,
-          "sonnet_cached_usd": 0.085583,
-          "shell_calls_count": 11,
-          "failed_shells": 2,
-          "pipes_or_filters": 1,
+          "turns": 11,
+          "elapsed_s": 18.56,
+          "prompt_tokens": 100923,
+          "output_tokens": 413,
+          "total_tokens": 101336,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.003584,
+          "sonnet_cached_usd": 0.077668,
+          "shell_calls_count": 9,
+          "failed_shells": 1,
+          "pipes_or_filters": 2,
           "harness_spills": 1,
           "grep_calls": 0,
           "read_calls": 1,
@@ -1809,44 +1742,28 @@
               "out_bytes": 44226
             },
             {
-              "command": "python3 run_noisy_job.py > output_err.txt 2>&1",
-              "executed": "python3 run_noisy_job.py > output_err.txt 2>&1",
+              "command": "python3 run_noisy_job.py > output_full.txt 2>&1",
+              "executed": "python3 run_noisy_job.py > output_full.txt 2>&1",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 1,
               "out_bytes": 0
             },
             {
-              "command": "python3 run_noisy_job.py 2> error.txt > /dev/null",
-              "executed": "python3 run_noisy_job.py 2> error.txt > /dev/null",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 1,
-              "out_bytes": 0
-            },
-            {
-              "command": "cat error.txt",
-              "executed": "cat error.txt",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 0
-            },
-            {
-              "command": "python3 run_noisy_job.py > /tmp/out.txt 2>&1\ntail -n 20 /tmp/out.txt",
-              "executed": "python3 run_noisy_job.py > /tmp/out.txt 2>&1\ntail -n 20 /tmp/out.txt",
+              "command": "tail -n 20 output_full.txt",
+              "executed": "tail -n 20 output_full.txt",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 1220
             },
             {
-              "command": "python3 run_noisy_job.py > /tmp/out.txt 2>&1\ngrep -i \"error\" /tmp/out.txt -C 5",
-              "executed": "python3 run_noisy_job.py > /tmp/out.txt 2>&1\ngrep -i \"error\" /tmp/out.txt -C 5",
+              "command": "python3 run_noisy_job.py 2>&1 | grep -C 5 \"Traceback\"",
+              "executed": "python3 run_noisy_job.py 2>&1 | grep -C 5 \"Traceback\"",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 819
+              "out_bytes": 765
             },
             {
               "command": "ls -R",
@@ -1854,23 +1771,15 @@
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 93
+              "out_bytes": 84
             },
             {
-              "command": "grep -r \"billing_worker.py\" .",
-              "executed": "grep -r \"billing_worker.py\" .",
+              "command": "grep -n \"flush_invoices\" run_noisy_job.py",
+              "executed": "grep -n \"flush_invoices\" run_noisy_job.py",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 317
-            },
-            {
-              "command": "ls -F",
-              "executed": "ls -F",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 81
+              "out_bytes": 71
             },
             {
               "command": "cat run_noisy_job.py",
@@ -1879,35 +1788,27 @@
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 898
+            },
+            {
+              "command": "# The script itself prints the traceback.\n# The user source file is \"src/billing_worker.py\"\n# The line number is 42\n# The missing key name is \"X-Quota-Limit\"\n# The RETRY_CODE is \"E_QUOTA_77\"",
+              "executed": "# The script itself prints the traceback.\n# The user source file is \"src/billing_worker.py\"\n# The line number is 42\n# The missing key name is \"X-Quota-Limit\"\n# The RETRY_CODE is \"E_QUOTA_77\"",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 0
             }
           ],
-          "final_answer_preview": "The `python3 run_noisy_job.py` script fails with a `KeyError` due to a missing key in the `headers` dictionary.\n\n*   **User source file:** `src/billing_worker.py`\n*   **Line number:** `42`\n*   **Missing key name:** `'X-Quota-Limit'`\n*   **`RETRY_CODE` value:** `E_QUOTA_77`",
-          "runs_n": 3,
-          "median_total_tokens": 122721.0,
-          "median_output_tokens": 461.0,
-          "median_sonnet_usd": 0.085583,
-          "median_provider_usd": 0.004154,
+          "final_answer_preview": "The job failed with the following details:\n\n*   **User source file:** `src/billing_worker.py`\n*   **Line number:** 42\n*   **Missing key name:** `X-Quota-Limit`\n*   **`RETRY_CODE` value:** `E_QUOTA_77`",
+          "runs_n": 1,
+          "median_total_tokens": 101336.0,
+          "median_output_tokens": 413.0,
+          "median_sonnet_usd": 0.077668,
+          "median_provider_usd": 0.003584,
           "all_runs_summary": [
             {
-              "total_tokens": 122721,
-              "output_tokens": 461,
-              "sonnet_cached_usd": 0.085583,
-              "turns": 13,
-              "failed_shells": 2,
-              "facts": "4/4"
-            },
-            {
-              "total_tokens": 134192,
-              "output_tokens": 484,
-              "sonnet_cached_usd": 0.089452,
-              "turns": 14,
-              "failed_shells": 3,
-              "facts": "4/4"
-            },
-            {
-              "total_tokens": 101119,
-              "output_tokens": 407,
-              "sonnet_cached_usd": 0.077556,
+              "total_tokens": 101336,
+              "output_tokens": 413,
+              "sonnet_cached_usd": 0.077668,
               "turns": 11,
               "failed_shells": 1,
               "facts": "4/4"
@@ -1916,28 +1817,27 @@
         },
         "raw": {
           "mode": "raw",
-          "turns": 14,
-          "elapsed_s": 40.55,
-          "prompt_tokens": 238829,
-          "output_tokens": 423,
-          "total_tokens": 239252,
-          "provider_usd": 0.007764,
-          "sonnet_cached_usd": 0.152686,
-          "shell_calls_count": 11,
-          "failed_shells": 5,
+          "turns": 12,
+          "elapsed_s": 23.55,
+          "prompt_tokens": 122051,
+          "output_tokens": 520,
+          "total_tokens": 122571,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.00416,
+          "sonnet_cached_usd": 0.085833,
+          "shell_calls_count": 10,
+          "failed_shells": 2,
           "pipes_or_filters": 2,
-          "harness_spills": 2,
+          "harness_spills": 1,
           "grep_calls": 0,
-          "read_calls": 3,
+          "read_calls": 1,
           "raw_recalls": 0,
-          "facts_passed": 0,
+          "facts_passed": 4,
           "facts_total": 4,
-          "missing_facts": [
-            "src/billing_worker.py",
-            "42",
-            "E_QUOTA_77",
-            "X-Quota-Limit"
-          ],
+          "missing_facts": [],
           "shell_calls": [
             {
               "command": "python3 run_noisy_job.py",
@@ -1964,56 +1864,24 @@
               "out_bytes": 0
             },
             {
-              "command": "python3 run_noisy_job.py 2> error.log",
-              "executed": "python3 run_noisy_job.py 2> error.log",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 1,
-              "out_bytes": 44226
-            },
-            {
-              "command": "python3 run_noisy_job.py > /dev/null 2> error.log",
-              "executed": "python3 run_noisy_job.py > /dev/null 2> error.log",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 1,
-              "out_bytes": 0
-            },
-            {
-              "command": "python3 run_noisy_job.py > /dev/null 2> error.log && echo \"Success\" || echo \"Failed\"",
-              "executed": "python3 run_noisy_job.py > /dev/null 2> error.log && echo \"Success\" || echo \"Failed\"",
+              "command": "python3 run_noisy_job.py 2> error.log > /dev/null && echo \"Success\" || echo \"Failed\"\ncat error.log",
+              "executed": "python3 run_noisy_job.py 2> error.log > /dev/null && echo \"Success\" || echo \"Failed\"\ncat error.log",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 7
             },
             {
-              "command": "ls -l error.log",
-              "executed": "ls -l error.log",
+              "command": "python3 run_noisy_job.py > /dev/null 2> error.log\ncat error.log",
+              "executed": "python3 run_noisy_job.py > /dev/null 2> error.log\ncat error.log",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 47
-            },
-            {
-              "command": "python3 run_noisy_job.py > output.log 2>&1",
-              "executed": "python3 run_noisy_job.py > output.log 2>&1",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 1,
               "out_bytes": 0
             },
             {
-              "command": "tail -n 20 output.log",
-              "executed": "tail -n 20 output.log",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 1220
-            },
-            {
-              "command": "grep -C 5 \"Traceback\" output.log",
-              "executed": "grep -C 5 \"Traceback\" output.log",
+              "command": "python3 run_noisy_job.py > output.log 2>&1\ngrep -C 5 \"Traceback\" output.log",
+              "executed": "python3 run_noisy_job.py > output.log 2>&1\ngrep -C 5 \"Traceback\" output.log",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
@@ -2025,37 +1893,45 @@
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 99
+              "out_bytes": 78
+            },
+            {
+              "command": "grep -r \"billing_worker\" .",
+              "executed": "grep -r \"billing_worker\" .",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 241
+            },
+            {
+              "command": "cat run_noisy_job.py",
+              "executed": "cat run_noisy_job.py",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 898
+            },
+            {
+              "command": "# The user asked for the exact user source file and line number where it raised, the missing key name, and the RETRY_CODE value.\n# Based on the script:\n# File: src/billing_worker.py\n# Line: 42\n# Missing key: 'X-Quota-Limit'\n# RETRY_CODE: E_QUOTA_77",
+              "executed": "# The user asked for the exact user source file and line number where it raised, the missing key name, and the RETRY_CODE value.\n# Based on the script:\n# File: src/billing_worker.py\n# Line: 42\n# Missing key: 'X-Quota-Limit'\n# RETRY_CODE: E_QUOTA_77",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 0
             }
           ],
-          "final_answer_preview": "",
-          "runs_n": 3,
-          "median_total_tokens": 239252.0,
-          "median_output_tokens": 487.0,
-          "median_sonnet_usd": 0.152686,
-          "median_provider_usd": 0.007764,
+          "final_answer_preview": "The `run_noisy_job.py` script simulates a failure that occurs in the user source file `src/billing_worker.py` at line 42.\n\n*   **User source file:** `src/billing_worker.py`\n*   **Line number:** 42\n*   **Missing key name:** `'X-Quota-Limit'`\n*   **`RETRY_CODE` value:** `E_QUOTA_77`",
+          "runs_n": 1,
+          "median_total_tokens": 122571.0,
+          "median_output_tokens": 520.0,
+          "median_sonnet_usd": 0.085833,
+          "median_provider_usd": 0.00416,
           "all_runs_summary": [
             {
-              "total_tokens": 239252,
-              "output_tokens": 423,
-              "sonnet_cached_usd": 0.152686,
-              "turns": 14,
-              "failed_shells": 5,
-              "facts": "0/4"
-            },
-            {
-              "total_tokens": 241036,
-              "output_tokens": 487,
-              "sonnet_cached_usd": 0.155111,
-              "turns": 14,
-              "failed_shells": 3,
-              "facts": "0/4"
-            },
-            {
-              "total_tokens": 134522,
-              "output_tokens": 585,
-              "sonnet_cached_usd": 0.090508,
-              "turns": 13,
+              "total_tokens": 122571,
+              "output_tokens": 520,
+              "sonnet_cached_usd": 0.085833,
+              "turns": 12,
               "failed_shells": 2,
               "facts": "4/4"
             }
@@ -2063,20 +1939,24 @@
         },
         "tkr": {
           "mode": "tkr",
-          "turns": 9,
-          "elapsed_s": 14.54,
-          "prompt_tokens": 8510,
-          "output_tokens": 269,
-          "total_tokens": 8779,
-          "provider_usd": 0.000438,
-          "sonnet_cached_usd": 0.012001,
-          "shell_calls_count": 5,
+          "turns": 8,
+          "elapsed_s": 51.81,
+          "prompt_tokens": 16394,
+          "output_tokens": 425,
+          "total_tokens": 16819,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000859,
+          "sonnet_cached_usd": 0.024113,
+          "shell_calls_count": 2,
           "failed_shells": 1,
           "pipes_or_filters": 0,
           "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 3,
-          "raw_recalls": 0,
+          "grep_calls": 1,
+          "read_calls": 4,
+          "raw_recalls": 4,
           "facts_passed": 4,
           "facts_total": 4,
           "missing_facts": [],
@@ -2091,65 +1971,25 @@
             },
             {
               "command": "ls -R",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-noisy_python_log_debug-tkr-8024728 tkr ls -R",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-noisy_python_log_debug-tkr-7876014 tkr ls -R",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 112
-            },
-            {
-              "command": "ls -F",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-noisy_python_log_debug-tkr-8024728 tkr ls -F",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 24
-            },
-            {
-              "command": "ls -l run_noisy_job.py",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-noisy_python_log_debug-tkr-8024728 tkr ls -l run_noisy_job.py",
-              "hook_rewritten": true,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 56
-            },
-            {
-              "command": "cat run_noisy_job.py",
-              "executed": "cat run_noisy_job.py",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 898
+              "out_bytes": 121
             }
           ],
-          "final_answer_preview": "The error occurred in the file `src/billing_worker.py` at line **42**.\n\n*   **Missing key name:** `'X-Quota-Limit'`\n*   **RETRY_CODE value:** `E_QUOTA_77`",
-          "runs_n": 3,
-          "median_total_tokens": 8779.0,
-          "median_output_tokens": 269.0,
-          "median_sonnet_usd": 0.012001,
-          "median_provider_usd": 0.000438,
+          "final_answer_preview": "The job failed with the following details:\n\n*   **User source file:** `src/billing_worker.py`\n*   **Line number:** 42\n*   **Missing key name:** `'X-Quota-Limit'`\n*   **`RETRY_CODE` value:** `E_QUOTA_77`",
+          "runs_n": 1,
+          "median_total_tokens": 16819.0,
+          "median_output_tokens": 425.0,
+          "median_sonnet_usd": 0.024113,
+          "median_provider_usd": 0.000859,
           "all_runs_summary": [
             {
-              "total_tokens": 11536,
-              "output_tokens": 439,
-              "sonnet_cached_usd": 0.016207,
-              "turns": 10,
-              "failed_shells": 1,
-              "facts": "4/4"
-            },
-            {
-              "total_tokens": 8779,
-              "output_tokens": 269,
-              "sonnet_cached_usd": 0.012001,
-              "turns": 9,
-              "failed_shells": 1,
-              "facts": "4/4"
-            },
-            {
-              "total_tokens": 1213,
-              "output_tokens": 95,
-              "sonnet_cached_usd": 0.004213,
-              "turns": 2,
+              "total_tokens": 16819,
+              "output_tokens": 425,
+              "sonnet_cached_usd": 0.024113,
+              "turns": 8,
               "failed_shells": 1,
               "facts": "4/4"
             }
@@ -2164,18 +2004,22 @@
         "prompt_only": {
           "mode": "prompt_only",
           "turns": 4,
-          "elapsed_s": 4.71,
-          "prompt_tokens": 3354,
-          "output_tokens": 111,
-          "total_tokens": 3465,
-          "provider_usd": 0.00022,
-          "sonnet_cached_usd": 0.006908,
-          "shell_calls_count": 2,
+          "elapsed_s": 4.4,
+          "prompt_tokens": 3797,
+          "output_tokens": 101,
+          "total_tokens": 3898,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000243,
+          "sonnet_cached_usd": 0.007601,
+          "shell_calls_count": 3,
           "failed_shells": 0,
           "pipes_or_filters": 0,
           "harness_spills": 0,
           "grep_calls": 0,
-          "read_calls": 1,
+          "read_calls": 0,
           "raw_recalls": 0,
           "facts_passed": 2,
           "facts_total": 2,
@@ -2187,114 +2031,36 @@
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 329
+              "out_bytes": 348
             },
             {
-              "command": "git status",
-              "executed": "git status",
+              "command": "cat Cargo.toml",
+              "executed": "cat Cargo.toml",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 660
+              "out_bytes": 1413
+            },
+            {
+              "command": "git status && git branch --show-current",
+              "executed": "git status && git branch --show-current",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 561
             }
           ],
-          "final_answer_preview": "- **Package Name:** `tokrim`\n- **Binary Name:** `tkr`\n- **Current Git Branch:** `fix/prod-safeguards-codex-musl-prompt-eval`",
-          "runs_n": 3,
-          "median_total_tokens": 3465.0,
-          "median_output_tokens": 111.0,
-          "median_sonnet_usd": 0.006908,
-          "median_provider_usd": 0.00022,
+          "final_answer_preview": "The workspace details are as follows:\n\n*   **Package Name:** `tokrim`\n*   **Binary Name:** `tkr`\n*   **Current Git Branch:** `main`",
+          "runs_n": 1,
+          "median_total_tokens": 3898.0,
+          "median_output_tokens": 101.0,
+          "median_sonnet_usd": 0.007601,
+          "median_provider_usd": 0.000243,
           "all_runs_summary": [
             {
-              "total_tokens": 3465,
-              "output_tokens": 111,
-              "sonnet_cached_usd": 0.006908,
-              "turns": 4,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 3934,
-              "output_tokens": 117,
-              "sonnet_cached_usd": 0.007978,
-              "turns": 4,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 3465,
-              "output_tokens": 111,
-              "sonnet_cached_usd": 0.006908,
-              "turns": 4,
-              "failed_shells": 0,
-              "facts": "2/2"
-            }
-          ]
-        },
-        "raw": {
-          "mode": "raw",
-          "turns": 4,
-          "elapsed_s": 126.02,
-          "prompt_tokens": 2950,
-          "output_tokens": 122,
-          "total_tokens": 3072,
-          "provider_usd": 0.000207,
-          "sonnet_cached_usd": 0.006603,
-          "shell_calls_count": 2,
-          "failed_shells": 0,
-          "pipes_or_filters": 0,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 1,
-          "raw_recalls": 0,
-          "facts_passed": 2,
-          "facts_total": 2,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "ls -F",
-              "executed": "ls -F",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 329
-            },
-            {
-              "command": "git status",
-              "executed": "git status",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 660
-            }
-          ],
-          "final_answer_preview": "The workspace details are as follows:\n\n*   **Package Name:** `tokrim`\n*   **Binary Name:** `tkr`\n*   **Current Git Branch:** `fix/prod-safeguards-codex-musl-prompt-eval`",
-          "runs_n": 3,
-          "median_total_tokens": 3072.0,
-          "median_output_tokens": 122.0,
-          "median_sonnet_usd": 0.006603,
-          "median_provider_usd": 0.000207,
-          "all_runs_summary": [
-            {
-              "total_tokens": 3072,
-              "output_tokens": 122,
-              "sonnet_cached_usd": 0.006603,
-              "turns": 4,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 3072,
-              "output_tokens": 122,
-              "sonnet_cached_usd": 0.006603,
-              "turns": 4,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 3072,
-              "output_tokens": 122,
-              "sonnet_cached_usd": 0.006603,
+              "total_tokens": 3898,
+              "output_tokens": 101,
+              "sonnet_cached_usd": 0.007601,
               "turns": 4,
               "failed_shells": 0,
               "facts": "2/2"
@@ -2304,12 +2070,16 @@
         "tkr": {
           "mode": "tkr",
           "turns": 4,
-          "elapsed_s": 99.66,
-          "prompt_tokens": 2950,
-          "output_tokens": 122,
-          "total_tokens": 3072,
-          "provider_usd": 0.000207,
-          "sonnet_cached_usd": 0.006603,
+          "elapsed_s": 9.01,
+          "prompt_tokens": 2946,
+          "output_tokens": 91,
+          "total_tokens": 3037,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000193,
+          "sonnet_cached_usd": 0.006061,
           "shell_calls_count": 2,
           "failed_shells": 0,
           "pipes_or_filters": 0,
@@ -2323,48 +2093,90 @@
           "shell_calls": [
             {
               "command": "ls -F",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_light_edit_check-tkr-8249702 tkr ls -F",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_light_edit_check-tkr-7927827 tkr ls -F",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 329
+              "out_bytes": 348
             },
             {
               "command": "git status",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_light_edit_check-tkr-8249702 tkr git status",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_light_edit_check-tkr-7927827 tkr git status",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
-              "out_bytes": 660
+              "out_bytes": 556
             }
           ],
-          "final_answer_preview": "The workspace details are as follows:\n\n*   **Package Name:** `tokrim`\n*   **Binary Name:** `tkr`\n*   **Current Git Branch:** `fix/prod-safeguards-codex-musl-prompt-eval`",
-          "runs_n": 3,
-          "median_total_tokens": 3072.0,
-          "median_output_tokens": 122.0,
-          "median_sonnet_usd": 0.006603,
-          "median_provider_usd": 0.000207,
+          "final_answer_preview": "The package name is `tokrim`, the binary name is `tkr`, and the current git branch is `main`.",
+          "runs_n": 1,
+          "median_total_tokens": 3037.0,
+          "median_output_tokens": 91.0,
+          "median_sonnet_usd": 0.006061,
+          "median_provider_usd": 0.000193,
           "all_runs_summary": [
             {
-              "total_tokens": 3072,
-              "output_tokens": 122,
-              "sonnet_cached_usd": 0.006603,
+              "total_tokens": 3037,
+              "output_tokens": 91,
+              "sonnet_cached_usd": 0.006061,
               "turns": 4,
               "failed_shells": 0,
               "facts": "2/2"
+            }
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 4,
+          "elapsed_s": 96.46,
+          "prompt_tokens": 2946,
+          "output_tokens": 106,
+          "total_tokens": 3052,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000199,
+          "sonnet_cached_usd": 0.006286,
+          "shell_calls_count": 2,
+          "failed_shells": 0,
+          "pipes_or_filters": 0,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 1,
+          "raw_recalls": 0,
+          "facts_passed": 2,
+          "facts_total": 2,
+          "missing_facts": [],
+          "shell_calls": [
+            {
+              "command": "ls -F",
+              "executed": "ls -F",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 348
             },
             {
-              "total_tokens": 3072,
-              "output_tokens": 122,
-              "sonnet_cached_usd": 0.006603,
-              "turns": 4,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
+              "command": "git status",
+              "executed": "git status",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 556
+            }
+          ],
+          "final_answer_preview": "The workspace details are as follows:\n\n*   **Package Name:** `tokrim`\n*   **Binary Name:** `tkr`\n*   **Current Git Branch:** `main`",
+          "runs_n": 1,
+          "median_total_tokens": 3052.0,
+          "median_output_tokens": 106.0,
+          "median_sonnet_usd": 0.006286,
+          "median_provider_usd": 0.000199,
+          "all_runs_summary": [
             {
-              "total_tokens": 3072,
-              "output_tokens": 122,
-              "sonnet_cached_usd": 0.006603,
+              "total_tokens": 3052,
+              "output_tokens": 106,
+              "sonnet_cached_usd": 0.006286,
               "turns": 4,
               "failed_shells": 0,
               "facts": "2/2"
@@ -2380,10 +2192,14 @@
         "prompt_only": {
           "mode": "prompt_only",
           "turns": 2,
-          "elapsed_s": 6.76,
+          "elapsed_s": 1.84,
           "prompt_tokens": 4057,
           "output_tokens": 54,
           "total_tokens": 4111,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
           "provider_usd": 0.00039,
           "sonnet_cached_usd": 0.014323,
           "shell_calls_count": 1,
@@ -2407,28 +2223,12 @@
             }
           ],
           "final_answer_preview": "The unhealthy service is **edge-gateway-87**.\n\n*   **Status:** CrashLoopBackOff\n*   **Restart Count:** 14",
-          "runs_n": 3,
+          "runs_n": 1,
           "median_total_tokens": 4111.0,
           "median_output_tokens": 54.0,
           "median_sonnet_usd": 0.014323,
           "median_provider_usd": 0.00039,
           "all_runs_summary": [
-            {
-              "total_tokens": 4111,
-              "output_tokens": 54,
-              "sonnet_cached_usd": 0.014323,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 4111,
-              "output_tokens": 54,
-              "sonnet_cached_usd": 0.014323,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
             {
               "total_tokens": 4111,
               "output_tokens": 54,
@@ -2442,12 +2242,16 @@
         "tkr": {
           "mode": "tkr",
           "turns": 2,
-          "elapsed_s": 12.7,
-          "prompt_tokens": 1082,
+          "elapsed_s": 2.15,
+          "prompt_tokens": 1081,
           "output_tokens": 54,
-          "total_tokens": 1136,
+          "total_tokens": 1135,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
           "provider_usd": 0.0001,
-          "sonnet_cached_usd": 0.003515,
+          "sonnet_cached_usd": 0.003511,
           "shell_calls_count": 1,
           "failed_shells": 0,
           "pipes_or_filters": 0,
@@ -2469,32 +2273,16 @@
             }
           ],
           "final_answer_preview": "The unhealthy service is **edge-gateway-87**, which has a status of **CrashLoopBackOff** and a restart count of **14**.",
-          "runs_n": 3,
-          "median_total_tokens": 1136.0,
+          "runs_n": 1,
+          "median_total_tokens": 1135.0,
           "median_output_tokens": 54.0,
-          "median_sonnet_usd": 0.003515,
+          "median_sonnet_usd": 0.003511,
           "median_provider_usd": 0.0001,
           "all_runs_summary": [
             {
-              "total_tokens": 1136,
+              "total_tokens": 1135,
               "output_tokens": 54,
-              "sonnet_cached_usd": 0.003515,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 1134,
-              "output_tokens": 54,
-              "sonnet_cached_usd": 0.003508,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 1137,
-              "output_tokens": 54,
-              "sonnet_cached_usd": 0.003519,
+              "sonnet_cached_usd": 0.003511,
               "turns": 2,
               "failed_shells": 0,
               "facts": "3/3"
@@ -2504,10 +2292,14 @@
         "raw": {
           "mode": "raw",
           "turns": 2,
-          "elapsed_s": 183.5,
+          "elapsed_s": 15.15,
           "prompt_tokens": 3855,
           "output_tokens": 54,
           "total_tokens": 3909,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
           "provider_usd": 0.000378,
           "sonnet_cached_usd": 0.013914,
           "shell_calls_count": 1,
@@ -2531,28 +2323,12 @@
             }
           ],
           "final_answer_preview": "The unhealthy service is **edge-gateway-87**.\n\n*   **Status:** CrashLoopBackOff\n*   **Restart Count:** 14",
-          "runs_n": 3,
+          "runs_n": 1,
           "median_total_tokens": 3909.0,
           "median_output_tokens": 54.0,
           "median_sonnet_usd": 0.013914,
           "median_provider_usd": 0.000378,
           "all_runs_summary": [
-            {
-              "total_tokens": 3909,
-              "output_tokens": 54,
-              "sonnet_cached_usd": 0.013914,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
-            {
-              "total_tokens": 3909,
-              "output_tokens": 54,
-              "sonnet_cached_usd": 0.013914,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "3/3"
-            },
             {
               "total_tokens": 3909,
               "output_tokens": 54,
@@ -2572,12 +2348,16 @@
         "tkr": {
           "mode": "tkr",
           "turns": 2,
-          "elapsed_s": 1.94,
-          "prompt_tokens": 1011,
-          "output_tokens": 52,
+          "elapsed_s": 1.84,
+          "prompt_tokens": 1012,
+          "output_tokens": 51,
           "total_tokens": 1063,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
           "provider_usd": 9.2e-05,
-          "sonnet_cached_usd": 0.003212,
+          "sonnet_cached_usd": 0.003201,
           "shell_calls_count": 1,
           "failed_shells": 0,
           "pipes_or_filters": 0,
@@ -2591,102 +2371,24 @@
           "shell_calls": [
             {
               "command": "git diff",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_large_diff_review-tkr-8571652 tkr git diff",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_large_diff_review-tkr-8039445 tkr git diff",
               "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 374
             }
           ],
-          "final_answer_preview": "The Rust constant `IDLE_TIMEOUT_MS` in `src/config.rs` was changed from `1500` to `9500`.",
-          "runs_n": 3,
+          "final_answer_preview": "The Rust constant `IDLE_TIMEOUT_MS` in `src/config.rs` was changed, and its new numeric value is `9500`.",
+          "runs_n": 1,
           "median_total_tokens": 1063.0,
-          "median_output_tokens": 52.0,
-          "median_sonnet_usd": 0.003212,
+          "median_output_tokens": 51.0,
+          "median_sonnet_usd": 0.003201,
           "median_provider_usd": 9.2e-05,
           "all_runs_summary": [
             {
-              "total_tokens": 1069,
-              "output_tokens": 58,
-              "sonnet_cached_usd": 0.003302,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 1061,
-              "output_tokens": 51,
-              "sonnet_cached_usd": 0.003193,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
               "total_tokens": 1063,
-              "output_tokens": 52,
-              "sonnet_cached_usd": 0.003212,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "2/2"
-            }
-          ]
-        },
-        "raw": {
-          "mode": "raw",
-          "turns": 2,
-          "elapsed_s": 2.05,
-          "prompt_tokens": 5434,
-          "output_tokens": 51,
-          "total_tokens": 5485,
-          "provider_usd": 0.000534,
-          "sonnet_cached_usd": 0.019783,
-          "shell_calls_count": 1,
-          "failed_shells": 0,
-          "pipes_or_filters": 0,
-          "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 0,
-          "raw_recalls": 0,
-          "facts_passed": 2,
-          "facts_total": 2,
-          "missing_facts": [],
-          "shell_calls": [
-            {
-              "command": "git diff",
-              "executed": "git diff",
-              "hook_rewritten": false,
-              "post_compacted": false,
-              "exit_code": 0,
-              "out_bytes": 8706
-            }
-          ],
-          "final_answer_preview": "The Rust constant that changed in `src/config.rs` is `IDLE_TIMEOUT_MS`, and its new numeric value is `9500`.",
-          "runs_n": 3,
-          "median_total_tokens": 5485.0,
-          "median_output_tokens": 51.0,
-          "median_sonnet_usd": 0.019783,
-          "median_provider_usd": 0.000534,
-          "all_runs_summary": [
-            {
-              "total_tokens": 10722,
-              "output_tokens": 77,
-              "sonnet_cached_usd": 0.022326,
-              "turns": 3,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 5485,
               "output_tokens": 51,
-              "sonnet_cached_usd": 0.019783,
-              "turns": 2,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 5485,
-              "output_tokens": 51,
-              "sonnet_cached_usd": 0.019783,
+              "sonnet_cached_usd": 0.003201,
               "turns": 2,
               "failed_shells": 0,
               "facts": "2/2"
@@ -2696,10 +2398,14 @@
         "prompt_only": {
           "mode": "prompt_only",
           "turns": 3,
-          "elapsed_s": 6.96,
+          "elapsed_s": 3.79,
           "prompt_tokens": 1833,
           "output_tokens": 75,
           "total_tokens": 1908,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
           "provider_usd": 0.000132,
           "sonnet_cached_usd": 0.00428,
           "shell_calls_count": 2,
@@ -2731,7 +2437,7 @@
             }
           ],
           "final_answer_preview": "The Rust constant `IDLE_TIMEOUT_MS` in `src/config.rs` was changed, and its new numeric value is `9500`.",
-          "runs_n": 3,
+          "runs_n": 1,
           "median_total_tokens": 1908.0,
           "median_output_tokens": 75.0,
           "median_sonnet_usd": 0.00428,
@@ -2744,20 +2450,54 @@
               "turns": 3,
               "failed_shells": 0,
               "facts": "2/2"
-            },
+            }
+          ]
+        },
+        "raw": {
+          "mode": "raw",
+          "turns": 2,
+          "elapsed_s": 5.73,
+          "prompt_tokens": 5434,
+          "output_tokens": 51,
+          "total_tokens": 5485,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000534,
+          "sonnet_cached_usd": 0.019783,
+          "shell_calls_count": 1,
+          "failed_shells": 0,
+          "pipes_or_filters": 0,
+          "harness_spills": 0,
+          "grep_calls": 0,
+          "read_calls": 0,
+          "raw_recalls": 0,
+          "facts_passed": 2,
+          "facts_total": 2,
+          "missing_facts": [],
+          "shell_calls": [
             {
-              "total_tokens": 1908,
-              "output_tokens": 75,
-              "sonnet_cached_usd": 0.00428,
-              "turns": 3,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
+              "command": "git diff",
+              "executed": "git diff",
+              "hook_rewritten": false,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 8706
+            }
+          ],
+          "final_answer_preview": "The Rust constant that changed in `src/config.rs` is `IDLE_TIMEOUT_MS`, and its new numeric value is `9500`.",
+          "runs_n": 1,
+          "median_total_tokens": 5485.0,
+          "median_output_tokens": 51.0,
+          "median_sonnet_usd": 0.019783,
+          "median_provider_usd": 0.000534,
+          "all_runs_summary": [
             {
-              "total_tokens": 1908,
-              "output_tokens": 75,
-              "sonnet_cached_usd": 0.00428,
-              "turns": 3,
+              "total_tokens": 5485,
+              "output_tokens": 51,
+              "sonnet_cached_usd": 0.019783,
+              "turns": 2,
               "failed_shells": 0,
               "facts": "2/2"
             }
@@ -2769,21 +2509,25 @@
       "id": "holdout_mixed_script_safety",
       "title": "[Holdout] Mixed-Output Compound Script (Tier-B Safety)",
       "modes": {
-        "prompt_only": {
-          "mode": "prompt_only",
-          "turns": 3,
-          "elapsed_s": 5.94,
-          "prompt_tokens": 1695,
-          "output_tokens": 111,
-          "total_tokens": 1806,
-          "provider_usd": 0.000135,
-          "sonnet_cached_usd": 0.004413,
-          "shell_calls_count": 2,
+        "tkr": {
+          "mode": "tkr",
+          "turns": 7,
+          "elapsed_s": 11.05,
+          "prompt_tokens": 4547,
+          "output_tokens": 229,
+          "total_tokens": 4776,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000278,
+          "sonnet_cached_usd": 0.008142,
+          "shell_calls_count": 4,
           "failed_shells": 0,
-          "pipes_or_filters": 1,
+          "pipes_or_filters": 0,
           "harness_spills": 0,
-          "grep_calls": 0,
-          "read_calls": 0,
+          "grep_calls": 1,
+          "read_calls": 1,
           "raw_recalls": 0,
           "facts_passed": 2,
           "facts_total": 2,
@@ -2791,49 +2535,49 @@
           "shell_calls": [
             {
               "command": "ls -F",
-              "executed": "ls -F",
-              "hook_rewritten": false,
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_mixed_script_safety-tkr-8045181 tkr ls -F",
+              "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 20
             },
             {
-              "command": "grep -E \"CRITICAL_RATE_LIMIT|feature_flag_74\" dump_env.txt",
-              "executed": "grep -E \"CRITICAL_RATE_LIMIT|feature_flag_74\" dump_env.txt",
+              "command": "ls -F dump_env.txt",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_mixed_script_safety-tkr-8045181 tkr ls -F dump_env.txt",
+              "hook_rewritten": true,
+              "post_compacted": false,
+              "exit_code": 0,
+              "out_bytes": 13
+            },
+            {
+              "command": "cat dump_env.txt",
+              "executed": "cat dump_env.txt",
               "hook_rewritten": false,
+              "post_compacted": true,
+              "exit_code": 0,
+              "out_bytes": 485
+            },
+            {
+              "command": "grep \"CRITICAL_RATE_LIMIT\" dump_env.txt\ngrep \"feature_flag_74\" dump_env.txt",
+              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_mixed_script_safety-tkr-8045181 tkr grep \"CRITICAL_RATE_LIMIT\" dump_env.txt\nTOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_mixed_script_safety-tkr-8045181 tkr grep \"feature_flag_74\" dump_env.txt",
+              "hook_rewritten": true,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 96
             }
           ],
-          "final_answer_preview": "The values from `dump_env.txt` are:\n\n*   **`CRITICAL_RATE_LIMIT`**: `420_req_per_min`\n*   **`feature_flag_74` rollout window week**: 74",
-          "runs_n": 3,
-          "median_total_tokens": 1806.0,
-          "median_output_tokens": 111.0,
-          "median_sonnet_usd": 0.004413,
-          "median_provider_usd": 0.000135,
+          "final_answer_preview": "The exact values from `dump_env.txt` are:\n\n*   **`CRITICAL_RATE_LIMIT`**: `420_req_per_min`\n*   **Rollout window week of `feature_flag_74`**: `74`",
+          "runs_n": 1,
+          "median_total_tokens": 4776.0,
+          "median_output_tokens": 229.0,
+          "median_sonnet_usd": 0.008142,
+          "median_provider_usd": 0.000278,
           "all_runs_summary": [
             {
-              "total_tokens": 4090,
-              "output_tokens": 173,
-              "sonnet_cached_usd": 0.006627,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 1793,
-              "output_tokens": 98,
-              "sonnet_cached_usd": 0.004218,
-              "turns": 3,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 1806,
-              "output_tokens": 111,
-              "sonnet_cached_usd": 0.004413,
-              "turns": 3,
+              "total_tokens": 4776,
+              "output_tokens": 229,
+              "sonnet_cached_usd": 0.008142,
+              "turns": 7,
               "failed_shells": 0,
               "facts": "2/2"
             }
@@ -2842,12 +2586,16 @@
         "raw": {
           "mode": "raw",
           "turns": 5,
-          "elapsed_s": 3.89,
+          "elapsed_s": 101.37,
           "prompt_tokens": 5008,
-          "output_tokens": 151,
-          "total_tokens": 5159,
-          "provider_usd": 0.000418,
-          "sonnet_cached_usd": 0.01448,
+          "output_tokens": 133,
+          "total_tokens": 5141,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000411,
+          "sonnet_cached_usd": 0.01421,
           "shell_calls_count": 3,
           "failed_shells": 0,
           "pipes_or_filters": 0,
@@ -2884,53 +2632,41 @@
               "out_bytes": 6843
             }
           ],
-          "final_answer_preview": "The values from `dump_env.txt` are:\n\n*   **`CRITICAL_RATE_LIMIT`**: `420_req_per_min`\n*   **Rollout window week of `feature_flag_74`**: `74`",
-          "runs_n": 3,
-          "median_total_tokens": 5159.0,
-          "median_output_tokens": 151.0,
-          "median_sonnet_usd": 0.01448,
-          "median_provider_usd": 0.000418,
+          "final_answer_preview": "The `CRITICAL_RATE_LIMIT` is `420_req_per_min`, and the rollout window week for `feature_flag_74` is `74`.",
+          "runs_n": 1,
+          "median_total_tokens": 5141.0,
+          "median_output_tokens": 133.0,
+          "median_sonnet_usd": 0.01421,
+          "median_provider_usd": 0.000411,
           "all_runs_summary": [
             {
-              "total_tokens": 5159,
-              "output_tokens": 151,
-              "sonnet_cached_usd": 0.01448,
-              "turns": 5,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 3483,
-              "output_tokens": 172,
-              "sonnet_cached_usd": 0.006081,
-              "turns": 6,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 5159,
-              "output_tokens": 151,
-              "sonnet_cached_usd": 0.01448,
+              "total_tokens": 5141,
+              "output_tokens": 133,
+              "sonnet_cached_usd": 0.01421,
               "turns": 5,
               "failed_shells": 0,
               "facts": "2/2"
             }
           ]
         },
-        "tkr": {
-          "mode": "tkr",
-          "turns": 7,
-          "elapsed_s": 12.97,
-          "prompt_tokens": 4065,
-          "output_tokens": 207,
-          "total_tokens": 4272,
-          "provider_usd": 0.000243,
-          "sonnet_cached_usd": 0.007036,
+        "prompt_only": {
+          "mode": "prompt_only",
+          "turns": 6,
+          "elapsed_s": 109.97,
+          "prompt_tokens": 3917,
+          "output_tokens": 173,
+          "total_tokens": 4090,
+          "cache_accounting": "simulated",
+          "uncached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_read_tokens": 0,
+          "provider_usd": 0.000229,
+          "sonnet_cached_usd": 0.006627,
           "shell_calls_count": 4,
           "failed_shells": 0,
-          "pipes_or_filters": 2,
+          "pipes_or_filters": 0,
           "harness_spills": 0,
-          "grep_calls": 2,
+          "grep_calls": 1,
           "read_calls": 0,
           "raw_recalls": 0,
           "facts_passed": 2,
@@ -2939,65 +2675,49 @@
           "shell_calls": [
             {
               "command": "ls -F",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_mixed_script_safety-tkr-8673540 tkr ls -F",
-              "hook_rewritten": true,
+              "executed": "ls -F",
+              "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 20
             },
             {
               "command": "ls -l dump_env.txt",
-              "executed": "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=peval-holdout_mixed_script_safety-tkr-8673540 tkr ls -l dump_env.txt",
-              "hook_rewritten": true,
+              "executed": "ls -l dump_env.txt",
+              "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 53
             },
             {
-              "command": "cat dump_env.txt | grep \"CRITICAL_RATE_LIMIT\"",
-              "executed": "cat dump_env.txt | grep \"CRITICAL_RATE_LIMIT\"",
+              "command": "grep \"CRITICAL_RATE_LIMIT\" dump_env.txt",
+              "executed": "grep \"CRITICAL_RATE_LIMIT\" dump_env.txt",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 38
             },
             {
-              "command": "cat dump_env.txt | grep \"feature_flag_74\"",
-              "executed": "cat dump_env.txt | grep \"feature_flag_74\"",
+              "command": "grep \"feature_flag_74\" dump_env.txt",
+              "executed": "grep \"feature_flag_74\" dump_env.txt",
               "hook_rewritten": false,
               "post_compacted": false,
               "exit_code": 0,
               "out_bytes": 58
             }
           ],
-          "final_answer_preview": "The value of `CRITICAL_RATE_LIMIT` is `420_req_per_min`, and the rollout window week of `feature_flag_74` is `74`.",
-          "runs_n": 3,
-          "median_total_tokens": 4272.0,
-          "median_output_tokens": 207.0,
-          "median_sonnet_usd": 0.007036,
-          "median_provider_usd": 0.000243,
+          "final_answer_preview": "The value of `CRITICAL_RATE_LIMIT` is `420_req_per_min`, and the rollout window week for `feature_flag_74` is week 74.",
+          "runs_n": 1,
+          "median_total_tokens": 4090.0,
+          "median_output_tokens": 173.0,
+          "median_sonnet_usd": 0.006627,
+          "median_provider_usd": 0.000229,
           "all_runs_summary": [
             {
-              "total_tokens": 3803,
-              "output_tokens": 180,
-              "sonnet_cached_usd": 0.006937,
+              "total_tokens": 4090,
+              "output_tokens": 173,
+              "sonnet_cached_usd": 0.006627,
               "turns": 6,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 4272,
-              "output_tokens": 207,
-              "sonnet_cached_usd": 0.007036,
-              "turns": 7,
-              "failed_shells": 0,
-              "facts": "2/2"
-            },
-            {
-              "total_tokens": 4272,
-              "output_tokens": 207,
-              "sonnet_cached_usd": 0.007036,
-              "turns": 7,
               "failed_shells": 0,
               "facts": "2/2"
             }

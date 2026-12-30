@@ -2,7 +2,7 @@
   "tool_group": "dedup",
   "provider": "gemini",
   "model": "gemini-3.1-flash-lite-preview",
-  "tkr_version": "tkr 1.27.0",
+  "tkr_version": "tkr 1.33.0",
   "rtk_version": "rtk 1.4.0",
   "results": [
     {
@@ -10,74 +10,21 @@
       "title": "Repeat-Run Session Dedup Loop (`cargo test --locked` twice)",
       "tool_group": "dedup",
       "modes": {
-        "tkr": {
-          "mode": "tkr",
-          "turns": 3,
-          "elapsed_s": 10.81,
-          "prompt_tokens": 2148,
-          "candidate_tokens": 65,
-          "thought_tokens": 0,
-          "total_tokens": 2213,
-          "shell_call_count": 2,
-          "repeated_shell_calls": 1,
-          "failed_shell_calls": 0,
-          "harness_spills": 0,
-          "bypassed_redirects": 0,
-          "bypassed_pipes_or_jq": 0,
-          "grep_calls": 0,
-          "raw_spill_greps": 0,
-          "read_calls": 0,
-          "raw_spill_reads": 0,
-          "recall_calls": 0,
-          "iso_raw_bytes": 32874,
-          "iso_out_bytes": 294,
-          "iso_cut_pct": 99.1,
-          "missing_facts": [],
-          "facts_passed": 2,
-          "facts_total": 2,
-          "shell_calls": [
-            {
-              "command": "cargo test --locked",
-              "executed": "tkr cargo test --locked",
-              "exit_code": 0,
-              "raw_bytes": 16437,
-              "out_bytes": 147,
-              "repeated": false,
-              "is_recall": false
-            },
-            {
-              "command": "cargo test --locked",
-              "executed": "tkr cargo test --locked",
-              "exit_code": 0,
-              "raw_bytes": 16437,
-              "out_bytes": 147,
-              "repeated": true,
-              "is_recall": false
-            }
-          ],
-          "grep_trace": [],
-          "read_trace": [],
-          "final_answer_preview": "The test suite is stable. Both runs produced identical results: 184 passed, 0 failed, and 6 ignored.",
-          "run_count": 3,
-          "min_tokens": 2211,
-          "max_tokens": 2220,
-          "token_samples": [
-            2220,
-            2213,
-            2211
-          ]
-        },
         "raw": {
           "mode": "raw",
           "turns": 3,
-          "elapsed_s": 5.74,
-          "prompt_tokens": 18264,
-          "candidate_tokens": 114,
+          "elapsed_s": 3.48,
+          "prompt_tokens": 24773,
+          "candidate_tokens": 84,
           "thought_tokens": 0,
-          "total_tokens": 18378,
+          "total_tokens": 24857,
+          "cached_tokens": 8157,
+          "cache_read_tokens": 8157,
+          "cache_write_tokens": 0,
+          "uncached_input_tokens": 16616,
           "shell_call_count": 2,
           "repeated_shell_calls": 1,
-          "failed_shell_calls": 0,
+          "failed_shell_calls": 2,
           "harness_spills": 0,
           "bypassed_redirects": 0,
           "bypassed_pipes_or_jq": 0,
@@ -86,55 +33,53 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 32874,
-          "iso_out_bytes": 32874,
+          "iso_raw_bytes": 48412,
+          "iso_out_bytes": 48412,
           "iso_cut_pct": 0.0,
-          "missing_facts": [],
-          "facts_passed": 2,
+          "missing_facts": [
+            "0 failed"
+          ],
+          "facts_passed": 1,
           "facts_total": 2,
           "shell_calls": [
             {
               "command": "cargo test --locked",
               "executed": "cargo test --locked",
-              "exit_code": 0,
-              "raw_bytes": 16437,
-              "out_bytes": 16437,
+              "exit_code": 101,
+              "raw_bytes": 24207,
+              "out_bytes": 24207,
               "repeated": false,
               "is_recall": false
             },
             {
               "command": "cargo test --locked",
               "executed": "cargo test --locked",
-              "exit_code": 0,
-              "raw_bytes": 16437,
-              "out_bytes": 16437,
+              "exit_code": 101,
+              "raw_bytes": 24205,
+              "out_bytes": 24205,
               "repeated": true,
               "is_recall": false
             }
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "The test suite is stable. Both sequential runs of `cargo test --locked` produced identical results, with all tests passing.\n\n**Summary of Results:**\n*   **Run 1:** All tests passed (0 failed).\n*   **Run 2:** All tests passed (0 failed).\n*   **Consistency:** The second run matched the first run exactly.",
-          "run_count": 3,
-          "min_tokens": 18378,
-          "max_tokens": 18390,
-          "token_samples": [
-            18390,
-            18378,
-            18378
-          ]
+          "final_answer_preview": "The test suite is stable in its failure pattern. Both runs of `cargo test --locked` produced identical results: 207 tests passed and 8 tests failed due to missing fixture files (`No such file or directory`)."
         },
         "rtk": {
           "mode": "rtk",
           "turns": 3,
-          "elapsed_s": 8.81,
-          "prompt_tokens": 1836,
-          "candidate_tokens": 63,
+          "elapsed_s": 3.75,
+          "prompt_tokens": 4729,
+          "candidate_tokens": 132,
           "thought_tokens": 0,
-          "total_tokens": 1899,
+          "total_tokens": 4861,
+          "cached_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "uncached_input_tokens": 4729,
           "shell_call_count": 2,
           "repeated_shell_calls": 1,
-          "failed_shell_calls": 0,
+          "failed_shell_calls": 2,
           "harness_spills": 0,
           "bypassed_redirects": 0,
           "bypassed_pipes_or_jq": 0,
@@ -143,9 +88,9 @@
           "read_calls": 0,
           "raw_spill_reads": 0,
           "recall_calls": 0,
-          "iso_raw_bytes": 32874,
-          "iso_out_bytes": 106,
-          "iso_cut_pct": 99.7,
+          "iso_raw_bytes": 48412,
+          "iso_out_bytes": 6082,
+          "iso_cut_pct": 87.4,
           "missing_facts": [
             "0 failed"
           ],
@@ -155,33 +100,80 @@
             {
               "command": "cargo test --locked",
               "executed": "rtk cargo test --locked",
-              "exit_code": 0,
-              "raw_bytes": 16437,
-              "out_bytes": 53,
+              "exit_code": 101,
+              "raw_bytes": 24207,
+              "out_bytes": 3041,
               "repeated": false,
               "is_recall": false
             },
             {
               "command": "cargo test --locked",
               "executed": "rtk cargo test --locked",
-              "exit_code": 0,
-              "raw_bytes": 16437,
-              "out_bytes": 53,
+              "exit_code": 101,
+              "raw_bytes": 24205,
+              "out_bytes": 3041,
               "repeated": true,
               "is_recall": false
             }
           ],
           "grep_trace": [],
           "read_trace": [],
-          "final_answer_preview": "The test suite is stable. Both runs produced identical results: 184 tests passed and 6 tests were ignored.",
-          "run_count": 3,
-          "min_tokens": 1899,
-          "max_tokens": 1905,
-          "token_samples": [
-            1899,
-            1905,
-            1899
-          ]
+          "final_answer_preview": "The test suite is stable in its failure state. Both runs produced identical results:\n\n*   **Run 1:** 207 passed, 8 failed.\n*   **Run 2:** 207 passed, 8 failed.\n\nThe failures are consistent and appear to be caused by missing fixture files (e.g., `curl_search.html`, `gh_api_pr.json`, etc.) required by the tests."
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 3,
+          "elapsed_s": 4.91,
+          "prompt_tokens": 5675,
+          "candidate_tokens": 120,
+          "thought_tokens": 0,
+          "total_tokens": 5795,
+          "cached_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "uncached_input_tokens": 5675,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 1,
+          "failed_shell_calls": 2,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 48412,
+          "iso_out_bytes": 7072,
+          "iso_cut_pct": 85.4,
+          "missing_facts": [
+            "0 failed"
+          ],
+          "facts_passed": 1,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "cargo test --locked",
+              "executed": "tkr cargo test --locked",
+              "exit_code": 101,
+              "raw_bytes": 24205,
+              "out_bytes": 4695,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo test --locked",
+              "executed": "tkr cargo test --locked",
+              "exit_code": 101,
+              "raw_bytes": 24207,
+              "out_bytes": 2377,
+              "repeated": true,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The test suite is consistently failing with the same 8 failures in both runs.\n\n**Summary of Results:**\n*   **Run 1:** 207 passed, 8 failed.\n*   **Run 2:** 207 passed, 8 failed (the failures were identical in nature, caused by missing fixture files).\n\nThe test suite is stable in its failure state."
         }
       }
     }

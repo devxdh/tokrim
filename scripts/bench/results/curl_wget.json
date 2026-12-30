@@ -2,8 +2,8 @@
   "id": "curl_wget",
   "title": "HTTP (`curl` & `wget`) Benchmark Report",
   "report_path": "reports/curl_wget.md",
-  "date": "2026-12-25",
-  "env": "Linux (x86_64), `tkr 1.27.0`, `rtk 1.4.0`",
+  "date": "2026-12-27",
+  "env": "Linux (x86_64), `tkr 1.33.1`, `rtk 1.4.0`",
   "notes": [
     "HTML pages isolate `<main>` / `<article>` when present, strip `<script>`/`<style>`/`<nav>`/`<footer>`/`<aside>`/`<svg>`, and convert headings, lists, links, tables, and `<pre><code class=\"language-...\">` blocks to Markdown.",
     "`crates.io` JSON (`~290 KB`) exceeds the `32 KB` default budget after pruning empty fields, so `tkr` structurally trims the `versions` array (`_tkr_truncated: true`), keeps `stdout` valid JSON, and writes the full raw JSON to a `.raw` file on disk."
@@ -16,7 +16,7 @@
       "raw_bytes": 26444,
       "rtk_bytes": 26445,
       "rtk_exit": 0,
-      "tkr_bytes": 8873
+      "tkr_bytes": 8931
     },
     {
       "category": "curl-doc",
@@ -25,25 +25,25 @@
       "raw_bytes": 62897,
       "rtk_bytes": 62897,
       "rtk_exit": 0,
-      "tkr_bytes": 20652
+      "tkr_bytes": 6342
     },
     {
       "category": "curl-web",
       "name": "curl_github_html",
       "cmd_display": "curl -sL https://github.com/asyncapi/generator",
-      "raw_bytes": 380429,
-      "rtk_bytes": 380420,
+      "raw_bytes": 380460,
+      "rtk_bytes": 380459,
       "rtk_exit": 0,
-      "tkr_bytes": 20653
+      "tkr_bytes": 6343
     },
     {
       "category": "curl-web",
       "name": "curl_wikipedia_rust",
       "cmd_display": "curl -sL -A tokrim-bench/0.1 'https://en.wikipedia.org/wiki/Rust_(programming_language)'",
-      "raw_bytes": 1086364,
-      "rtk_bytes": 1086365,
+      "raw_bytes": 1086889,
+      "rtk_bytes": 1086890,
       "rtk_exit": 0,
-      "tkr_bytes": 11726
+      "tkr_bytes": 4584
     },
     {
       "category": "curl-api",
@@ -52,7 +52,7 @@
       "raw_bytes": 311142,
       "rtk_bytes": 311143,
       "rtk_exit": 0,
-      "tkr_bytes": 18896
+      "tkr_bytes": 6135
     },
     {
       "category": "wget-doc",
@@ -61,7 +61,7 @@
       "raw_bytes": 26444,
       "rtk_bytes": 26444,
       "rtk_exit": 0,
-      "tkr_bytes": 8873
+      "tkr_bytes": 8931
     },
     {
       "category": "wget-api",
@@ -70,7 +70,7 @@
       "raw_bytes": 311142,
       "rtk_bytes": 311142,
       "rtk_exit": 0,
-      "tkr_bytes": 18896
+      "tkr_bytes": 6135
     }
   ]
 }

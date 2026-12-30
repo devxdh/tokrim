@@ -254,6 +254,13 @@ fn base64_elide_compacts_json_logs_and_respects_code_fences_and_utf8() {
         fenced_wrapped,
         "fenced wrapped base64 must be preserved verbatim"
     );
+    // Unclosed code fence at EOF must also be preserved verbatim.
+    let unclosed_fence = format!("```text\n{wrapped}");
+    assert_eq!(
+        base64::elide_markdown_outside_code_fences(&unclosed_fence),
+        unclosed_fence,
+        "unclosed fence payload at EOF must not be elided"
+    );
 }
 
 #[test]

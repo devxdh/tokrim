@@ -78,7 +78,7 @@ pub fn elide_markdown_outside_code_fences(input: &str) -> Cow<'_, str> {
         return Cow::Borrowed(input);
     }
 
-    let mut fence: Option<(u8, usize)> = None;
+    let mut fence: Option<(char, usize)> = None;
     let mut out: Option<String> = None;
     let mut copied_up_to = 0usize;
     let mut pending_start = 0usize;
@@ -89,32 +89,27 @@ pub fn elide_markdown_outside_code_fences(input: &str) -> Cow<'_, str> {
         let seg_end = offset + segment.len();
         offset = seg_end;
         let trimmed = segment.trim_start();
-        let bytes = trimmed.as_bytes();
 
         if let Some((fence_ch, fence_len)) = fence {
-            let close_len = bytes.iter().take_while(|&&b| b == fence_ch).count();
-            if close_len >= fence_len && trimmed[close_len..].trim().is_empty() {
+            if crate::transformer::is_closing_fence(trimmed, fence_ch, fence_len) {
                 fence = None;
                 pending_start = seg_end;
             }
             continue;
         }
-
-        if let Some(&ch) = bytes.first()
-            && (ch == b'`' || ch == b'~')
-        {
-            let fence_len = bytes.iter().take_while(|&&b| b == ch).count();
-            if fence_len >= 3 {
-                // Elide the whole non-fence region at once so line-wrapped base64
-                // blocks (60-80 chars/line) are detected, then skip the fence body.
-                elide_markdown_region(input, &mut out, &mut copied_up_to, pending_start, seg_start);
-                fence = Some((ch, fence_len));
-                pending_start = seg_end;
-                continue;
-            }
+        if let Some(opened) = crate::transformer::opening_fence(trimmed) {
+            // Elide the whole non-fence region at once so line-wrapped base64
+            // blocks (60-80 chars/line) are detected, then skip the fence body.
+            elide_markdown_region(input, &mut out, &mut copied_up_to, pending_start, seg_start);
+            fence = Some(opened);
+            pending_start = seg_end;
+            continue;
         }
     }
-    elide_markdown_region(input, &mut out, &mut copied_up_to, pending_start, offset);
+    // Why: Do not elide an unclosed code fence body at EOF.
+    if fence.is_none() {
+        elide_markdown_region(input, &mut out, &mut copied_up_to, pending_start, offset);
+    }
 
     match out {
         Some(mut buf) => {

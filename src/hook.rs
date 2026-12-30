@@ -21,7 +21,9 @@ pub mod permissions;
 /// emitting a rewrite JSON decision on `stdout` when applicable.
 pub fn run_hook(args: &[String]) -> i32 {
     let Some(target) = args.first().map(String::as_str) else {
-        eprintln!("Usage: tkr hook <antigravity|claude|cursor|codex|gemini|copilot|cline>");
+        eprintln!(
+            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|cursor|codex|gemini|copilot|cline>"
+        );
         return 2;
     };
 
@@ -33,6 +35,7 @@ pub fn run_hook(args: &[String]) -> i32 {
     let Ok(val) = serde_json::from_str::<Value>(&input) else {
         match target {
             "antigravity" | "gemini" => println!("{{\"decision\":\"allow\"}}"),
+            "agy-post" | "post-antigravity" | "agy-post-invalidate" => println!("{{}}"),
             "cursor" => println!("{{\"permission\":\"allow\"}}"),
             "copilot" => println!("{{}}"),
             "cline" => println!("{{\"cancel\":false}}"),
@@ -43,6 +46,17 @@ pub fn run_hook(args: &[String]) -> i32 {
 
     match target {
         "antigravity" => handle_antigravity(&val),
+        "agy-post" | "post-antigravity" => {
+            if let Some(out) = crate::posthook::handle_antigravity_post(&val, true) {
+                println!("{out}");
+            } else {
+                println!("{{}}");
+            }
+        }
+        "agy-post-invalidate" => {
+            crate::posthook::handle_antigravity_invalidate(&val);
+            println!("{{}}");
+        }
         "claude" => handle_claude(&val),
         "post" | "claude-post" => {
             if let Some(out) = crate::posthook::handle_claude_post_with_stats(&val) {
@@ -76,7 +90,7 @@ pub fn run_hook(args: &[String]) -> i32 {
         "cline" => handle_cline(&val),
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, claude, post, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
+                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
                 other
             );
             return 2;
@@ -124,7 +138,7 @@ fn handle_antigravity(val: &Value) {
 
     if let Some(original) = cmd
         && !is_tiny_antigravity_noop(original)
-        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let out = json!({
             "decision": "allow",
@@ -146,12 +160,86 @@ fn is_tiny_antigravity_noop(cmd: &str) -> bool {
         return false;
     }
     let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if is_narrow_single_test(&words) {
+        return true;
+    }
     match words.as_slice() {
         ["git", "branch"] | ["git", "branch", "-a" | "--all"] => true,
-        ["git", "status", "-s" | "--short" | "--porcelain"] => true,
+        ["git", "rev-parse", ..] => true,
+        [
+            "git",
+            "status",
+            "-s" | "--short" | "--porcelain" | "--porcelain=v1" | "--porcelain=v2",
+        ] => true,
         ["ls"] | ["ls", "-F" | "-1" | "-a" | "-A"] => true,
         ["ls", path] if !path.starts_with('-') => true,
         ["ls", "-F" | "-1" | "-a" | "-A", path] if !path.starts_with('-') => true,
+        _ => false,
+    }
+}
+
+/// Returns true for narrow single-test commands whose output is normally <500 B
+/// (e.g. `cargo test --locked --test offline my_specific_test`), avoiding hook-notice overhead.
+fn is_narrow_single_test(words: &[&str]) -> bool {
+    match words {
+        ["cargo", "test" | "t", rest @ ..] => {
+            if rest
+                .iter()
+                .any(|w| matches!(*w, "--nocapture" | "--no-run" | "--workspace" | "--all"))
+            {
+                return false;
+            }
+            let mut has_target = false;
+            let mut skip_next = false;
+            for &w in rest {
+                if skip_next {
+                    skip_next = false;
+                    continue;
+                }
+                if w == "--" {
+                    return true;
+                }
+                if matches!(w, "--test" | "--bin" | "--example" | "--bench") {
+                    has_target = true;
+                    skip_next = true;
+                    continue;
+                }
+                if matches!(
+                    w,
+                    "-p" | "--package" | "--features" | "--target" | "--profile"
+                ) {
+                    skip_next = true;
+                    continue;
+                }
+                if w.starts_with('-') {
+                    continue;
+                }
+                // Explicit positional test filter (e.g. `my_test_name` or `mod::test_name`).
+                if has_target || w.contains("::") || w.len() >= 16 {
+                    return true;
+                }
+            }
+            false
+        }
+        ["go", "test", rest @ ..] => {
+            if rest.iter().any(|w| matches!(*w, "-v" | "-json")) {
+                return false;
+            }
+            rest.windows(2).any(|pair| {
+                pair[0] == "-run"
+                    && !pair[1].is_empty()
+                    && (pair[1].starts_with('^') || pair[1].contains("Test"))
+                    && !pair[1].contains('|')
+            })
+        }
+        ["pytest", rest @ ..] => {
+            !rest
+                .iter()
+                .any(|w| matches!(*w, "-vv" | "-s" | "--capture=no"))
+                && rest
+                    .iter()
+                    .any(|w| !w.starts_with('-') && w.contains("::test_"))
+        }
         _ => false,
     }
 }
@@ -168,7 +256,6 @@ fn handle_claude(val: &Value) {
     if tool_name.eq_ignore_ascii_case("Monitor") {
         return;
     }
-    let is_powershell = tool_name.eq_ignore_ascii_case("PowerShell");
     let cmd = val
         .get("tool_input")
         .and_then(|ti| ti.get("command"))
@@ -187,12 +274,10 @@ fn handle_claude(val: &Value) {
             return;
         }
 
-        let rewritten = if is_powershell {
-            rewrite_command_with_tkr_flags(original, &hook_cli_flags(val))
-        } else {
-            // Claude Code captures output in a file, which `tkr` must not take for a user redirect.
-            rewrite_command_with_env(original, &hook_env_prefix(val))
-        };
+        // Claude Code explicitly distinguishes `PowerShell` from `Bash` (Git Bash on Windows
+        // still supports POSIX `KEY=VAL`), so only switch to `--hook` when the payload names a
+        // non-POSIX shell tool.
+        let rewritten = rewrite_for_hook(original, val, false);
 
         if let Some(rewritten) = rewritten {
             // `updatedInput` replaces the whole tool input, so keep `timeout`, `run_in_background`, etc.
@@ -255,6 +340,47 @@ fn hook_cli_flags(val: &Value) -> String {
     }
 }
 
+/// Returns true when the hook should emit `tkr --hook [--session <sid>] <cmd>` instead of
+/// POSIX inline `TOKRIM_HOOK=1 TOKRIM_SESSION_ID=<sid> tkr <cmd>` prefixes (which break PowerShell
+/// and `cmd.exe` with `CommandNotFoundException`).
+fn uses_cli_hook_flags(val: &Value, allow_windows_default: bool) -> bool {
+    if allow_windows_default && cfg!(windows) {
+        return true;
+    }
+    for candidate in [
+        val.get("tool_name"),
+        val.get("toolName"),
+        val.get("shell"),
+        val.get("tool_input").and_then(|t| t.get("shell")),
+        val.get("toolCall")
+            .and_then(|tc| tc.get("args"))
+            .and_then(|a| a.get("Shell")),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_str)
+    {
+        let lower = candidate.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "powershell" | "pwsh" | "pwsh.exe" | "powershell.exe" | "cmd" | "cmd.exe"
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Rewrites `original` using cross-platform `--hook` flags for PowerShell/Windows shells,
+/// or POSIX `TOKRIM_HOOK=1` env prefixes elsewhere.
+fn rewrite_for_hook(original: &str, val: &Value, allow_windows_default: bool) -> Option<String> {
+    if uses_cli_hook_flags(val, allow_windows_default) {
+        rewrite_command_with_tkr_flags(original, &hook_cli_flags(val))
+    } else {
+        rewrite_command_with_env(original, &hook_env_prefix(val))
+    }
+}
+
 /// Handles Cursor `beforeShellExecution` JSON (`command`) and prints
 /// `permission: "allow"` with snake_case `updated_input.command` when a rewrite applies.
 /// Why: Cursor's `beforeShellExecution` schema requires an explicit `permission` field.
@@ -262,7 +388,7 @@ fn handle_cursor(val: &Value) {
     let cmd = val.get("command").and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let out = json!({
             "permission": "allow",
@@ -289,7 +415,7 @@ fn handle_codex(val: &Value) {
     let cmd = tool_input.get("command").and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let mut updated = tool_input.as_object().cloned().unwrap_or_default();
         updated.insert("command".to_string(), Value::String(rewritten));
@@ -316,7 +442,7 @@ fn handle_gemini(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let out = json!({
             "decision": "allow",
@@ -347,7 +473,7 @@ fn handle_copilot(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command_with_env(original, &hook_env_prefix(val))
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let mut modified = parsed_args
             .and_then(|v| v.as_object().cloned())

@@ -203,7 +203,12 @@ fn compact_make_ninja(input: &str) -> String {
     let mut out = String::with_capacity(input.len() / 2);
     let mut warns: Vec<CompilerWarn> = Vec::new();
     let mut steps = 0usize;
+    let mut passed_subtests = 0usize;
     let mut skip_snippet = false;
+    let has_test_failure = input.contains("FAILED")
+        || input.contains("ERROR")
+        || input.contains("failures:")
+        || input.contains("panicked at");
 
     for raw in input.lines() {
         let line = raw
@@ -216,6 +221,16 @@ fn compact_make_ninja(input: &str) -> String {
 
         if trimmed.is_empty() {
             skip_snippet = false;
+            continue;
+        }
+
+        // Inside `make check` / `make test` wrappers, collapse nested passing test lines
+        // when no failure marker appears anywhere in the output.
+        if !has_test_failure
+            && ((trimmed.starts_with("test ") && trimmed.ends_with(" ... ok"))
+                || (trimmed.starts_with("test_") && trimmed.ends_with(" ... ok")))
+        {
+            passed_subtests += 1;
             continue;
         }
 
@@ -285,6 +300,9 @@ fn compact_make_ninja(input: &str) -> String {
         }
     }
 
+    if passed_subtests > 0 {
+        out.push_str(&format!("({passed_subtests} passing tests hidden)\n"));
+    }
     if steps > 0 {
         out.push_str(&format!("({steps} build steps)\n"));
     }
