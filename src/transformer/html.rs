@@ -7,7 +7,10 @@
 
 use memchr::memchr;
 
-use crate::transformer::{TransformContext, TransformResult, Transformer, collapse_blank_lines};
+use crate::transformer::{
+    TransformContext, TransformResult, Transformer, collapse_blank_lines, is_closing_fence,
+    opening_fence,
+};
 
 mod entities;
 use entities::{decode_entities, extract_attr, extract_code_language, extract_spa_metadata};
@@ -35,6 +38,11 @@ impl Transformer for HtmlTransformer {
             if !meta.is_empty() {
                 md = meta;
             }
+        }
+        if let std::borrow::Cow::Owned(elided) =
+            super::base64::elide_markdown_outside_code_fences(&md)
+        {
+            md = elided;
         }
 
         let mut out = String::with_capacity(md.len() + 64);
@@ -223,6 +231,18 @@ impl HtmlScanState {
                 self.cell_is_header = tag_name == "th";
                 self.cell_buf.clear();
             }
+            "dt" => {
+                ensure_newline(&mut self.out);
+            }
+            "dd" => {
+                if !self.out.is_empty()
+                    && !self.out.ends_with('\n')
+                    && !self.out.ends_with(": ")
+                    && !self.out.ends_with(' ')
+                {
+                    self.out.push_str(": ");
+                }
+            }
             "p" | "br" | "div" | "section" => {
                 if self.in_cell {
                     if !self.cell_buf.ends_with(' ') && !self.cell_buf.is_empty() {
@@ -294,7 +314,7 @@ impl HtmlScanState {
                     self.row_has_header = false;
                 }
             }
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "div" => {
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "div" | "dt" | "dd" => {
                 if !self.in_cell {
                     ensure_newline(&mut self.out);
                 }
@@ -548,16 +568,25 @@ fn html_to_markdown(html: &str) -> String {
 /// while never altering fenced code blocks.
 fn strip_doc_ui_chrome(md: &str) -> String {
     let mut out = String::with_capacity(md.len());
-    let mut in_fence = false;
+    let mut fence: Option<(char, usize)> = None;
     for line in md.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("```") {
-            in_fence = !in_fence;
+        let leading = line.trim_start();
+        if let Some((fence_ch, fence_len)) = fence {
+            out.push_str(line);
+            out.push('\n');
+            if is_closing_fence(leading, fence_ch, fence_len) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some(opened) = opening_fence(leading) {
+            fence = Some(opened);
             out.push_str(line);
             out.push('\n');
             continue;
         }
-        if !in_fence {
+        if fence.is_none() {
             if matches!(
                 trimmed,
                 "Copy item path"

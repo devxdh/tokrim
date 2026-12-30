@@ -1,0 +1,326 @@
+{
+  "updated": "2026-12-25",
+  "model": "gemini-3.1-flash-lite-preview",
+  "cases": [
+    {
+      "id": "cargo_pass_next_action",
+      "raw_bytes": 1253,
+      "tkr_bytes": 336,
+      "raw_prompt_tokens": 546,
+      "tkr_prompt_tokens": 184,
+      "raw_action": [
+        "commit",
+        "none"
+      ],
+      "tkr_action": [
+        "commit",
+        "none"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "cargo_fail_next_action",
+      "raw_bytes": 1051,
+      "tkr_bytes": 463,
+      "raw_prompt_tokens": 464,
+      "tkr_prompt_tokens": 212,
+      "raw_action": [
+        "edit",
+        "src/parser.rs"
+      ],
+      "tkr_action": [
+        "edit",
+        "src/parser.rs"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "logs_stacktrace_next_action",
+      "raw_bytes": 1580,
+      "tkr_bytes": 275,
+      "raw_prompt_tokens": 722,
+      "tkr_prompt_tokens": 162,
+      "raw_action": [
+        "read",
+        "src/auth.ts"
+      ],
+      "tkr_action": [
+        "read",
+        "src/auth.ts"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "diff_lockfile_next_action",
+      "raw_bytes": 3179,
+      "tkr_bytes": 182,
+      "raw_prompt_tokens": 2256,
+      "tkr_prompt_tokens": 138,
+      "raw_action": [
+        "answer",
+        "timeout_secs=30"
+      ],
+      "tkr_action": [
+        "answer",
+        "timeout_secs=30"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "json_api_next_action",
+      "raw_bytes": 6232,
+      "tkr_bytes": 5774,
+      "raw_prompt_tokens": 2537,
+      "tkr_prompt_tokens": 2127,
+      "raw_action": [
+        "answer",
+        "3"
+      ],
+      "tkr_action": [
+        "answer",
+        "3"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "kubectl_pods_next_action",
+      "raw_bytes": 1122,
+      "tkr_bytes": 1122,
+      "raw_prompt_tokens": 334,
+      "tkr_prompt_tokens": 334,
+      "raw_action": [
+        "logs",
+        "payments-worker-7c9f"
+      ],
+      "tkr_action": [
+        "logs",
+        "payments-worker-7c9f"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "pytest_fail_next_action",
+      "raw_bytes": 1388,
+      "tkr_bytes": 607,
+      "raw_prompt_tokens": 564,
+      "tkr_prompt_tokens": 208,
+      "raw_action": [
+        "fix",
+        "test_rate_limit"
+      ],
+      "tkr_action": [
+        "fix",
+        "test_rate_limit"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "git_status_next_action",
+      "raw_bytes": 379,
+      "tkr_bytes": 379,
+      "raw_prompt_tokens": 162,
+      "tkr_prompt_tokens": 162,
+      "raw_action": [
+        "diff",
+        "src/auth.rs"
+      ],
+      "tkr_action": [
+        "diff",
+        "src/auth.rs"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "json_truncated_unhealthy_service",
+      "raw_bytes": 7390,
+      "tkr_bytes": 4842,
+      "raw_prompt_tokens": 2889,
+      "tkr_prompt_tokens": 1733,
+      "raw_action": [
+        "answer",
+        "svc-2"
+      ],
+      "tkr_action": [
+        "answer",
+        "svc-2"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "docker_oom_exit_code",
+      "raw_bytes": 923,
+      "tkr_bytes": 923,
+      "raw_prompt_tokens": 575,
+      "tkr_prompt_tokens": 575,
+      "raw_action": [
+        "answer",
+        "137"
+      ],
+      "tkr_action": [
+        "answer",
+        "137"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "gh_pr_checks_failing_job",
+      "raw_bytes": 446,
+      "tkr_bytes": 446,
+      "raw_prompt_tokens": 256,
+      "tkr_prompt_tokens": 256,
+      "raw_action": [
+        "inspect",
+        "musl-smoke"
+      ],
+      "tkr_action": [
+        "inspect",
+        "musl-smoke"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "tsc_missing_property_file",
+      "raw_bytes": 1159,
+      "tkr_bytes": 382,
+      "raw_prompt_tokens": 476,
+      "tkr_prompt_tokens": 197,
+      "raw_action": [
+        "edit",
+        "src/auth/jwt.ts"
+      ],
+      "tkr_action": [
+        "edit",
+        "src/auth/jwt.ts"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "go_test_failing_file",
+      "raw_bytes": 831,
+      "tkr_bytes": 242,
+      "raw_prompt_tokens": 521,
+      "tkr_prompt_tokens": 172,
+      "raw_action": [
+        "edit",
+        "retry_test.go"
+      ],
+      "tkr_action": [
+        "edit",
+        "retry_test.go"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "vitest_failing_file",
+      "raw_bytes": 1015,
+      "tkr_bytes": 288,
+      "raw_prompt_tokens": 532,
+      "tkr_prompt_tokens": 170,
+      "raw_action": [
+        "edit",
+        "tests/cache.test.ts"
+      ],
+      "tkr_action": [
+        "edit",
+        "tests/cache.test.ts"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "pytest_captured_stdout_mode",
+      "raw_bytes": 1485,
+      "tkr_bytes": 638,
+      "raw_prompt_tokens": 571,
+      "tkr_prompt_tokens": 215,
+      "raw_action": [
+        "answer",
+        "half_up_legacy"
+      ],
+      "tkr_action": [
+        "answer",
+        "half_up_legacy"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "rg_context_constant_value",
+      "raw_bytes": 1465,
+      "tkr_bytes": 282,
+      "raw_prompt_tokens": 606,
+      "tkr_prompt_tokens": 178,
+      "raw_action": [
+        "answer",
+        "4500"
+      ],
+      "tkr_action": [
+        "answer",
+        "4500"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "multi_file_diff_token_ttl",
+      "raw_bytes": 2488,
+      "tkr_bytes": 326,
+      "raw_prompt_tokens": 1770,
+      "tkr_prompt_tokens": 211,
+      "raw_action": [
+        "answer",
+        "900"
+      ],
+      "tkr_action": [
+        "answer",
+        "900"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "html_docs_env_var",
+      "raw_bytes": 2075,
+      "tkr_bytes": 1712,
+      "raw_prompt_tokens": 496,
+      "tkr_prompt_tokens": 359,
+      "raw_action": [
+        "answer",
+        "tokrim_min_bytes"
+      ],
+      "tkr_action": [
+        "answer",
+        "tokrim_min_bytes"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "gh_pr_markdown_queue_depth",
+      "raw_bytes": 875,
+      "tkr_bytes": 875,
+      "raw_prompt_tokens": 540,
+      "tkr_prompt_tokens": 540,
+      "raw_action": [
+        "answer",
+        "256"
+      ],
+      "tkr_action": [
+        "answer",
+        "256"
+      ],
+      "nap_preserved": true
+    },
+    {
+      "id": "drain_log_db_host_error",
+      "raw_bytes": 3236,
+      "tkr_bytes": 243,
+      "raw_prompt_tokens": 1912,
+      "tkr_prompt_tokens": 136,
+      "raw_action": [
+        "investigate",
+        "db-primary-02:5432"
+      ],
+      "tkr_action": [
+        "investigate",
+        "db-primary-02:5432"
+      ],
+      "nap_preserved": true
+    }
+  ]
+}

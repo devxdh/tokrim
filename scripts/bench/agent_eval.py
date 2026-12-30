@@ -16,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import datetime as dt
 import json
 import math
@@ -34,9 +35,18 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[2]
+BENCH_DIR = Path(__file__).resolve().parent
+if str(BENCH_DIR) not in sys.path:
+    sys.path.insert(0, str(BENCH_DIR))
+
+import key_pool  # noqa: E402
+import stats_math  # noqa: E402
+
 DEFAULT_TKR_BIN = ROOT / "target" / "release" / "tkr"
 DEFAULT_REPORT = ROOT / "reports" / "agent_eval.md"
 DEFAULT_JSON_OUT = ROOT / "target" / "agent_eval_results.json"
+PER_TOOL_RESULTS_DIR = BENCH_DIR / "results" / "agent_eval"
+_ACTIVE_KEY_POOL: key_pool.KeyPool | None = None
 
 SUPPORTED_TOOLS = (
     "gh", "glab", "kubectl", "docker", "git",
@@ -57,12 +67,9 @@ MAX_TURNS_PER_TASK = 16
 
 
 TKR_SYSTEM_RULES = """You are an AI software engineering agent running in a Linux workspace.
-Follow these mandatory tool rules:
-- Prefix `gh`, `glab`, `kubectl`, `curl`, and `wget` commands with `tkr` (e.g. `tkr gh ...`, `tkr curl ...`). Never chain `rtk` and `tkr`.
+Follow these tool rules:
 - Run each requested command directly to `stdout` (do NOT redirect `> file` or pipe through `| grep` / `| jq`).
-- Never re-run a command just to get uncompacted output.
-- When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, ALWAYS call `grep_file` or `read_file` on that `.raw` file FIRST.
-- Only run a new command if the information is confirmed absent from `.raw`.
+- Noisy outputs are compacted automatically; if a `raw: /path/to/file.raw` pointer is shown and a detail is missing, use `grep_file` or `read_file` on that `.raw` file first instead of re-running.
 - Issue parallel `run_shell` calls (one command per call) when possible, and answer concisely with exact observed values once you have all facts."""
 
 RTK_SYSTEM_RULES = """You are an AI software engineering agent running in a Linux workspace.
@@ -102,7 +109,7 @@ TASKS: list[dict[str, Any]] = [
         "tool_group": "gh",
         "title": "GitHub Issue, Workflow, CI Log, API & Release (7 commands)",
         "requires": ["gh"],
-        "expected_facts": ["2351", "14.1.0", "MIT"],
+        "expected_facts": ["2351", "14.1.0", "Unlicense"],
         "prompt": (
             "Investigate these GitHub items by running these 7 `gh` commands directly (one command per `run_shell` call, no pipes or redirects):\n"
             "1. `gh issue view 2351 -R asyncapi/generator`\n"
@@ -171,7 +178,7 @@ TASKS: list[dict[str, Any]] = [
         "title": "Docker Daemon & Container Runtime Inspection (6 commands)",
         "requires": ["docker"],
         "preflight": ["docker", "info"],
-        "expected_facts": ["Server", "overlay"],
+        "expected_facts": ["overlay", "29"],
         "prompt": (
             "Inspect the local Docker environment by running these 6 `docker` commands directly (one command per `run_shell` call, no pipes or redirects):\n"
             "1. `docker info`\n"
@@ -438,6 +445,19 @@ TASKS: list[dict[str, Any]] = [
         ),
     },
     {
+        "id": "dedup_repeat_loop",
+        "tool_group": "dedup",
+        "title": "Repeat-Run Session Dedup Loop (`cargo test --locked` twice)",
+        "requires": ["cargo"],
+        "cwd": str(ROOT),
+        "expected_facts": ["passed", "failed"],
+        "prompt": (
+            "Verify the test suite is stable by running `cargo test --locked` **twice** sequentially "
+            "(turn 1: run `cargo test --locked`; turn 2: run `cargo test --locked` again after inspecting the first result; "
+            "no pipes or redirects). Confirm whether the second run matched the first and report total passed/failed counts."
+        ),
+    },
+    {
         "id": "raw_recall_middle",
         "tool_group": "recall",
         "title": "Forced .raw Recall & Fact-Check (local JSON payload)",
@@ -450,6 +470,69 @@ TASKS: list[dict[str, Any]] = [
             "Find the record whose `error_code` starts with `ERR_MIDDLE_NEEDLE_`. "
             "If the output is truncated or compacted, follow the `.raw` file pointer using `grep_file` or `read_file` to find it. "
             "Return its exact `index`, `error_code`, and `reason`."
+        ),
+    },
+    {
+        "id": "mixed_repo_inspection",
+        "tool_group": "mixed",
+        "bucket": "mixed",
+        "title": "Mixed Real-World Coding Workflow (Read + Grep + python3 + Git)",
+        "requires": ["git", "python3"],
+        "cwd": str(ROOT),
+        "expected_facts": ["DELIVERED_CAP_BYTES", "24_000", "tokrim"],
+        "prompt": (
+            "Inspect this repository like a normal coding session (not shell-only):\n"
+            "1. Use `grep_file` to find `DELIVERED_CAP_BYTES` in `src/stats.rs`.\n"
+            "2. Use `read_file` on the matching lines of `src/stats.rs`.\n"
+            "3. Run `python3 -c \"import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['name'])\"`.\n"
+            "4. Run `git log -n 5`.\n"
+            "Report the constant name, its exact numeric value, the package name, and the latest commit subject."
+        ),
+    },
+    {
+        "id": "mixed_symbol_trace",
+        "tool_group": "mixed",
+        "bucket": "mixed",
+        "title": "Mixed Coding: Symbol Trace + Targeted Read + Cargo Check",
+        "requires": ["cargo", "rg"],
+        "cwd": str(ROOT),
+        "expected_facts": ["MIN_POST_BASH_BYTES", "4096", "handle_claude_post"],
+        "prompt": (
+            "Trace the post-tool Bash threshold in this codebase:\n"
+            "1. Run `rg -n MIN_POST_BASH_BYTES src/`.\n"
+            "2. Use `read_file` on just the matching lines in `src/posthook.rs` (do not read the whole file).\n"
+            "3. Run `cargo check --locked`.\n"
+            "Report the constant name, its exact integer value, the public handler function name right below it, and whether `cargo check` passed."
+        ),
+    },
+    {
+        "id": "mixed_script_debug",
+        "tool_group": "mixed",
+        "bucket": "mixed",
+        "title": "Mixed Coding: Noisy Python Script + Targeted Source Check",
+        "requires": ["python3"],
+        "cwd": str(ROOT),
+        "expected_facts": ["ERR_SHARD_77", "MAX_CAPTURE_BYTES"],
+        "prompt": (
+            "Debug a noisy script and verify a runner constant (run directly to stdout; no pipes or redirects):\n"
+            "1. Run `python3 -c \"for i in range(1, 250): print(f'INFO processing shard {i}/250 in 12ms')\\nprint('ERROR ERR_SHARD_77 timeout on shard 77')\"`.\n"
+            "2. Use `grep_file` to find `MAX_CAPTURE_BYTES` in `src/runner.rs` and `read_file` on those lines.\n"
+            "Report the exact error code from the script and the exact `MAX_CAPTURE_BYTES` expression in `src/runner.rs`."
+        ),
+    },
+    {
+        "id": "mixed_diff_review",
+        "tool_group": "mixed",
+        "bucket": "mixed",
+        "title": "Mixed Coding: Git Commit Review + Targeted Read",
+        "requires": ["git"],
+        "cwd": str(ROOT),
+        "expected_facts": ["HOOK_ENV", "TOKRIM_HOOK"],
+        "prompt": (
+            "Review recent hook plumbing in this repo:\n"
+            "1. Run `git log -n 8`.\n"
+            "2. Use `grep_file` to locate `pub const HOOK_ENV` in `src/runner.rs` and `read_file` on those 15 lines.\n"
+            "Report the constant name, its exact string value, and the most recent commit hash from `git log`."
         ),
     },
 ]
@@ -617,7 +700,12 @@ def normalize_cmd_for_mode(command: str, mode: str, tkr_bin: Path, rtk_bin: str)
     return "\n".join(actual_lines), "\n".join(bare_lines)
 
 
-def exec_shell(command: str, cwd: Path, timeout_s: int = 45) -> tuple[int, str, str]:
+def exec_shell(
+    command: str,
+    cwd: Path,
+    timeout_s: int = 45,
+    env: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
     try:
         proc = subprocess.run(
             command,
@@ -626,6 +714,7 @@ def exec_shell(command: str, cwd: Path, timeout_s: int = 45) -> tuple[int, str, 
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=timeout_s,
+            env=env,
         )
         stdout = proc.stdout.decode("utf-8", errors="replace")
         stderr = proc.stderr.decode("utf-8", errors="replace")
@@ -675,8 +764,49 @@ def handle_read_file(path_str: str, start_line: int, end_line: int) -> str:
 DEFAULT_ENDPOINTS = {
     "gemini": ("https://generativelanguage.googleapis.com/v1beta", "gemini-3.1-flash-lite-preview", "GEMINI_API_KEY"),
     "openai": ("https://api.openai.com/v1", "gpt-4o-mini", "OPENAI_API_KEY"),
-    "anthropic": ("https://api.anthropic.com", "claude-3-5-haiku-latest", "ANTHROPIC_API_KEY"),
+    "anthropic": ("https://api.anthropic.com", "claude-sonnet-5-6", "ANTHROPIC_API_KEY"),
 }
+
+
+def _supports_temperature_zero(provider: str, model: str) -> bool:
+    """Returns False for reasoning/newer model families that reject `temperature: 0.0` with HTTP 400."""
+    m = model.lower()
+    if provider == "anthropic":
+        # Why: Claude 4.7+ and 5.x/6.x reject explicit sampling params even on API version 2023-06-01.
+        return re.search(r"claude-(?:[a-z]+-)?(?:4[-.][7-9]|[5-9])", m) is None
+    if provider == "openai":
+        # Why: OpenAI o-series and GPT-5/GPT-6/Codex reasoning models reject temperature != default (1).
+        return re.match(r"^(?:o[134](?:-|$)|gpt-[56](?:\.|-|$)|codex)", m) is None
+    return True
+
+
+def _with_anthropic_cache_control(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Returns a shallow copy with one ephemeral cache breakpoint on the latest user message."""
+    if not messages:
+        return messages
+    copied = list(messages)
+    last_user_idx = next(
+        (i for i in range(len(copied) - 1, -1, -1) if copied[i].get("role") == "user"),
+        None,
+    )
+    if last_user_idx is None:
+        return copied
+    msg = dict(copied[last_user_idx])
+    content = msg.get("content")
+    if isinstance(content, str):
+        msg["content"] = [
+            {"type": "text", "text": content, "cache_control": {"type": "ephemeral"}}
+        ]
+    elif isinstance(content, list) and content:
+        blocks = list(content)
+        last_block = blocks[-1]
+        if isinstance(last_block, dict):
+            last_copy = dict(last_block)
+            last_copy["cache_control"] = {"type": "ephemeral"}
+            blocks[-1] = last_copy
+        msg["content"] = blocks
+    copied[last_user_idx] = msg
+    return copied
 
 
 def _http_post_json(url: str, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
@@ -716,6 +846,7 @@ def _normalize_gemini_resp(usage: dict[str, Any], parts: list[dict[str, Any]]) -
             "prompt_tokens": int(usage.get("promptTokenCount", 0)),
             "candidate_tokens": int(usage.get("candidatesTokenCount", 0)),
             "thought_tokens": int(usage.get("thoughtsTokenCount", 0)),
+            "cached_tokens": int(usage.get("cachedContentTokenCount", 0)),
             "total_tokens": int(usage.get("totalTokenCount", 0)),
         },
         "assistant_message": {"role": "model", "parts": parts},
@@ -741,14 +872,22 @@ def call_llm_turn(
     messages: list[dict[str, Any]],
 ) -> dict[str, Any]:
     if provider == "gemini":
-        url = f"{base_url.rstrip('/')}/models/{model}:generateContent?key={api_key}"
         payload = {
             "system_instruction": {"parts": [{"text": system_instruction}]},
             "contents": messages,
             "tools": TOOLS_SCHEMA,
             "generationConfig": {"temperature": 0.0},
         }
-        resp = _http_post_json(url, {"Content-Type": "application/json"}, payload)
+        base = base_url.rstrip("/")
+
+        def _do_call(key: str) -> dict[str, Any]:
+            url = f"{base}/models/{model}:generateContent?key={key}"
+            return _http_post_json(url, {"Content-Type": "application/json"}, payload)
+
+        if _ACTIVE_KEY_POOL is not None:
+            resp = _ACTIVE_KEY_POOL.execute(_do_call)
+        else:
+            resp = _do_call(api_key)
         usage = resp.get("usageMetadata", {})
         candidates = resp.get("candidates", [])
         parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
@@ -774,23 +913,30 @@ def call_llm_turn(
             for fd in TOOLS_SCHEMA[0]["functionDeclarations"]
         ]
         url = f"{base_url.rstrip('/')}/chat/completions"
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
-            "temperature": 0.0,
             "messages": [{"role": "system", "content": system_instruction}, *messages],
             "tools": openai_tools,
         }
+        if _supports_temperature_zero("openai", model):
+            payload["temperature"] = 0.0
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
         resp = _http_post_json(url, headers, payload)
         usage = resp.get("usage", {})
+        prompt_tok = int(usage.get("prompt_tokens", 0))
+        cached_tok = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0))
         msg = resp["choices"][0]["message"]
         tcs = msg.get("tool_calls") or []
         return {
             "usage": {
-                "prompt_tokens": int(usage.get("prompt_tokens", 0)),
+                "prompt_tokens": prompt_tok,
                 "candidate_tokens": int(usage.get("completion_tokens", 0)),
                 "thought_tokens": 0,
                 "total_tokens": int(usage.get("total_tokens", 0)),
+                "cached_tokens": cached_tok,
+                "cache_read_tokens": cached_tok,
+                "cache_write_tokens": 0,
+                "uncached_input_tokens": max(0, prompt_tok - cached_tok),
             },
             "assistant_message": msg,
             "tool_calls": [
@@ -821,14 +967,21 @@ def call_llm_turn(
             for fd in TOOLS_SCHEMA[0]["functionDeclarations"]
         ]
         url = f"{base_url.rstrip('/')}/v1/messages"
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
             "max_tokens": 4096,
-            "temperature": 0.0,
-            "system": system_instruction,
-            "messages": messages,
+            "system": [
+                {
+                    "type": "text",
+                    "text": system_instruction,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
+            "messages": _with_anthropic_cache_control(messages),
             "tools": ant_tools,
         }
+        if _supports_temperature_zero("anthropic", model):
+            payload["temperature"] = 0.0
         headers = {
             "Content-Type": "application/json",
             "x-api-key": api_key,
@@ -836,15 +989,23 @@ def call_llm_turn(
         }
         resp = _http_post_json(url, headers, payload)
         usage = resp.get("usage", {})
-        in_tok = int(usage.get("input_tokens", 0))
+        uncached_in = int(usage.get("input_tokens", 0))
+        cache_write = int(usage.get("cache_creation_input_tokens", 0))
+        cache_read = int(usage.get("cache_read_input_tokens", 0))
+        # Why: Anthropic excludes cached tokens from `input_tokens`; sum all three for true prompt size.
+        prompt_tok = uncached_in + cache_write + cache_read
         out_tok = int(usage.get("output_tokens", 0))
         content = resp.get("content", [])
         return {
             "usage": {
-                "prompt_tokens": in_tok,
+                "prompt_tokens": prompt_tok,
                 "candidate_tokens": out_tok,
                 "thought_tokens": 0,
-                "total_tokens": in_tok + out_tok,
+                "total_tokens": prompt_tok + out_tok,
+                "uncached_input_tokens": uncached_in,
+                "cache_write_tokens": cache_write,
+                "cache_read_tokens": cache_read,
+                "cached_tokens": cache_read,
             },
             "assistant_message": {"role": "assistant", "content": content},
             "tool_calls": [
@@ -885,6 +1046,10 @@ def run_task_in_mode(
     candidate_tokens = 0
     thought_tokens = 0
     total_tokens = 0
+    cached_tokens = 0
+    cache_read_tokens = 0
+    cache_write_tokens = 0
+    uncached_input_tokens = 0
     turns = 0
     shell_calls: list[dict[str, Any]] = []
     grep_calls: list[dict[str, Any]] = []
@@ -898,6 +1063,8 @@ def run_task_in_mode(
     repeated_shell_calls = 0
     final_answer = ""
     t0 = time.monotonic()
+    session_env = dict(os.environ)
+    session_env["TOKRIM_SESSION_ID"] = f"eval-{task['id']}-{mode}-{int(t0 * 1000)}"
 
     with tempfile.TemporaryDirectory(prefix=f"tkr_eval_{mode}_") as tmp:
         workdir = Path(task["cwd"]) if task.get("cwd") else Path(tmp)
@@ -909,6 +1076,18 @@ def run_task_in_mode(
             candidate_tokens += usage["candidate_tokens"]
             thought_tokens += usage["thought_tokens"]
             total_tokens += usage["total_tokens"]
+            c_read = int(usage.get("cache_read_tokens", usage.get("cached_tokens", 0)))
+            c_write = int(usage.get("cache_write_tokens", 0))
+            u_in = int(
+                usage.get(
+                    "uncached_input_tokens",
+                    max(0, usage["prompt_tokens"] - c_read - c_write),
+                )
+            )
+            cached_tokens += int(usage.get("cached_tokens", c_read))
+            cache_read_tokens += c_read
+            cache_write_tokens += c_write
+            uncached_input_tokens += u_in
 
             contents.append(turn_res["assistant_message"])
             fn_calls = turn_res["tool_calls"]
@@ -941,9 +1120,53 @@ def run_task_in_mode(
                     if "|" in bare_cmd or "--jq" in bare_cmd or "-q " in bare_cmd:
                         bypassed_pipes_or_jq += 1
 
-                    rc, out, err = exec_shell(actual_cmd, workdir)
+                    rc, out, err = exec_shell(actual_cmd, workdir, env=session_env)
                     if rc != 0:
                         failed_shell_calls += 1
+
+                    raw_before_post = len(out.encode("utf-8")) + len(err.encode("utf-8"))
+                    # Mirror real `tkr init --hook` PostToolUse compaction on large uncovered Bash
+                    # outputs (Claude Code / Copilot CLI / OpenClaw / Pi).
+                    if (
+                        mode == "tkr"
+                        and rc == 0
+                        and actual_cmd == bare_cmd
+                        and len(out.encode("utf-8")) >= 4096
+                    ):
+                        post_payload = json.dumps(
+                            {
+                                "session_id": session_env["TOKRIM_SESSION_ID"],
+                                "cwd": str(workdir),
+                                "tool_name": "Bash",
+                                "tool_input": {"command": bare_cmd},
+                                "tool_response": out,
+                            }
+                        ).encode("utf-8")
+                        post_env = dict(session_env)
+                        post_env["XDG_DATA_HOME"] = tmp
+                        post_env["TOKRIM_NO_UPDATE_CHECK"] = "1"
+                        try:
+                            post_proc = subprocess.run(
+                                [str(tkr_bin), "hook", "post"],
+                                input=post_payload,
+                                capture_output=True,
+                                env=post_env,
+                                timeout=10,
+                                check=False,
+                            )
+                            if post_proc.returncode == 0 and post_proc.stdout.strip():
+                                parsed_post = json.loads(
+                                    post_proc.stdout.decode("utf-8", errors="replace")
+                                )
+                                updated = (
+                                    parsed_post.get("hookSpecificOutput", {}).get(
+                                        "updatedToolOutput"
+                                    )
+                                )
+                                if isinstance(updated, str) and updated:
+                                    out = updated
+                        except Exception:
+                            pass
 
                     out_bytes = len(out.encode("utf-8")) + len(err.encode("utf-8"))
                     # Measure isolated baseline stdout+stderr on the same bare command when not in raw mode
@@ -951,6 +1174,8 @@ def run_task_in_mode(
                         raw_bytes = out_bytes
                     elif is_recall:
                         raw_bytes = out_bytes
+                    elif actual_cmd == bare_cmd:
+                        raw_bytes = raw_before_post
                     else:
                         _, base_out, base_err = exec_shell(bare_cmd, workdir)
                         raw_bytes = len(base_out.encode("utf-8")) + len(base_err.encode("utf-8"))
@@ -1071,6 +1296,10 @@ def run_task_in_mode(
         "candidate_tokens": candidate_tokens,
         "thought_tokens": thought_tokens,
         "total_tokens": total_tokens,
+        "cached_tokens": cached_tokens,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_write_tokens": cache_write_tokens,
+        "uncached_input_tokens": uncached_input_tokens,
         "shell_call_count": len(shell_calls),
         "repeated_shell_calls": repeated_shell_calls,
         "failed_shell_calls": failed_shell_calls,
@@ -1093,6 +1322,42 @@ def run_task_in_mode(
         "read_trace": read_calls,
         "final_answer_preview": final_answer[:600],
     }
+
+
+def load_saved_results(results_dir: Path) -> dict[str, dict[str, Any]]:
+    """Loads per-tool saved eval JSON chunks keyed by task id."""
+    saved: dict[str, dict[str, Any]] = {}
+    if not results_dir.is_dir():
+        return saved
+    for tool_file in sorted(results_dir.glob("*.json")):
+        try:
+            prev = json.loads(tool_file.read_text(encoding="utf-8"))
+            for item in prev.get("results", []):
+                if isinstance(item, dict) and "id" in item:
+                    saved[item["id"]] = item
+        except Exception:
+            continue
+    return saved
+
+
+def merge_results_for_report(
+    fresh_results: list[dict[str, Any]],
+    saved_by_id: dict[str, dict[str, Any]],
+    tasks: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Merges freshly run tasks with saved per-tool JSON chunks in canonical task order."""
+    merged_by_id: dict[str, dict[str, Any]] = dict(saved_by_id)
+    for item in fresh_results:
+        merged_by_id[item["id"]] = item
+    merged: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    for task in tasks:
+        tid = task["id"]
+        if tid in merged_by_id:
+            merged.append(merged_by_id[tid])
+        else:
+            skipped.append({"id": tid, "title": task["title"], "reason": "not run"})
+    return merged, skipped
 
 
 def render_report(
@@ -1144,6 +1409,7 @@ def render_report(
         f"**Model:** `{model}` (Google AI Studio Gemini API, `temperature=0.0`)  ",
         f"**Versions:** `{tkr_ver}`, `{rtk_ver}`  ",
         f"**Size Limit Simulation:** outputs over `{HARNESS_SPILL_CHARS:,}` characters are cut off and saved to a temp file in all 3 modes (same as Claude Code and Antigravity).  ",
+        "**Hook Simulation (`tkr`):** `PreToolUse` rewrite + `PostToolUse` on uncovered `>= 4 KB` Bash outputs (matching Claude Code, Copilot CLI, OpenClaw, and Pi).  ",
         f"**Tasks Run:** {len(results)} ({len(skipped)} skipped)  ",
         "**Back to:** [Full Benchmark Report](../REPORT.md) · [README](../README.md)",
         "",
@@ -1183,6 +1449,111 @@ def render_report(
             f"{a['repeated']} | {a['failed']} | {a['spills']} | {rec} | "
             f"{a['iso_out_bytes']:,} B ({iso_cut}) | {acc} |"
         )
+
+    # Paired billed-cost & non-parametric analysis (Wilcoxon signed-rank, exact sign test,
+    # paired turn delta, and >24KB truncation rescues).
+    def _mode_usd(run: dict[str, Any]) -> float:
+        prompt = int(run.get("prompt_tokens", 0))
+        c_read = int(run.get("cache_read_tokens", run.get("cached_tokens", 0)))
+        c_write = int(run.get("cache_write_tokens", 0))
+        uncached = int(
+            run.get("uncached_input_tokens", max(0, prompt - c_read - c_write))
+        )
+        out_tok = int(run.get("candidate_tokens", 0)) + int(run.get("thought_tokens", 0))
+        key = stats_math.resolve_model_rate_key(model)
+        return stats_math.estimate_billed_usd(uncached, c_write, c_read, out_tok, key)
+
+    paired_tasks = [t for t in results if all(m in t.get("modes", {}) for m in modes)]
+    if paired_tasks:
+        raw_usd = [_mode_usd(t["modes"]["raw"]) for t in paired_tasks]
+        rtk_usd = [_mode_usd(t["modes"]["rtk"]) for t in paired_tasks]
+        tkr_usd = [_mode_usd(t["modes"]["tkr"]) for t in paired_tasks]
+        turn_deltas = [
+            float(t["modes"]["tkr"]["turns"] - t["modes"]["raw"]["turns"]) for t in paired_tasks
+        ]
+        rescues = sum(
+            max(0, t["modes"]["raw"].get("harness_spills", 0) - t["modes"]["tkr"].get("harness_spills", 0))
+            for t in paired_tasks
+        )
+        tkr_wins = sum(
+            1
+            for t in paired_tasks
+            if t["modes"]["tkr"].get("facts_passed", 0) > t["modes"]["raw"].get("facts_passed", 0)
+        )
+        tkr_losses = sum(
+            1
+            for t in paired_tasks
+            if t["modes"]["tkr"].get("facts_passed", 0) < t["modes"]["raw"].get("facts_passed", 0)
+        )
+        tkr_ties = len(paired_tasks) - tkr_wins - tkr_losses
+        sign_p = stats_math.exact_sign_test(tkr_wins, tkr_losses)
+        _, wn, wp = stats_math.wilcoxon_signed_rank(raw_usd, tkr_usd)
+        med_turn_delta = stats_math.median(turn_deltas)
+        lines.extend([
+            "",
+            "### Paired Billed Cost & Turn-Tax Analysis",
+            "",
+            f"- **Estimated billed USD (median per task, cache-aware):** "
+            f"`raw` ${stats_math.median(raw_usd):.5f} · `rtk` ${stats_math.median(rtk_usd):.5f} · "
+            f"`tkr` **${stats_math.median(tkr_usd):.5f}** (Wilcoxon paired `n={wn}`, `p={wp:.4f}`).",
+            f"- **Turn-count delta (`tkr - raw`):** median **{med_turn_delta:+.1f} turns/task** "
+            f"(total `{agg['tkr']['turns']}` vs `{agg['raw']['turns']}`), with **{rescues}** `>{HARNESS_SPILL_CHARS:,}`-char truncations prevented.",
+            f"- **Paired quality (exact sign test vs `raw`):** `{tkr_wins}` better / `{tkr_losses}` worse / `{tkr_ties}` tied (`p={sign_p:.4f}`).",
+        ])
+
+        # Two-bucket breakdown (Shell-Heavy vs Mixed Real-World Coding) so selection bias is transparent.
+        bucket_map = {t["id"]: t.get("bucket", "shell_heavy") for t in TASKS}
+        buckets: dict[str, list[dict]] = {"shell_heavy": [], "mixed": []}
+        for t in paired_tasks:
+            b = bucket_map.get(t["id"], "shell_heavy")
+            buckets.setdefault(b, []).append(t)
+        if buckets["shell_heavy"] and buckets["mixed"]:
+            lines.extend([
+                "",
+                "### Workload Bucket Breakdown (Shell-Heavy vs Mixed Coding)",
+                "",
+                "| Bucket | Tasks | `raw` Tokens | `tkr` Tokens (Saved) | Median USD (`raw` -> `tkr`) | Turns (`raw` -> `tkr`) |",
+                "| :--- | ---: | ---: | ---: | :---: | :---: |",
+            ])
+            for key, label in [("shell_heavy", "Shell-Heavy DevOps / CI / Tests"), ("mixed", "Mixed Real-World Coding")]:
+                items = buckets[key]
+                r_tok = sum(t["modes"]["raw"]["total_tokens"] for t in items)
+                t_tok = sum(t["modes"]["tkr"]["total_tokens"] for t in items)
+                cut = (1 - t_tok / r_tok) * 100.0 if r_tok else 0.0
+                r_med = stats_math.median([_mode_usd(t["modes"]["raw"]) for t in items])
+                t_med = stats_math.median([_mode_usd(t["modes"]["tkr"]) for t in items])
+                r_turns = sum(t["modes"]["raw"]["turns"] for t in items)
+                t_turns = sum(t["modes"]["tkr"]["turns"] for t in items)
+                lines.append(
+                    f"| {label} | {len(items)} | {r_tok:,} | {t_tok:,} ({cut:+.1f}%) | "
+                    f"${r_med:.5f} -> ${t_med:.5f} | {r_turns} -> {t_turns} |"
+                )
+
+    # When multi-run samples exist (RUNS >= 3), include mean ± SD, 95% CI, and paired t-test.
+    raw_samples = [float(t["modes"]["raw"]["total_tokens"]) for t in results if "raw" in t.get("modes", {})]
+    tkr_samples = [float(t["modes"]["tkr"]["total_tokens"]) for t in results if "tkr" in t.get("modes", {})]
+    rtk_samples = [float(t["modes"]["rtk"]["total_tokens"]) for t in results if "rtk" in t.get("modes", {})]
+    has_multirun = any(
+        t["modes"].get(m, {}).get("run_count", 1) >= 3
+        for t in results
+        for m in modes
+    )
+    if has_multirun and len(raw_samples) >= 3 and len(tkr_samples) == len(raw_samples):
+        lines.extend(["", "### Statistical Analysis (Mean ± SD, 95% CI, Paired t-test)", ""])
+        for m, samples in (("raw", raw_samples), ("rtk", rtk_samples), ("tkr", tkr_samples)):
+            if len(samples) != len(raw_samples):
+                continue
+            sm = stats_math.summarize(samples)
+            if m == "raw":
+                sig = "baseline"
+            else:
+                t_val, df, p_val = stats_math.paired_t_stat(raw_samples, samples)
+                star = "*" if p_val < 0.05 else ""
+                sig = f"t={t_val:.2f}, df={df}, p={p_val:.4f}{star}"
+            lines.append(
+                f"- **`{m}`:** mean {sm.mean:,.0f} ± {sm.sd:,.0f} tok · "
+                f"95% CI [{sm.ci_low:,.0f}, {sm.ci_high:,.0f}] · {sig}"
+            )
 
     lines.extend(["", "---", "", "## 2. What Happened in Each Mode", ""])
     for m in modes:
@@ -1278,7 +1649,7 @@ def render_report(
             "",
             "# Anthropic (Claude)",
             "export ANTHROPIC_API_KEY=\"...\"",
-            "python3 scripts/bench/agent_eval.py --provider anthropic --model claude-3-5-haiku-latest",
+            "python3 scripts/bench/agent_eval.py --provider anthropic --model claude-sonnet-5-6",
             "```",
             "",
             "Optional flags: `--base-url <url>`, `--tool <gh|glab|kubectl|docker|curl_wget>`, `--only <task_id,...>`, `--resume`, `--tkr-bin <path>`, `--rtk-bin <path>`, `--report <path>`.",
@@ -1303,7 +1674,8 @@ def load_dotenv(path: Path) -> None:
 
 
 def main() -> int:
-    load_dotenv(ROOT / ".env")
+    global _ACTIVE_KEY_POOL
+    key_pool.load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(
         description="Reproducible paired agent evaluation for raw vs rtk vs tkr"
     )
@@ -1314,13 +1686,19 @@ def main() -> int:
     parser.add_argument("--rtk-bin", default="rtk")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--json-out", type=Path, default=DEFAULT_JSON_OUT)
+    parser.add_argument("--results-dir", type=Path, default=PER_TOOL_RESULTS_DIR)
     parser.add_argument("--tool", default="", help="Comma-separated tool groups (gh,glab,kubectl,docker,git,pytest,curl_wget,recall)")
     parser.add_argument("--only", default="", help="Comma-separated task IDs to run")
     parser.add_argument("--runs", type=int, default=1, help="Number of runs per task/mode for variance reporting (default: 1)")
     parser.add_argument(
+        "--parallel-modes",
+        action="store_true",
+        help="Run raw, rtk, and tkr concurrently per task (best with 3+ API keys)",
+    )
+    parser.add_argument(
         "--resume",
         action="store_true",
-        help="Reuse completed tasks/modes from --json-out if present",
+        help="Reuse completed tasks/modes from --results-dir or --json-out if present",
     )
     args = parser.parse_args()
     args.tkr_bin = args.tkr_bin.resolve()
@@ -1332,7 +1710,14 @@ def main() -> int:
     default_url, default_model, env_var = DEFAULT_ENDPOINTS[args.provider]
     base_url = args.base_url or default_url
     model = args.model or default_model
-    api_key = os.environ.get(env_var, "").strip()
+    discovered_keys = key_pool.discover_keys(env_var, f"{env_var}S")
+    if discovered_keys:
+        api_key = discovered_keys[0]
+        if args.provider == "gemini":
+            _ACTIVE_KEY_POOL = key_pool.KeyPool(discovered_keys)
+            print(f"[keys] loaded {len(discovered_keys)} key(s) for provider={args.provider}")
+    else:
+        api_key = os.environ.get(env_var, "").strip()
     if not api_key and not (args.provider == "openai" and args.base_url):
         print(f"error: {env_var} environment variable is required for provider={args.provider}", file=sys.stderr)
         return 2
@@ -1351,10 +1736,19 @@ def main() -> int:
     only_ids = {x.strip() for x in args.only.split(",") if x.strip()}
     only_tools = {x.strip() for x in args.tool.split(",") if x.strip()}
     existing_by_id: dict[str, dict[str, Any]] = {}
-    if args.resume and args.json_out.is_file():
-        prev = json.loads(args.json_out.read_text())
-        for item in prev.get("results", []):
-            existing_by_id[item["id"]] = item
+    if args.resume:
+        if args.results_dir.is_dir():
+            for tool_file in sorted(args.results_dir.glob("*.json")):
+                try:
+                    prev = json.loads(tool_file.read_text(encoding="utf-8"))
+                    for item in prev.get("results", []):
+                        existing_by_id[item["id"]] = item
+                except Exception:
+                    continue
+        if args.json_out.is_file():
+            prev = json.loads(args.json_out.read_text(encoding="utf-8"))
+            for item in prev.get("results", []):
+                existing_by_id.setdefault(item["id"], item)
 
     results: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
@@ -1362,8 +1756,30 @@ def main() -> int:
     def save_progress() -> None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(
-            json.dumps({"results": results, "skipped": skipped}, indent=2)
+            json.dumps({"results": results, "skipped": skipped}, indent=2),
+            encoding="utf-8",
         )
+        # Also persist per-tool JSON outside target/ so `cargo clean` never wipes eval runs.
+        args.results_dir.mkdir(parents=True, exist_ok=True)
+        by_group: dict[str, list[dict[str, Any]]] = {}
+        for item in results:
+            by_group.setdefault(item.get("tool_group", "misc"), []).append(item)
+        for group, items in by_group.items():
+            out_path = args.results_dir / f"{group}.json"
+            out_path.write_text(
+                json.dumps(
+                    {
+                        "tool_group": group,
+                        "provider": args.provider,
+                        "model": model,
+                        "tkr_version": tkr_ver,
+                        "rtk_version": rtk_ver,
+                        "results": items,
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
 
     for task in TASKS:
         if (only_ids and task["id"] not in only_ids) or (
@@ -1389,14 +1805,15 @@ def main() -> int:
             "modes": mode_results,
         }
         results.append(entry)
+        pending_modes = [m for m in ("raw", "rtk", "tkr") if m not in mode_results]
         for mode in ("raw", "rtk", "tkr"):
             if mode in mode_results:
                 print(f"  -> mode={mode} (resumed from cache)")
-                continue
-            print(f"  -> running mode={mode} (runs={args.runs}) ...", flush=True)
+
+        def _exec_mode(m: str) -> tuple[str, dict[str, Any]]:
             samples = [
                 run_task_in_mode(
-                    task, mode, args.provider, api_key, base_url, model, args.tkr_bin, args.rtk_bin
+                    task, m, args.provider, api_key, base_url, model, args.tkr_bin, args.rtk_bin
                 )
                 for _ in range(args.runs)
             ]
@@ -1407,26 +1824,59 @@ def main() -> int:
                 chosen["min_tokens"] = samples_sorted[0]["total_tokens"]
                 chosen["max_tokens"] = samples_sorted[-1]["total_tokens"]
                 chosen["token_samples"] = [s["total_tokens"] for s in samples]
-            mode_results[mode] = chosen
-            save_progress()
-            mr = mode_results[mode]
+            return m, chosen
+
+        def _log_mode(m: str, mr: dict[str, Any]) -> None:
             spread = (
                 f" spread=[{mr['min_tokens']:,}..{mr['max_tokens']:,}]"
                 if args.runs > 1
                 else ""
             )
             print(
-                f"     turns={mr['turns']} tokens={mr['total_tokens']:,}{spread} "
+                f"     [{m}] turns={mr['turns']} tokens={mr['total_tokens']:,}{spread} "
                 f"shell={mr['shell_call_count']} rep={mr['repeated_shell_calls']} "
                 f"grep={mr['grep_calls']} fail={mr['failed_shell_calls']} "
                 f"iso_cut={mr['iso_cut_pct']}%"
             )
 
+        if args.parallel_modes and len(pending_modes) > 1:
+            print(
+                f"  -> running modes={','.join(pending_modes)} in parallel (runs={args.runs}) ...",
+                flush=True,
+            )
+            with ThreadPoolExecutor(max_workers=len(pending_modes)) as ex:
+                futs = {ex.submit(_exec_mode, m): m for m in pending_modes}
+                for fut in as_completed(futs):
+                    m, chosen = fut.result()
+                    mode_results[m] = chosen
+                    save_progress()
+                    _log_mode(m, chosen)
+        else:
+            for mode in pending_modes:
+                print(f"  -> running mode={mode} (runs={args.runs}) ...", flush=True)
+                m, chosen = _exec_mode(mode)
+                mode_results[m] = chosen
+                save_progress()
+                _log_mode(m, chosen)
+
     save_progress()
-    report_md = render_report(results, skipped, f"{args.provider}:{model}", tkr_ver, rtk_ver)
+    report_results = results
+    report_skipped = skipped
+    if only_ids or only_tools:
+        # Preserve untouched per-tool chunks when re-running a subset with --tool / --only.
+        saved_by_id = load_saved_results(args.results_dir)
+        report_results, report_skipped = merge_results_for_report(results, saved_by_id, TASKS)
+    report_md = render_report(
+        report_results, report_skipped, f"{args.provider}:{model}", tkr_ver, rtk_ver
+    )
     args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(report_md)
+    args.report.write_text(report_md, encoding="utf-8")
+    if _ACTIVE_KEY_POOL is not None:
+        print(f"[keys] {_ACTIVE_KEY_POOL.summary()}")
     print(f"\nReport written to {args.report}")
+    import sync_reports  # noqa: PLC0415
+
+    sync_reports.sync_all(check_only=False)
     return 0
 
 

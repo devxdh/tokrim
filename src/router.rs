@@ -620,6 +620,55 @@ pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {
     }
 }
 
+/// Returns the dual-stream compaction pipeline when a tool emits structured diagnostics
+/// on both `stdout` and `stderr` (single source of truth shared by CLI and MCP).
+pub fn dual_stream_pipeline(tool: TargetTool, args: &[String]) -> Option<Pipeline> {
+    match tool {
+        TargetTool::Cargo => Some(Pipeline::Cargo),
+        TargetTool::Go => Some(Pipeline::Go),
+        TargetTool::GolangciLint | TargetTool::Terraform | TargetTool::Tofu => {
+            Some(Pipeline::Infra)
+        }
+        TargetTool::Mvn
+        | TargetTool::Gradle
+        | TargetTool::Ctest
+        | TargetTool::Make
+        | TargetTool::Ninja => Some(Pipeline::Build),
+        TargetTool::Ruff | TargetTool::Mypy | TargetTool::Pip | TargetTool::Uv => {
+            Some(Pipeline::PyTool)
+        }
+        TargetTool::Vitest | TargetTool::Jest | TargetTool::Playwright | TargetTool::Node => {
+            Some(Pipeline::JsTest)
+        }
+        TargetTool::Tsc
+        | TargetTool::Eslint
+        | TargetTool::Oxlint
+        | TargetTool::Biome
+        | TargetTool::Prettier
+        | TargetTool::Oxfmt => Some(Pipeline::JsDiag),
+        TargetTool::Bun => {
+            let sub = args
+                .iter()
+                .find(|a| !a.starts_with('-'))
+                .map(String::as_str);
+            if sub == Some("test") {
+                Some(Pipeline::JsTest)
+            } else {
+                Some(Pipeline::JsPkg)
+            }
+        }
+        TargetTool::Npm
+        | TargetTool::Npx
+        | TargetTool::Bunx
+        | TargetTool::Pnpm
+        | TargetTool::Yarn
+        | TargetTool::Vite
+        | TargetTool::Esbuild
+        | TargetTool::Next => Some(Pipeline::JsPkg),
+        _ => None,
+    }
+}
+
 /// Picks the transformer pipeline for `(tool, args, payload)`.
 pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pipeline {
     if std::str::from_utf8(payload).is_err() {

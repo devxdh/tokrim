@@ -12,6 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 use std::{env, fs};
@@ -60,6 +61,32 @@ pub struct DualExecutionOutput {
     pub stdout_streamed: bool,
     /// True if `stderr` exceeded `MAX_CAPTURE_BYTES` and streamed directly.
     pub stderr_streamed: bool,
+}
+
+/// Set to `1` by hooks on every `tkr` call that they write.
+pub const HOOK_ENV: &str = "TOKRIM_HOOK";
+
+static HOOK_MODE_OVERRIDE: AtomicBool = AtomicBool::new(false);
+
+/// Enables hook mode for this process (used by the cross-platform `tkr --hook` flag,
+/// e.g. on Windows PowerShell where POSIX `TOKRIM_HOOK=1 cmd` syntax is invalid).
+pub fn set_hook_mode(enabled: bool) {
+    HOOK_MODE_OVERRIDE.store(enabled, Ordering::Relaxed);
+}
+
+/// Returns true when this process was invoked by an agent hook (`TOKRIM_HOOK=1` or `--hook`).
+pub fn is_hook_mode() -> bool {
+    HOOK_MODE_OVERRIDE.load(Ordering::Relaxed)
+        || std::env::var_os(HOOK_ENV).is_some_and(|v| v == "1")
+}
+
+/// Returns true if the user sent `stdout` to a file (`> out.txt`), whose data must stay unaltered.
+///
+/// Why: Claude Code captures Bash output in a regular file, so `stdout_is_regular_file` alone cannot
+/// tell that capture from a redirect. The hook never rewrites commands with redirects, so a file
+/// behind a call marked with [`HOOK_ENV`] (or `--hook`) is always the capture.
+pub fn stdout_is_user_redirect() -> bool {
+    !is_hook_mode() && stdout_is_regular_file()
 }
 
 /// Returns true if standard output is redirected to a regular file (`> out.txt`).
@@ -164,6 +191,7 @@ pub fn is_executable(path: &std::path::Path) -> bool {
 pub fn execute_and_capture(binary_path: &PathBuf, args: &[String]) -> io::Result<ExecutionOutput> {
     let mut child = Command::new(binary_path)
         .args(args)
+        .env_remove(HOOK_ENV)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -207,7 +235,7 @@ fn read_pipe_bounded<R: Read + Send + 'static>(
     read_pipe_bounded_with_timeout(pipe, is_stderr, idle_flush_timeout())
 }
 
-/// Same as [`read_pipe_bounded`], with an explicit idle-flush timeout (useful for tests).
+/// Same as `read_pipe_bounded`, with an explicit idle-flush timeout (useful for tests).
 pub fn read_pipe_bounded_with_timeout<R: Read + Send + 'static>(
     mut pipe: R,
     is_stderr: bool,
@@ -365,6 +393,7 @@ pub fn execute_and_capture_both(
 ) -> io::Result<DualExecutionOutput> {
     let mut child = Command::new(binary_path)
         .args(args)
+        .env_remove(HOOK_ENV)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -404,8 +433,41 @@ pub fn execute_and_capture_both(
 pub fn execute_passthrough(binary_path: &PathBuf, args: &[String]) -> io::Result<ExitStatus> {
     Command::new(binary_path)
         .args(args)
+        .env_remove(HOOK_ENV)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .status()
+}
+
+/// Decodes raw process output bytes to UTF-8.
+///
+/// On Unix this is a thin `String::from_utf8_lossy`. On Windows, valid UTF-8 takes the
+/// fast path and non-UTF-8 bytes fall back to the active OEM/ANSI console code page
+/// (`GetOEMCP` / `GetACP`) so localized Windows builds keep readable diagnostics.
+#[cfg(not(windows))]
+pub fn decode_console_bytes(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(bytes)
+}
+
+#[cfg(windows)]
+pub fn decode_console_bytes(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    unsafe extern "system" {
+        fn GetOEMCP() -> u32;
+        fn GetACP() -> u32;
+    }
+    let oem = unsafe { GetOEMCP() };
+    let acp = unsafe { GetACP() };
+    let enc = u16::try_from(oem)
+        .ok()
+        .and_then(codepage::to_encoding)
+        .or_else(|| u16::try_from(acp).ok().and_then(codepage::to_encoding));
+    if let Some(enc) = enc {
+        let (decoded, _, _) = enc.decode(bytes);
+        return decoded;
+    }
+    String::from_utf8_lossy(bytes)
 }

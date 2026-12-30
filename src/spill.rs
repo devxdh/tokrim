@@ -12,7 +12,7 @@ use std::io::{self, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 /// Settings controlling when `tkr` writes `.raw` files and caps oversized outputs.
 #[derive(Debug, Clone)]
@@ -34,12 +34,12 @@ pub struct SpillConfig {
     pub cap_utf8_on_overflow: bool,
 }
 
-/// Resolves the output byte budget from `TOKRIM_MAX_BYTES` (default `20_480`).
+/// Resolves the output byte budget from `TOKRIM_MAX_BYTES` (default `16_384`).
 pub fn default_max_output_bytes() -> usize {
     std::env::var("TOKRIM_MAX_BYTES")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(20_480)
+        .unwrap_or(16_384)
 }
 
 impl Default for SpillConfig {
@@ -98,6 +98,19 @@ pub fn maybe_spill(
     tool: &str,
     cfg: &SpillConfig,
 ) -> io::Result<SpillOutcome> {
+    maybe_spill_with_hint(raw, compacted, tool, cfg, false)
+}
+
+/// Like [`maybe_spill`], but when `clean_pass_hint` is `true` and zero error-like
+/// lines were omitted, emits a calm passing-lines pointer instead of a large `-N lines`
+/// banner so agents don't speculatively read the full `.raw` file on green test runs.
+pub fn maybe_spill_with_hint(
+    raw: &[u8],
+    compacted: &[u8],
+    tool: &str,
+    cfg: &SpillConfig,
+    clean_pass_hint: bool,
+) -> io::Result<SpillOutcome> {
     let saved = raw.len().saturating_sub(compacted.len());
     let tier1 = raw.len() >= cfg.min_raw_bytes && saved >= cfg.min_saved_bytes;
     let tier2 = compacted.len() > cfg.max_output_bytes;
@@ -113,11 +126,6 @@ pub fn maybe_spill(
     ensure_private_dir(&cfg.dir)?;
     let _ = maybe_prune_expired(&cfg.dir, cfg.ttl_secs);
 
-    let epoch = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-
     let safe_tool: String = tool
         .chars()
         .map(|c| {
@@ -128,33 +136,44 @@ pub fn maybe_spill(
             }
         })
         .collect();
-    let (path, mut file) = {
-        let mut attempt = 0;
-        loop {
-            let suffix = fastrand::u32(..);
-            let filename = format!("{}-{}-{:08x}.raw", safe_tool, epoch, suffix);
-            let candidate = cfg.dir.join(filename);
-            let mut opts = OpenOptions::new();
-            opts.write(true).create_new(true);
-            #[cfg(unix)]
-            opts.mode(0o600);
-            match opts.open(&candidate) {
-                Ok(f) => break (candidate, f),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < 3 => {
-                    attempt += 1;
-                }
-                Err(e) => return Err(e),
-            }
+    // Content-addressed filename: identical raw payloads share one `.raw` file and emit
+    // byte-identical recovery pointers (better disk dedup and LLM prompt-cache stability).
+    let hash = fnv1a_64(raw);
+    let path = cfg.dir.join(format!("{safe_tool}-{hash:016x}.raw"));
+    let reuse_existing = fs::symlink_metadata(&path)
+        .ok()
+        .is_some_and(|m| m.is_file() && m.len() == raw.len() as u64);
+    if !reuse_existing {
+        let tmp_path = cfg
+            .dir
+            .join(format!(".tmp-{safe_tool}-{:016x}.raw", fastrand::u64(..)));
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        opts.mode(0o600);
+        let mut file = opts.open(&tmp_path)?;
+        if let Err(e) = file.write_all(raw) {
+            drop(file);
+            let _ = fs::remove_file(&tmp_path);
+            return Err(e);
         }
-    };
-    if let Err(e) = file.write_all(raw) {
         drop(file);
-        let _ = fs::remove_file(&path);
-        return Err(e);
+        if let Err(e) = fs::rename(&tmp_path, &path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(e);
+        }
     }
 
     let mut out = if tier2 && cfg.cap_utf8_on_overflow {
-        error_focused_cap_utf8(compacted, cfg.max_output_bytes)
+        // Two-regime text overflow cap: when compacted text already exceeds a large inline
+        // budget (>= 12 KB), emit a tight 6 KB error-focused slice + `.raw` path instead of
+        // carrying 20 KB of incomplete text across every subsequent turn.
+        let cap_budget = if cfg.max_output_bytes >= 12_288 {
+            6_144
+        } else {
+            cfg.max_output_bytes
+        };
+        error_focused_cap_utf8(compacted, cap_budget)
     } else {
         compacted.to_vec()
     };
@@ -162,19 +181,42 @@ pub fn maybe_spill(
     let saved_final = raw.len().saturating_sub(out.len());
     let pct = (saved_final * 100).checked_div(raw.len()).unwrap_or(0);
     // Only attach line/error drop metadata on text pipelines; JSON compaction is structural.
-    let drop_summary = if cfg.pointer_on_stdout {
-        format_drop_summary(raw, &out)
+    let pointer = if cfg.pointer_on_stdout && clean_pass_hint {
+        let (raw_lines, raw_errs) = count_lines_and_errors(raw);
+        let (out_lines, out_errs) = count_lines_and_errors(&out);
+        let dropped = raw_lines.saturating_sub(out_lines);
+        let unshown_errs = raw_errs.saturating_sub(out_errs);
+        if dropped > 0 && unshown_errs == 0 {
+            format!(
+                "[tkr: {dropped} passing lines hidden | raw: {}]",
+                path.display()
+            )
+        } else {
+            let drop_summary = format_drop_summary(raw, &out);
+            format!(
+                "[tkr: compacted {} -> {} ({}% saved{}) | raw: {} | grep/read raw if missing]",
+                fmt_bytes(raw.len()),
+                fmt_bytes(out.len()),
+                pct,
+                drop_summary,
+                path.display()
+            )
+        }
     } else {
-        String::new()
+        let drop_summary = if cfg.pointer_on_stdout {
+            format_drop_summary(raw, &out)
+        } else {
+            String::new()
+        };
+        format!(
+            "[tkr: compacted {} -> {} ({}% saved{}) | raw: {} | grep/read raw if missing]",
+            fmt_bytes(raw.len()),
+            fmt_bytes(out.len()),
+            pct,
+            drop_summary,
+            path.display()
+        )
     };
-    let pointer = format!(
-        "[tkr: compacted {} -> {} ({}% saved{}) | raw: {}]",
-        fmt_bytes(raw.len()),
-        fmt_bytes(out.len()),
-        pct,
-        drop_summary,
-        path.display()
-    );
     if cfg.pointer_on_stdout {
         if !out.ends_with(b"\n") {
             out.push(b'\n');
@@ -347,9 +389,12 @@ pub fn error_focused_cap_utf8(bytes: &[u8], max_bytes: usize) -> Vec<u8> {
                 String::new()
             };
 
+            // Inter-cluster skip markers count against `err_budget` so many tiny clusters
+            // cannot blow past the cap with repeated separator lines.
+            let sep_cost = if included_any { sep.len() } else { 0 };
             let mut chunk = String::new();
             for l in &lines[w_start..w_end] {
-                if used + chunk.len() + l.len() + 1 > err_budget {
+                if used + sep_cost + chunk.len() + l.len() + 1 > err_budget {
                     break;
                 }
                 chunk.push_str(l);
@@ -361,7 +406,7 @@ pub fn error_focused_cap_utf8(bytes: &[u8], max_bytes: usize) -> Vec<u8> {
             }
             windows.push_str(&sep);
             windows.push_str(&chunk);
-            used += chunk.len();
+            used += sep_cost + chunk.len();
             let emitted_lines = chunk.lines().count();
             last_emitted_end = w_start + emitted_lines;
             included_any = true;
@@ -475,4 +520,36 @@ fn fmt_bytes(n: usize) -> String {
     } else {
         format!("{}B", n)
     }
+}
+
+/// Fast, zero-allocation token-weight estimate that weights dense punctuation, digits,
+/// and JSON/code syntax higher than plain ASCII prose (where `bytes / 4` undercounts).
+pub fn est_token_weight(bytes: &[u8]) -> usize {
+    if bytes.is_empty() {
+        return 0;
+    }
+    let mut weight = 0usize;
+    for &b in bytes {
+        weight += if b.is_ascii_alphabetic() || b == b' ' {
+            1
+        } else if b.is_ascii_digit() || b == b'\n' || b == b'\t' {
+            2
+        } else if b.is_ascii_punctuation() {
+            3
+        } else {
+            // Non-ASCII UTF-8 bytes typically tokenize denser than ASCII letters.
+            2
+        };
+    }
+    weight.div_ceil(4)
+}
+
+/// Deterministic 64-bit FNV-1a hash used for content-addressed `.raw` filenames.
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x00000100000001b3);
+    }
+    hash
 }

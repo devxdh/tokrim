@@ -1,0 +1,181 @@
+{
+  "tool_group": "dedup",
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite-preview",
+  "tkr_version": "tkr 1.33.0",
+  "rtk_version": "rtk 1.4.0",
+  "results": [
+    {
+      "id": "dedup_repeat_loop",
+      "title": "Repeat-Run Session Dedup Loop (`cargo test --locked` twice)",
+      "tool_group": "dedup",
+      "modes": {
+        "raw": {
+          "mode": "raw",
+          "turns": 3,
+          "elapsed_s": 3.48,
+          "prompt_tokens": 24773,
+          "candidate_tokens": 84,
+          "thought_tokens": 0,
+          "total_tokens": 24857,
+          "cached_tokens": 8157,
+          "cache_read_tokens": 8157,
+          "cache_write_tokens": 0,
+          "uncached_input_tokens": 16616,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 1,
+          "failed_shell_calls": 2,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 48412,
+          "iso_out_bytes": 48412,
+          "iso_cut_pct": 0.0,
+          "missing_facts": [
+            "0 failed"
+          ],
+          "facts_passed": 1,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "cargo test --locked",
+              "executed": "cargo test --locked",
+              "exit_code": 101,
+              "raw_bytes": 24207,
+              "out_bytes": 24207,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo test --locked",
+              "executed": "cargo test --locked",
+              "exit_code": 101,
+              "raw_bytes": 24205,
+              "out_bytes": 24205,
+              "repeated": true,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The test suite is stable in its failure pattern. Both runs of `cargo test --locked` produced identical results: 207 tests passed and 8 tests failed due to missing fixture files (`No such file or directory`)."
+        },
+        "rtk": {
+          "mode": "rtk",
+          "turns": 3,
+          "elapsed_s": 3.75,
+          "prompt_tokens": 4729,
+          "candidate_tokens": 132,
+          "thought_tokens": 0,
+          "total_tokens": 4861,
+          "cached_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "uncached_input_tokens": 4729,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 1,
+          "failed_shell_calls": 2,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 48412,
+          "iso_out_bytes": 6082,
+          "iso_cut_pct": 87.4,
+          "missing_facts": [
+            "0 failed"
+          ],
+          "facts_passed": 1,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "cargo test --locked",
+              "executed": "rtk cargo test --locked",
+              "exit_code": 101,
+              "raw_bytes": 24207,
+              "out_bytes": 3041,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo test --locked",
+              "executed": "rtk cargo test --locked",
+              "exit_code": 101,
+              "raw_bytes": 24205,
+              "out_bytes": 3041,
+              "repeated": true,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The test suite is stable in its failure state. Both runs produced identical results:\n\n*   **Run 1:** 207 passed, 8 failed.\n*   **Run 2:** 207 passed, 8 failed.\n\nThe failures are consistent and appear to be caused by missing fixture files (e.g., `curl_search.html`, `gh_api_pr.json`, etc.) required by the tests."
+        },
+        "tkr": {
+          "mode": "tkr",
+          "turns": 3,
+          "elapsed_s": 4.91,
+          "prompt_tokens": 5675,
+          "candidate_tokens": 120,
+          "thought_tokens": 0,
+          "total_tokens": 5795,
+          "cached_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "uncached_input_tokens": 5675,
+          "shell_call_count": 2,
+          "repeated_shell_calls": 1,
+          "failed_shell_calls": 2,
+          "harness_spills": 0,
+          "bypassed_redirects": 0,
+          "bypassed_pipes_or_jq": 0,
+          "grep_calls": 0,
+          "raw_spill_greps": 0,
+          "read_calls": 0,
+          "raw_spill_reads": 0,
+          "recall_calls": 0,
+          "iso_raw_bytes": 48412,
+          "iso_out_bytes": 7072,
+          "iso_cut_pct": 85.4,
+          "missing_facts": [
+            "0 failed"
+          ],
+          "facts_passed": 1,
+          "facts_total": 2,
+          "shell_calls": [
+            {
+              "command": "cargo test --locked",
+              "executed": "tkr cargo test --locked",
+              "exit_code": 101,
+              "raw_bytes": 24205,
+              "out_bytes": 4695,
+              "repeated": false,
+              "is_recall": false
+            },
+            {
+              "command": "cargo test --locked",
+              "executed": "tkr cargo test --locked",
+              "exit_code": 101,
+              "raw_bytes": 24207,
+              "out_bytes": 2377,
+              "repeated": true,
+              "is_recall": false
+            }
+          ],
+          "grep_trace": [],
+          "read_trace": [],
+          "final_answer_preview": "The test suite is consistently failing with the same 8 failures in both runs.\n\n**Summary of Results:**\n*   **Run 1:** 207 passed, 8 failed.\n*   **Run 2:** 207 passed, 8 failed (the failures were identical in nature, caused by missing fixture files).\n\nThe test suite is stable in its failure state."
+        }
+      }
+    }
+  ]
+}

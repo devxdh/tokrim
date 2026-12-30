@@ -30,12 +30,12 @@ detect_target() {
   case "$os" in
     Linux)
       case "$arch" in
-        x86_64|amd64) echo "x86_64-unknown-linux-gnu" ;;
+        x86_64|amd64) echo "x86_64-unknown-linux-musl" ;;
         aarch64|arm64)
           if is_android_termux; then
             echo "aarch64-linux-android"
           else
-            echo "aarch64-unknown-linux-gnu"
+            echo "aarch64-unknown-linux-musl"
           fi
           ;;
         *) echo "Unsupported Linux architecture: $arch" >&2; exit 1 ;;
@@ -82,7 +82,7 @@ verify_sha256() {
 }
 
 main() {
-  local target base_url tmp_dir archive_name
+  local target base_url archive_name
   target="$(detect_target)"
   archive_name="${BIN_NAME}-${target}.tar.gz"
 
@@ -92,11 +92,22 @@ main() {
     base_url="https://github.com/${REPO}/releases/download/${VERSION}"
   fi
 
+  # Why: not `local`, because the EXIT trap runs after `main` returns.
   tmp_dir="$(mktemp -d)"
   trap 'rm -rf "$tmp_dir"' EXIT
 
   echo "Downloading ${archive_name}..."
-  curl -fsSL "${base_url}/${archive_name}" -o "${tmp_dir}/${archive_name}"
+  if ! curl -fsSL "${base_url}/${archive_name}" -o "${tmp_dir}/${archive_name}"; then
+    # Fallback for pinned older releases (< v1.30) that only published `-linux-gnu`.
+    if [[ "$target" == *-linux-musl ]]; then
+      target="${target%-musl}-gnu"
+      archive_name="${BIN_NAME}-${target}.tar.gz"
+      echo "Falling back to ${archive_name}..."
+      curl -fsSL "${base_url}/${archive_name}" -o "${tmp_dir}/${archive_name}"
+    else
+      exit 1
+    fi
+  fi
   curl -fsSL "${base_url}/SHA256SUMS.txt" -o "${tmp_dir}/SHA256SUMS.txt"
 
   echo "Verifying SHA-256 checksum..."
@@ -107,10 +118,14 @@ main() {
   install -m 0755 "${tmp_dir}/${BIN_NAME}" "${INSTALL_DIR}/${BIN_NAME}"
 
   echo "Installed ${BIN_NAME} to ${INSTALL_DIR}/${BIN_NAME}"
+  # Install user-level shell completions only (agent configs stay opt-in via `tkr init`).
+  "${INSTALL_DIR}/${BIN_NAME}" completions --install >/dev/null 2>&1 || true
   if [ "${TOKRIM_INIT:-0}" = "1" ]; then
     "${INSTALL_DIR}/${BIN_NAME}" init --yes
   else
-    echo "Tip: run 'tkr init' to add tkr rules to installed AI agents (agy, claude, codex, opencode, cursor, windsurf)"
+    echo "Next steps:"
+    echo "  tkr audit        # see how much output tkr cuts on your repo"
+    echo "  tkr init --hook  # connect tkr to your AI agents"
   fi
   case ":${PATH}:" in
     *":${INSTALL_DIR}:"*) ;;

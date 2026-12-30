@@ -1,3 +1,4 @@
+use crate::common::{fixture, s};
 use std::fs;
 use std::process::Command;
 use tokrim::router::{
@@ -5,17 +6,6 @@ use tokrim::router::{
     should_bypass,
 };
 use tokrim::transformer::{TransformContext, Transformer};
-
-fn s(slice: &[&str]) -> Vec<String> {
-    slice.iter().map(|v| (*v).to_string()).collect()
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("tests/fixtures");
-    path.push(name);
-    std::fs::read(path).expect("fixture missing")
-}
 
 #[test]
 fn router_parses_explicit_and_shim_invocations() {
@@ -1171,7 +1161,12 @@ fn hook_cursor_codex_and_rewrite_cli() {
     assert!(out.status.success());
     let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(val["permission"], "allow");
-    assert_eq!(val["updated_input"]["command"], "tkr git status");
+    let expected_cursor = if cfg!(windows) {
+        "tkr --hook git status"
+    } else {
+        "TOKRIM_HOOK=1 tkr git status"
+    };
+    assert_eq!(val["updated_input"]["command"], expected_cursor);
 
     // Cursor pass-through on non-allowlisted command
     let mut child = Command::new(bin)
@@ -1212,7 +1207,7 @@ fn hook_cursor_codex_and_rewrite_cli() {
         r#"{"permission":"allow"}"#
     );
 
-    // Codex PreToolUse rewrite (root-level permissionDecision + updatedInput)
+    // Codex PreToolUse rewrite (`hookSpecificOutput` envelope matching openai/codex output_parser.rs)
     let mut child = Command::new(bin)
         .args(["hook", "codex"])
         .stdin(Stdio::piped())
@@ -1228,8 +1223,17 @@ fn hook_cursor_codex_and_rewrite_cli() {
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(val["permissionDecision"], "allow");
-    assert_eq!(val["updatedInput"]["command"], "tkr cargo test --locked");
+    assert_eq!(val["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    assert_eq!(val["hookSpecificOutput"]["permissionDecision"], "allow");
+    let expected_codex = if cfg!(windows) {
+        "tkr --hook cargo test --locked"
+    } else {
+        "TOKRIM_HOOK=1 tkr cargo test --locked"
+    };
+    assert_eq!(
+        val["hookSpecificOutput"]["updatedInput"]["command"],
+        expected_codex
+    );
 
     // Codex pass-through returns empty JSON object
     let mut child = Command::new(bin)
@@ -1300,12 +1304,27 @@ fn rewrite_command_handles_safe_and_and_semicolon_chains() {
     assert_eq!(rewrite_command("cd web && echo done"), None);
     assert_eq!(rewrite_command("tkr git status && tkr git diff"), None);
 
-    // Unsafe operators anywhere in the chain -> untouched.
+    // Harmless `2>&1` fd-merge, safe multi-line commands, and clean sibling segments in chains rewrite.
+    assert_eq!(
+        rewrite_command("cargo test --locked 2>&1").as_deref(),
+        Some("tkr cargo test --locked 2>&1")
+    );
+    assert_eq!(
+        rewrite_command("cargo test --locked && echo ok | cat").as_deref(),
+        Some("tkr cargo test --locked && echo ok | cat")
+    );
+    assert_eq!(
+        rewrite_command("git status\ngit diff").as_deref(),
+        Some("tkr git status\ntkr git diff")
+    );
+
+    // Unsafe operators / control flow / heredocs -> untouched.
     assert_eq!(rewrite_command("cd web && cargo test | tail -n 5"), None);
     assert_eq!(rewrite_command("cd web && cargo test > out.txt"), None);
     assert_eq!(rewrite_command("cargo test || echo failed"), None);
     assert_eq!(rewrite_command("cargo test & echo bg"), None);
-    assert_eq!(rewrite_command("git status\ngit diff"), None);
+    assert_eq!(rewrite_command("cat <<EOF\ngit status\nEOF"), None);
+    assert_eq!(rewrite_command("if true; then\ngit status\nfi"), None);
     assert_eq!(rewrite_command("echo \"unclosed && git status"), None);
     assert_eq!(rewrite_command("echo $(git status && git diff)"), None);
     assert_eq!(rewrite_command("(cd web && npm test)"), None);
@@ -1426,10 +1445,10 @@ fn find_ls_and_tree_routing_and_bypass() {
         );
     }
 
-    // ls scripted / quoting / recursive bypasses.
+    // ls scripted / quoting bypasses (recursive `-R` / `-lR` is now compacted).
+    assert!(!should_bypass(TargetTool::Ls, &s(&["-lR"])));
     for bypass_args in [
         &["-1"][..],
-        &["-lR"],
         &["-d", "src"],
         &["--full-time"],
         &["--quoting-style=escape"],
@@ -1461,4 +1480,42 @@ fn find_ls_and_tree_routing_and_bypass() {
         Some("tkr tree -L 2")
     );
     assert_eq!(rewrite_command("tree -J"), None);
+}
+
+#[test]
+fn hook_never_breaks_compound_find_git_or_shell_syntax() {
+    use tokrim::hook::rewrite_command;
+
+    // Unlike rtk (which reconstructs find arguments and breaks compound `-o` predicates),
+    // tkr forwards all arguments verbatim to the real `find` binary, so read-only `-o` is safe.
+    assert_eq!(
+        rewrite_command("find . -name '*.rs' -o -name '*.toml'").as_deref(),
+        Some("tkr find . -name '*.rs' -o -name '*.toml'")
+    );
+    assert_eq!(
+        rewrite_command("find . \\( -name '*.rs' -o -name '*.md' \\)").as_deref(),
+        Some("tkr find . \\( -name '*.rs' -o -name '*.md' \\)")
+    );
+
+    // Mutating, exec, formatted, and unsupported shell constructs must never be rewritten.
+    for unsafe_cmd in [
+        "find . -type f -exec grep foo {} +",
+        "find . -name '*.tmp' -delete",
+        "find . -type f -printf '%s %p\\n'",
+        "git log --format=%H",
+        "git status --porcelain",
+        "git diff --name-only",
+        "docker logs -f app",
+        "docker compose logs -f web",
+        "curl -sL https://example.com > page.html",
+        "python3 -c 'print(1)'",
+        "cat <<'EOF'\ngit status\nEOF",
+        "diff <(git show HEAD~1:a) <(git show HEAD:a)",
+    ] {
+        assert_eq!(
+            rewrite_command(unsafe_cmd),
+            None,
+            "must NOT rewrite risky/unsupported command: {unsafe_cmd}"
+        );
+    }
 }

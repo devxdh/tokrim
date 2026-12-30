@@ -42,7 +42,7 @@ fn compact_cargo(input: &str) -> String {
 
     let lines: Vec<&str> = input.lines().collect();
     let mut out = String::with_capacity(input.len() / 2);
-    let mut warnings: Vec<(String, usize)> = Vec::new();
+    let mut warnings: Vec<(String, String, usize)> = Vec::new();
     let mut in_failures_block = false;
     let mut has_error_or_warning = false;
     let mut ok_suites: Vec<(usize, usize)> = Vec::new();
@@ -163,10 +163,11 @@ fn compact_cargo(input: &str) -> String {
                 i += 1;
             }
             let block_trim = block.trim_end().to_string();
-            if let Some((_, count)) = warnings.iter_mut().find(|(b, _)| b == &block_trim) {
+            let sig = super::normalize_diag_signature(&block_trim);
+            if let Some((_, _, count)) = warnings.iter_mut().find(|(s, _, _)| s == &sig) {
                 *count += 1;
             } else {
-                warnings.push((block_trim, 1));
+                warnings.push((sig, block_trim, 1));
             }
             continue;
         }
@@ -192,18 +193,20 @@ fn compact_cargo(input: &str) -> String {
         let total_ig: usize = ok_suites.iter().map(|&(_, ig)| ig).sum();
         if ok_suites.len() == 1 {
             if total_ig > 0 {
-                out.push_str(&format!("ok: {total_p} passed, {total_ig} ignored\n"));
+                out.push_str(&format!(
+                    "ok: {total_p} passed, 0 failed, {total_ig} ignored\n"
+                ));
             } else {
-                out.push_str(&format!("ok: {total_p} passed\n"));
+                out.push_str(&format!("ok: {total_p} passed, 0 failed\n"));
             }
         } else {
             let n = ok_suites.len();
             if total_ig > 0 {
                 out.push_str(&format!(
-                    "ok: {total_p} passed, {total_ig} ignored ({n} suites)\n"
+                    "ok: {total_p} passed, 0 failed, {total_ig} ignored ({n} suites)\n"
                 ));
             } else {
-                out.push_str(&format!("ok: {total_p} passed ({n} suites)\n"));
+                out.push_str(&format!("ok: {total_p} passed, 0 failed ({n} suites)\n"));
             }
         }
     }
@@ -214,7 +217,7 @@ fn compact_cargo(input: &str) -> String {
 
     if !warnings.is_empty() {
         let mut warn_out = String::new();
-        for (block, count) in warnings {
+        for (_sig, block, count) in warnings {
             if count > 1 {
                 if let Some((first, rest)) = block.split_once('\n') {
                     warn_out.push_str(&format!("{first} (x{count})\n{rest}\n"));
@@ -351,7 +354,8 @@ fn is_progress_noise(trimmed: &str) -> bool {
 }
 
 fn is_passing_test_line(trimmed: &str) -> bool {
-    trimmed.starts_with("test ")
+    // Some tests print partial text without a trailing newline right before `test <name> ... ok`.
+    (trimmed.starts_with("test ") || trimmed.contains(" test "))
         && (trimmed.ends_with(" ... ok")
             || trimmed.ends_with(" ... ignored")
             || trimmed.contains(" ... ignored, "))

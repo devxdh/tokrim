@@ -116,8 +116,8 @@ fn spill_pointer_reports_dropped_lines_and_unshown_errors_for_text_only() {
         cap_utf8_on_overflow: true,
     };
 
-    // Two distinct error clusters separated by noise: multi-cluster Tier-2 fits the first
-    // and part of the second inside the 200B error budget, leaving 1 error unshown.
+    // Two distinct error clusters separated by noise: with inter-cluster separators counted
+    // inside the 200B error budget, Tier-2 keeps the first cluster and drops the second pair.
     let mut log = String::new();
     for i in 0..40 {
         log.push_str(&format!("info step {i}\n"));
@@ -139,7 +139,7 @@ fn spill_pointer_reports_dropped_lines_and_unshown_errors_for_text_only() {
         "expected line delta in {pointer}"
     );
     assert!(
-        pointer.contains("1 err-like in raw not shown"),
+        pointer.contains("2 err-like in raw not shown"),
         "expected unshown error count in {pointer}"
     );
 
@@ -263,6 +263,9 @@ fn init_hook_installs_agy_plugin_and_merges_claude_settings_safely() {
             || hooks_json.contains("tkr.exe hook antigravity")
             || hooks_json.contains("tkr.exe\\\" hook antigravity")
     );
+    assert!(hooks_json.contains("agy-post"), "{hooks_json}");
+    assert!(hooks_json.contains("agy-post-invalidate"), "{hooks_json}");
+    assert!(!hooks_json.contains("agy-post-read"), "{hooks_json}");
     assert_eq!(
         apply_hook(&tmp, AgentTarget::Agy, false).unwrap(),
         InitOutcome::AlreadyPresent(tmp.join(".gemini/config/plugins/tokrim/hooks.json"))
@@ -288,11 +291,18 @@ fn init_hook_installs_agy_plugin_and_merges_claude_settings_safely() {
     assert_eq!(pre[0]["hooks"][0]["command"], "existing-hook");
     let claude_cmd = pre[1]["hooks"][0]["command"].as_str().unwrap();
     assert!(
-        claude_cmd.ends_with("tkr hook claude")
-            || claude_cmd.ends_with("tkr.exe\" hook claude")
-            || claude_cmd.ends_with("tkr.exe hook claude"),
-        "unexpected hook command: {}",
+        claude_cmd.ends_with("tkr") || claude_cmd.ends_with("tkr.exe"),
+        "unexpected exec-form hook command: {}",
         claude_cmd
+    );
+    assert_eq!(
+        pre[1]["hooks"][0]["args"],
+        serde_json::json!(["hook", "claude"])
+    );
+    let post = merged["hooks"]["PostToolUse"].as_array().unwrap();
+    assert_eq!(
+        post[0]["hooks"][0]["args"],
+        serde_json::json!(["hook", "post"])
     );
 
     // Idempotent on second run
@@ -414,10 +424,26 @@ fn spill_respects_cap_utf8_on_overflow_false() {
 
 #[test]
 fn resolve_tkr_hook_command_formats_valid_command_cross_platform() {
-    use tokrim::init::{is_tkr_in_noninteractive_shell, resolve_tkr_hook_command};
+    use tokrim::init::{
+        format_hook_command, is_tkr_in_noninteractive_shell, resolve_tkr_hook_command,
+    };
 
     let cmd = resolve_tkr_hook_command("antigravity");
     assert!(cmd.ends_with(" hook antigravity"));
+    // Windows paths must never double backslashes into `\\`.
+    assert_eq!(
+        format_hook_command(r"C:\Users\dev\.cargo\bin\tkr.exe", "antigravity", true),
+        r"C:\Users\dev\.cargo\bin\tkr.exe hook antigravity"
+    );
+    assert_eq!(
+        format_hook_command(r"C:\Program Files\tokrim\tkr.exe", "antigravity", true),
+        r#""C:\Program Files\tokrim\tkr.exe" hook antigravity"#
+    );
+    // Unix paths with spaces or `$` remain quoted and escaped.
+    assert_eq!(
+        format_hook_command("/opt/my tools/tkr", "claude", false),
+        r#""/opt/my tools/tkr" hook claude"#
+    );
     // Verify the non-interactive shell check runs cleanly without panicking.
     let _ = is_tkr_in_noninteractive_shell();
 }
@@ -756,7 +782,8 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
     assert!(cursor_raw.contains("echo keep-cursor"));
     assert!(cursor_raw.contains("hook cursor"));
 
-    // Codex (root-level PreToolUse)
+    // Codex migrates legacy root-level PreToolUse into `hooks.PreToolUse` (Codex `deny_unknown_fields`)
+    // while preserving unrelated user hooks.
     assert!(matches!(
         apply_hook(&dir, AgentTarget::Codex, false).unwrap(),
         InitOutcome::Appended(_)
@@ -767,7 +794,11 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
     ));
     let codex_val: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.join(".codex/hooks.json")).unwrap()).unwrap();
-    assert_eq!(codex_val["PreToolUse"].as_array().unwrap().len(), 2);
+    assert!(codex_val.get("PreToolUse").is_none());
+    assert_eq!(
+        codex_val["hooks"]["PreToolUse"].as_array().unwrap().len(),
+        2
+    );
 
     // OpenCode plugin
     assert!(matches!(
@@ -779,8 +810,15 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
         InitOutcome::AlreadyPresent(_)
     ));
     let oc_plugin = fs::read_to_string(dir.join(".config/opencode/plugins/tokrim.ts")).unwrap();
+    assert!(oc_plugin.contains("id: \"tokrim\""));
+    assert!(oc_plugin.contains("async setup(ctx: any)"));
+    assert!(oc_plugin.contains("ctx.tool.hook(\"execute.before\""));
+    assert!(oc_plugin.contains("event?.tool !== \"shell\""));
+    assert!(oc_plugin.contains("event.input = { ...event.input, command: rewritten };"));
+    assert!(oc_plugin.contains("async server()"));
     assert!(oc_plugin.contains("tool.execute.before"));
     assert!(oc_plugin.contains("\"rewrite\""));
+    assert!(!oc_plugin.contains("TokrimPlugin"));
 
     // Slim rules automatically activate once a hook/plugin is installed.
     apply_to_target(&dir, AgentTarget::Cursor, false).unwrap();
@@ -980,6 +1018,527 @@ fn runner_idle_flush_switches_to_streaming_when_partial_output_stalls() {
 }
 
 #[test]
+fn dedup_repeat_run_unchanged_delta_streak_and_session_isolation() {
+    use tokrim::dedup::{DedupConfig, DedupInput, DedupOutcome, apply_dedup, is_eligible_pipeline};
+    use tokrim::router::Pipeline;
+
+    // Eligibility guard: deterministic checks only, never JSON/git/passthrough.
+    assert!(is_eligible_pipeline(Pipeline::Cargo));
+    assert!(is_eligible_pipeline(Pipeline::Pytest));
+    assert!(is_eligible_pipeline(Pipeline::JsDiag));
+    assert!(!is_eligible_pipeline(Pipeline::Json(
+        tokrim::router::JsonProfile::GitHub
+    )));
+    assert!(!is_eligible_pipeline(Pipeline::Git));
+    assert!(!is_eligible_pipeline(Pipeline::Passthrough));
+
+    let dir = std::env::temp_dir().join(format!("tkr-dedup-test-{}", fastrand::u64(..)));
+    let cfg_a = DedupConfig {
+        dir: dir.clone(),
+        session_id: "sess-a".to_string(),
+        ttl_secs: 300,
+        max_streak: 2,
+        min_raw_bytes: 100,
+    };
+    let cfg_b = DedupConfig {
+        session_id: "sess-b".to_string(),
+        ..cfg_a.clone()
+    };
+    let args = vec!["test".to_string()];
+
+    let out1 = "\
+error[E0308]: mismatched types in src/app.rs:10\n\
+error[E0425]: cannot find value `foo` in src/app.rs:22\n\
+error[E0425]: cannot find value `bar` in src/lib.rs:5\n\
+error[E0425]: cannot find value `baz` in src/lib.rs:8\n\
+error[E0425]: cannot find value `qux` in src/lib.rs:12\n\
+test result: FAILED. 10 passed; 2 failed; finished in 0.42s\n";
+
+    let mk = |stdout: &'static [u8]| DedupInput {
+        cwd: "/repo",
+        tool: "cargo",
+        args: &args,
+        exit_code: 101,
+        raw_bytes: 2000,
+        compacted_stdout: stdout,
+        compacted_stderr: b"",
+    };
+
+    // Run 1 in session A -> Full.
+    let r1 = apply_dedup(&cfg_a, &mk(out1.as_bytes()));
+    assert_eq!(r1, DedupOutcome::Full);
+
+    // Run 2 in session A with different duration -> Unchanged (timing normalized!).
+    let out1_jitter = out1.replace("0.42s", "0.97s");
+    let r2 = apply_dedup(
+        &cfg_a,
+        &DedupInput {
+            compacted_stdout: out1_jitter.as_bytes(),
+            ..mk(b"")
+        },
+    );
+    assert!(matches!(r2, DedupOutcome::Unchanged { .. }), "got: {r2:?}");
+
+    // Same command in DIFFERENT session B -> must emit Full (no cross-session poisoning!).
+    let rb = apply_dedup(&cfg_b, &mk(out1.as_bytes()));
+    assert_eq!(rb, DedupOutcome::Full);
+
+    // Run 3 in session A -> Unchanged (streak 2/2).
+    let r3 = apply_dedup(&cfg_a, &mk(out1.as_bytes()));
+    assert!(matches!(r3, DedupOutcome::Unchanged { .. }), "got: {r3:?}");
+
+    // Run 4 in session A -> streak exhausted, re-emits Full (post-/compact safety).
+    let r4 = apply_dedup(&cfg_a, &mk(out1.as_bytes()));
+    assert_eq!(r4, DedupOutcome::Full);
+
+    // Run 5 in session A with 1 error fixed and 1 new error -> Delta.
+    let out2 = out1
+        .replace(
+            "error[E0308]: mismatched types in src/app.rs:10",
+            "error[E0599]: no method named `run` in src/app.rs:14",
+        )
+        .replace("0.42s", "0.51s");
+    let r5 = apply_dedup(
+        &cfg_a,
+        &DedupInput {
+            compacted_stdout: out2.as_bytes(),
+            ..mk(b"")
+        },
+    );
+    match r5 {
+        DedupOutcome::Delta { message } => {
+            assert!(message.contains("- error[E0308]"), "got: {message}");
+            assert!(message.contains("+ error[E0599]"), "got: {message}");
+        }
+        other => panic!("expected Delta, got {other:?}"),
+    }
+
+    // Session invalidation clears sess-a (and post-sess-a) while leaving sess-b intact.
+    let removed = tokrim::dedup::invalidate_session_in_dir(&dir, "sess-a");
+    assert!(removed >= 1, "expected >=1 removed dedup file for sess-a");
+    let after_inv_a = apply_dedup(
+        &cfg_a,
+        &DedupInput {
+            compacted_stdout: out2.as_bytes(),
+            ..mk(b"")
+        },
+    );
+    assert_eq!(after_inv_a, DedupOutcome::Full);
+    let after_inv_b = apply_dedup(&cfg_b, &mk(out1.as_bytes()));
+    assert!(matches!(after_inv_b, DedupOutcome::Unchanged { .. }));
+
+    // Volatile test-harness temp paths & panic thread IDs collapse to Unchanged (not Delta).
+    let v1 = "thread 'tools::foo' (44521) panicked at tests/foo.rs:10:5\n\
+              [hook] configured opencode (/tmp/tokrim-opencode-upgrade-45263-2538245276750798979/.config/opencode/plugins/tokrim.ts)\n\
+              [removed] powershell completions (/tmp/tkr-test-init-remove-pwsh-9286f83ec5a5293c/.config/powershell/profile.ps1)\n"
+        .repeat(3);
+    let v2 = "thread 'tools::foo' (99812) panicked at tests/foo.rs:10:5\n\
+              [hook] configured opencode (/tmp/tokrim-opencode-upgrade-55109-9988776655443322110/.config/opencode/plugins/tokrim.ts)\n\
+              [removed] powershell completions (/tmp/tkr-test-init-remove-pwsh-abcdef0123456789/.config/powershell/profile.ps1)\n"
+        .repeat(3);
+    assert_eq!(
+        apply_dedup(
+            &cfg_a,
+            &DedupInput {
+                compacted_stdout: v1.as_bytes(),
+                ..mk(b"")
+            }
+        ),
+        DedupOutcome::Full
+    );
+    assert!(
+        matches!(
+            apply_dedup(
+                &cfg_a,
+                &DedupInput {
+                    compacted_stdout: v2.as_bytes(),
+                    ..mk(b"")
+                }
+            ),
+            DedupOutcome::Unchanged { .. }
+        ),
+        "volatile temp paths and thread IDs should collapse to Unchanged"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stats_svg_card_renders_clean_escaped_card_with_filters() {
+    use tokrim::stats::{DetailedStats, RateSpec, StatsSummary, ToolStats, render_svg_card};
+
+    let stats = DetailedStats {
+        total: StatsSummary {
+            runs: 120,
+            raw_bytes: 1_000_000,
+            compacted_bytes: 150_000,
+        },
+        delivered_raw_bytes: 1_000_000,
+        delivered_compacted_bytes: 150_000,
+        total_spills: 18,
+        total_recalls: 0,
+        legacy_runs: 0,
+        untimestamped_runs: 0,
+        by_tool: vec![
+            ToolStats {
+                tool: "gh".to_string(),
+                runs: 60,
+                spills: 10,
+                recalls: 0,
+                raw_bytes: 600_000,
+                compacted_bytes: 60_000,
+            },
+            ToolStats {
+                tool: "curl&wget".to_string(),
+                runs: 40,
+                spills: 6,
+                recalls: 0,
+                raw_bytes: 300_000,
+                compacted_bytes: 60_000,
+            },
+            ToolStats {
+                tool: "cargo".to_string(),
+                runs: 20,
+                spills: 2,
+                recalls: 0,
+                raw_bytes: 100_000,
+                compacted_bytes: 30_000,
+            },
+        ],
+    };
+    let rate = RateSpec {
+        per_m_tokens: 1.50,
+        label: Some("helium"),
+    };
+    let svg = render_svg_card(&stats, None, Some("24h"), &rate);
+    assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(svg.trim_end().ends_with("</svg>"));
+    assert!(svg.contains("Last 24h Stats"), "got: {svg}");
+    assert!(svg.contains("helium ($1.50/1M tokens)"), "got: {svg}");
+    assert!(svg.contains("85.0%"), "got: {svg}");
+    assert!(svg.contains("18 .raw logs saved"), "got: {svg}");
+    assert!(!svg.contains("<style>"), "must use inline font attributes");
+    assert!(svg.contains("curl&amp;wget"), "must XML-escape: {svg}");
+    assert!(!svg.contains("curl&wget"), "raw & must not appear");
+}
+
+#[test]
+fn resolve_unique_card_path_avoids_overwriting_existing_files() {
+    use tokrim::stats::resolve_unique_card_path;
+
+    let dir = std::env::temp_dir().join(format!(
+        "tkr-card-unique-{}-{}",
+        std::process::id(),
+        fastrand::u64(..)
+    ));
+    fs::create_dir_all(&dir).unwrap();
+
+    let base = dir.join("tkr-stats.png");
+    assert_eq!(resolve_unique_card_path(&base), base);
+
+    fs::write(&base, b"first").unwrap();
+    let second = dir.join("tkr-stats-2.png");
+    assert_eq!(resolve_unique_card_path(&base), second);
+
+    fs::write(&second, b"second").unwrap();
+    let third = dir.join("tkr-stats-3.png");
+    assert_eq!(resolve_unique_card_path(&base), third);
+
+    let no_ext = dir.join("card");
+    assert_eq!(resolve_unique_card_path(&no_ext), no_ext);
+    fs::write(&no_ext, b"x").unwrap();
+    assert_eq!(resolve_unique_card_path(&no_ext), dir.join("card-2"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stats_card_svg_requires_explicit_svg_flag_and_auto_suffixes_out() {
+    use std::process::Command;
+
+    let dir = std::env::temp_dir().join(format!(
+        "tkr-card-cli-{}-{}",
+        std::process::id(),
+        fastrand::u64(..)
+    ));
+    fs::create_dir_all(&dir).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    let out = Command::new(bin)
+        .current_dir(&dir)
+        .args(["stats", "--rate", "helium", "--card", "--svg"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(!dir.join("tkr-stats.png").exists());
+
+    let svg_file = dir.join("card.svg");
+    let out1 = Command::new(bin)
+        .current_dir(&dir)
+        .args(["stats", "--card", "--svg", "--out", "card.svg"])
+        .output()
+        .unwrap();
+    assert!(
+        out1.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    assert!(svg_file.exists());
+    let first_bytes = fs::read(&svg_file).unwrap();
+
+    let out2 = Command::new(bin)
+        .current_dir(&dir)
+        .args(["stats", "--card", "--svg", "--out", "card.svg"])
+        .output()
+        .unwrap();
+    assert!(
+        out2.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    assert!(dir.join("card-2.svg").exists());
+    assert_eq!(fs::read(&svg_file).unwrap(), first_bytes);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn recall_extracts_errors_queries_and_line_ranges_with_cap() {
+    use tokrim::recall::extract_recall;
+
+    let mut text = String::new();
+    for i in 1..=50 {
+        if i == 12 {
+            text.push_str("error[E0308]: mismatched types\n");
+        } else if i == 35 {
+            text.push_str("NeedleValue: secret_token_42\n");
+        } else {
+            text.push_str(&format!("log line {i}\n"));
+        }
+    }
+
+    let errs = extract_recall(&text, None, 1, true, None, 4096);
+    assert!(errs.contains(">   12: error[E0308]: mismatched types"));
+    assert!(errs.contains("    11: log line 11"));
+    assert!(errs.contains("    13: log line 13"));
+
+    let found = extract_recall(&text, Some("needlevalue"), 1, false, None, 4096);
+    assert!(found.contains(">   35: NeedleValue: secret_token_42"));
+
+    let range = extract_recall(&text, None, 0, false, Some((11, 13)), 4096);
+    assert_eq!(
+        range,
+        "   11: log line 11\n   12: error[E0308]: mismatched types\n   13: log line 13\n"
+    );
+
+    let capped = extract_recall(&text, Some("log line"), 0, false, None, 160);
+    assert!(capped.contains("[tkr recall: capped at 160B"));
+
+    // Combined query + errors filters with AND instead of ignoring query.
+    let combined_text = "error: timeout connecting\nerror: syntax mismatch\n";
+    let combined = extract_recall(combined_text, Some("timeout"), 0, true, None, 4096);
+    assert!(combined.contains(">    1: error: timeout connecting"));
+    assert!(!combined.contains("syntax mismatch"));
+
+    // Overlapping matches in one context window both get `>`.
+    let overlap_text = "ok\nerror: first\nerror: second\nok\n";
+    let overlap = extract_recall(overlap_text, None, 1, true, None, 4096);
+    assert!(overlap.contains(">    2: error: first"));
+    assert!(overlap.contains(">    3: error: second"));
+
+    // Hyphenated tool names stay intact when stripping `-<epoch>-<hex>`.
+    assert_eq!(
+        tokrim::recall::parse_spill_tool("golangci-lint-1797950000-abcd1234"),
+        "golangci-lint"
+    );
+    // Custom stems without numeric epoch + hex suffix remain intact.
+    assert_eq!(
+        tokrim::recall::parse_spill_tool("my-custom-raw"),
+        "my-custom-raw"
+    );
+}
+
+#[test]
+fn pi_init_rules_extension_dry_run_idempotency_and_remove() {
+    use tokrim::init::{AgentTarget, InitOutcome, apply_hook, apply_to_target, remove_hook};
+
+    let home = std::env::temp_dir().join(format!(
+        "tkr-pi-init-{}-{}",
+        std::process::id(),
+        fastrand::u64(..)
+    ));
+    fs::create_dir_all(home.join(AgentTarget::Pi.detect_dir())).unwrap();
+
+    // Dry-run does not create extension file.
+    let dry = apply_hook(&home, AgentTarget::Pi, true).unwrap();
+    assert!(matches!(dry, InitOutcome::WouldModify(_)));
+    let ext_path = home.join(".pi/agent/extensions/tokrim.ts");
+    assert!(!ext_path.exists());
+
+    // Install extension.
+    let created = apply_hook(&home, AgentTarget::Pi, false).unwrap();
+    assert!(matches!(created, InitOutcome::Created(_)));
+    let ext_src = fs::read_to_string(&ext_path).unwrap();
+    assert!(ext_src.contains("pi.on(\"tool_call\""));
+    assert!(ext_src.contains("execFileSync"));
+    assert!(ext_src.contains("event.input.command = rewritten"));
+    assert!(ext_src.contains("\"rewrite\""));
+
+    // Idempotent second run.
+    let again = apply_hook(&home, AgentTarget::Pi, false).unwrap();
+    assert!(matches!(again, InitOutcome::AlreadyPresent(_)));
+
+    // Rules land in ~/.pi/agent/AGENTS.md cleanly.
+    let rules_outcome = apply_to_target(&home, AgentTarget::Pi, false).unwrap();
+    assert!(matches!(rules_outcome, InitOutcome::Created(_)));
+    assert!(home.join(".pi/agent/AGENTS.md").exists());
+
+    // Remove deletes extension cleanly.
+    let removed = remove_hook(&home, AgentTarget::Pi, false).unwrap();
+    assert!(matches!(removed, InitOutcome::Removed(_)));
+    assert!(!ext_path.exists());
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn init_remove_cleans_powershell_completions_block_with_crlf() {
+    use std::process::Command;
+
+    let home = crate::common::temp_dir("init-remove-pwsh");
+    let prof = if cfg!(windows) {
+        home.join("Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1")
+    } else {
+        home.join(".config/powershell/Microsoft.PowerShell_profile.ps1")
+    };
+    fs::create_dir_all(prof.parent().unwrap()).unwrap();
+    let original = "# user header\r\n\r\n# >>> tokrim completions >>>\r\nRegister-ArgumentCompleter -Native -CommandName tkr -ScriptBlock {}\r\n# <<< tokrim completions <<<\r\n\r\n# user footer\r\n";
+    fs::write(&prof, original).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    // Single-agent remove leaves shared shell completions alone.
+    let st_single = Command::new(bin)
+        .args(["init", "--agy", "--remove"])
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env_remove("PROFILE")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .status()
+        .unwrap();
+    assert!(st_single.success());
+    assert!(
+        fs::read_to_string(&prof)
+            .unwrap()
+            .contains("# >>> tokrim completions >>>")
+    );
+
+    // Full `tkr init --remove` strips the tagged block cleanly while keeping user lines.
+    let st_all = Command::new(bin)
+        .args(["init", "--remove"])
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env_remove("PROFILE")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .status()
+        .unwrap();
+    assert!(st_all.success());
+    let after = fs::read_to_string(&prof).unwrap();
+    assert!(
+        !after.contains("# >>> tokrim completions >>>"),
+        "block remained:\n{after}"
+    );
+    assert!(
+        !after.contains("# <<< tokrim completions <<<"),
+        "end marker remained:\n{after}"
+    );
+    assert!(after.contains("# user header"), "header lost:\n{after}");
+    assert!(after.contains("# user footer"), "footer lost:\n{after}");
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn opencode_plugin_upgrades_legacy_v1_via_apply_and_upgrade_existing() {
+    use std::process::Command;
+    use tokrim::init::{AgentTarget, InitOutcome, apply_hook, is_target_tokrim_configured};
+
+    let dir = std::env::temp_dir().join(format!(
+        "tokrim-opencode-upgrade-{}-{}",
+        std::process::id(),
+        fastrand::u64(..)
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    let plugin_path = dir.join(".config/opencode/plugins/tokrim.ts");
+    let rules_path = dir.join(".config/opencode/AGENTS.md");
+    fs::create_dir_all(plugin_path.parent().unwrap()).unwrap();
+
+    fs::write(
+        &plugin_path,
+        r#"// Auto-generated by `tkr init --opencode --hook`.
+export const TokrimPlugin = async () => ({
+  "tool.execute.before": async (input: any, output: any) => {
+    if (input?.tool !== "bash") return;
+  },
+});
+export default TokrimPlugin;
+"#,
+    )
+    .unwrap();
+    fs::write(
+        &rules_path,
+        "<!-- tokrim:start version=1.14.1 -->\n## Token-Saving CLI & Web Rules\n<!-- tokrim:end -->\n",
+    )
+    .unwrap();
+
+    assert!(matches!(
+        apply_hook(&dir, AgentTarget::OpenCode, true).unwrap(),
+        InitOutcome::WouldModify(_)
+    ));
+    assert!(is_target_tokrim_configured(&dir, AgentTarget::OpenCode));
+
+    let status = Command::new(env!("CARGO_BIN_EXE_tkr"))
+        .args(["init", "--upgrade-existing", "--yes"])
+        .env("HOME", &dir)
+        .env("USERPROFILE", &dir)
+        .env_remove("XDG_CONFIG_HOME")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .status()
+        .unwrap();
+    assert!(status.success(), "tkr init --upgrade-existing failed");
+
+    let upgraded = fs::read_to_string(&plugin_path).unwrap();
+    assert!(upgraded.contains("id: \"tokrim\""));
+    assert!(upgraded.contains("ctx.tool.hook(\"execute.before\""));
+    assert!(upgraded.contains("async server()"));
+    assert!(!upgraded.contains("TokrimPlugin"));
+
+    // Verify idempotency via the same `tkr` binary: on clean CI runners without `tkr` on `$PATH`,
+    // `offline-*` resolves `TKR_BIN = "tkr"` while the `tkr` subprocess resolves `current_exe()`.
+    let recheck = Command::new(env!("CARGO_BIN_EXE_tkr"))
+        .args(["init", "--opencode", "--hook", "--dry-run"])
+        .env("HOME", &dir)
+        .env("USERPROFILE", &dir)
+        .env_remove("XDG_CONFIG_HOME")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(recheck.status.success(), "tkr init --dry-run failed");
+    let recheck_stdout = String::from_utf8_lossy(&recheck.stdout);
+    assert!(
+        recheck_stdout.contains("opencode hook already configured"),
+        "expected idempotent hook after upgrade, got:\n{recheck_stdout}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn spill_tier2_preserves_multiple_distinct_error_clusters() {
     use tokrim::spill::error_focused_cap_utf8;
 
@@ -1009,5 +1568,21 @@ fn spill_tier2_preserves_multiple_distinct_error_clusters() {
     assert!(
         out.contains("skipped L"),
         "expected skipped line-range marker between clusters:\n{out}"
+    );
+
+    // Many tiny error clusters must still stay bounded near max_bytes because inter-cluster
+    // separator lines are accounted for inside `err_budget`.
+    let mut many = String::new();
+    for c in 0..40 {
+        for i in 0..20 {
+            many.push_str(&format!("info noise {c}-{i}\n"));
+        }
+        many.push_str(&format!("error: cluster {c}\n"));
+    }
+    let many_cap = error_focused_cap_utf8(many.as_bytes(), 1024);
+    assert!(
+        many_cap.len() <= 1024 + 256,
+        "multi-cluster separators blew past budget: len={}",
+        many_cap.len()
     );
 }

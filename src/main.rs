@@ -11,41 +11,60 @@ use std::io::{self, Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, exit};
 
+use tokrim::audit;
 use tokrim::completions;
+use tokrim::dedup;
+use tokrim::discover;
+use tokrim::filters;
 use tokrim::hook;
 use tokrim::init;
+use tokrim::mcp;
+use tokrim::outline;
+use tokrim::recall;
 use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
-use tokrim::spill::{self, SpillConfig};
 use tokrim::stats;
-use tokrim::transformer::build::BuildTransformer;
-use tokrim::transformer::cargo::CargoTransformer;
-use tokrim::transformer::describe::DescribeTransformer;
-use tokrim::transformer::diff::DiffTransformer;
-use tokrim::transformer::fs::FsTransformer;
-use tokrim::transformer::git::GitTransformer;
-use tokrim::transformer::go::GoTransformer;
-use tokrim::transformer::html::HtmlTransformer;
-use tokrim::transformer::infra::InfraTransformer;
-use tokrim::transformer::jsdiag::JsDiagTransformer;
-use tokrim::transformer::json::JsonTransformer;
-use tokrim::transformer::jspkg::JsPkgTransformer;
-use tokrim::transformer::jstest::JsTestTransformer;
-use tokrim::transformer::list::ListTransformer;
-use tokrim::transformer::logs::LogsTransformer;
-use tokrim::transformer::markdown::MarkdownTransformer;
-use tokrim::transformer::pytest::PytestTransformer;
-use tokrim::transformer::pytool::PyToolTransformer;
-use tokrim::transformer::search::SearchTransformer;
-use tokrim::transformer::{TransformContext, Transformer};
+use tokrim::transformer;
+use tokrim::ui;
 use tokrim::update;
 
 fn main() {
-    let argv: Vec<String> = std::env::args().collect();
+    let raw_argv: Vec<String> = std::env::args().collect();
 
-    if let Some((tool, args)) = router::parse_shim_invocation(&argv) {
+    if let Some((tool, args)) = router::parse_shim_invocation(&raw_argv) {
         exit(run_proxy(tool, &args));
     }
+
+    // Peel optional leading cross-platform hook flags (`tkr --hook [--session <id>] <cmd...>`).
+    let mut argv = Vec::with_capacity(raw_argv.len());
+    if let Some(prog) = raw_argv.first() {
+        argv.push(prog.clone());
+    }
+    let mut arg_idx = 1usize;
+    while arg_idx < raw_argv.len() {
+        match raw_argv[arg_idx].as_str() {
+            "--hook" => {
+                runner::set_hook_mode(true);
+                arg_idx += 1;
+            }
+            "--session" => {
+                if let Some(sid) = raw_argv.get(arg_idx + 1) {
+                    dedup::set_cli_session_id(sid.clone());
+                    arg_idx += 2;
+                } else {
+                    break;
+                }
+            }
+            s if s.starts_with("--session=") => {
+                if let Some(sid) = s.strip_prefix("--session=") {
+                    dedup::set_cli_session_id(sid.to_string());
+                }
+                arg_idx += 1;
+            }
+            _ => break,
+        }
+    }
+    argv.extend_from_slice(&raw_argv[arg_idx..]);
 
     if let Some(first_arg) = argv.get(1).map(String::as_str) {
         match first_arg {
@@ -58,6 +77,13 @@ fn main() {
                 exit(0);
             }
             "init" => exit(init::run_init(&argv[2..])),
+            "mcp" => exit(mcp::run_mcp(&argv[2..])),
+            "audit" => exit(audit::run_audit(&argv[2..])),
+            "discover" => exit(discover::run_discover(&argv[2..])),
+            "outline" => exit(outline::run_outline(&argv[2..])),
+            "map" => exit(outline::run_map(&argv[2..])),
+            "filter" => exit(filters::run_filter_cmd(&argv[2..])),
+            "trust" => exit(filters::run_trust_cmd(&argv[2..])),
             "doctor" => {
                 let doctor_args = &argv[2..];
                 let code = init::run_doctor_with_args(doctor_args);
@@ -72,6 +98,7 @@ fn main() {
             "hook" => exit(hook::run_hook(&argv[2..])),
             "rewrite" => exit(hook::run_rewrite(&argv[2..])),
             "pipe" => exit(run_pipe(&argv[2..])),
+            "recall" => exit(recall::run_recall(&argv[2..])),
             "stats" => {
                 let stats_args = &argv[2..];
                 let code = stats::run_stats(stats_args);
@@ -91,13 +118,131 @@ fn main() {
     }
 
     let Some((tool, args)) = router::parse_invocation(&argv) else {
-        eprintln!(
-            "Usage: tkr <gh|glab|kubectl|docker|git|pytest|cargo|curl|wget|pipe|init|doctor|stats|update|completions> [args...]"
-        );
+        // Fallback: dispatch to matching declarative TOML filter (embedded, user, or trusted project).
+        if let Some(cmd_name) = argv.get(1)
+            && !cmd_name.starts_with('-')
+        {
+            let cmd_args = &argv[2..];
+            let cmd_line = argv[1..].join(" ");
+            let cwd = std::env::current_dir().ok();
+            let active = filters::load_active_filters(cwd.as_deref());
+            if let Some(filter) = active.into_iter().find(|f| f.matches(&cmd_line)) {
+                exit(run_filter_proxy(&filter, cmd_name, cmd_args));
+            }
+        }
+
+        let mut msg =
+            "Usage: tkr <command> [args...] (run `tkr --help` for the full list)".to_string();
+        if let Some(bad) = argv.get(1)
+            && !bad.starts_with('-')
+        {
+            let mut candidates: Vec<&str> = router::PRIMARY_BINARIES.to_vec();
+            candidates.extend_from_slice(&[
+                "audit",
+                "discover",
+                "outline",
+                "map",
+                "filter",
+                "trust",
+                "pipe",
+                "recall",
+                "init",
+                "mcp",
+                "doctor",
+                "stats",
+                "hook",
+                "rewrite",
+                "update",
+                "upgrade",
+                "completions",
+            ]);
+            if let Some(sug) = ui::did_you_mean(bad, &candidates) {
+                msg = format!("tkr: unknown command '{bad}'. Did you mean '{sug}'?\n{msg}");
+            } else {
+                msg = format!("tkr: unknown command '{bad}'.\n{msg}");
+            }
+        }
+        eprintln!("{msg}");
         exit(2);
     };
 
     exit(run_proxy(tool, &args));
+}
+
+/// Runs an external command matched by a declarative TOML filter, spilling raw output
+/// when trimmed significantly and recording savings in `stats.tsv`.
+fn run_filter_proxy(filter: &filters::CompiledFilter, cmd_name: &str, args: &[String]) -> i32 {
+    let Some(bin_path) = runner::find_upstream_binary(cmd_name) else {
+        eprintln!("tkr: '{cmd_name}' not found in PATH");
+        return 127;
+    };
+
+    let bypass = std::env::var_os("TOKRIM_BYPASS").is_some_and(|v| v == "1")
+        || runner::stdout_is_user_redirect()
+        || args
+            .iter()
+            .any(|a| matches!(a.as_str(), "--help" | "-h" | "--version" | "-V"));
+    if bypass {
+        return match runner::execute_passthrough(&bin_path, args) {
+            Ok(status) => exit_code_from_status(status),
+            Err(e) => {
+                eprintln!("tkr: failed to run '{cmd_name}': {e}");
+                1
+            }
+        };
+    }
+
+    let exec = match runner::execute_and_capture_both(&bin_path, args) {
+        Ok(out) => out,
+        Err(e) => {
+            eprintln!("tkr: failed to run '{cmd_name}': {e}");
+            return 1;
+        }
+    };
+    if exec.stdout_streamed || exec.stderr_streamed {
+        return exit_code_from_status(exec.status);
+    }
+
+    let mut raw = exec.stdout;
+    if !exec.stderr.is_empty() {
+        if !raw.is_empty() && !raw.ends_with(b"\n") {
+            raw.push(b'\n');
+        }
+        raw.extend_from_slice(&exec.stderr);
+    }
+
+    let raw_str = String::from_utf8_lossy(&raw);
+    let filtered = filter.apply(&raw_str);
+    let candidate = if filtered.len() < raw.len() {
+        let mut b = filtered.into_bytes();
+        if !b.is_empty() && !b.ends_with(b"\n") {
+            b.push(b'\n');
+        }
+        b
+    } else {
+        raw.clone()
+    };
+
+    let cfg = tokrim::spill::SpillConfig::default();
+    let (final_bytes, spilled) = match tokrim::spill::maybe_spill(&raw, &candidate, cmd_name, &cfg)
+    {
+        Ok(outcome) => (outcome.output, outcome.pointer.is_some()),
+        Err(_) => (candidate, false),
+    };
+    let _ = stats::record_run_to_path(
+        &stats::default_stats_path(),
+        cmd_name,
+        raw.len(),
+        final_bytes.len(),
+        spilled,
+    );
+    if let Err(e) = io::stdout().write_all(&final_bytes)
+        && e.kind() != io::ErrorKind::BrokenPipe
+    {
+        eprintln!("tkr: failed to write stdout: {e}");
+        return 1;
+    }
+    exit_code_from_status(exec.status)
 }
 
 /// Reads `stdin` from a pipe (`cmd | tkr pipe`), picks a pipeline from flags or
@@ -178,7 +323,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         return 127;
     };
 
-    if runner::stdout_is_regular_file() || router::should_bypass(tool, args) {
+    if runner::stdout_is_user_redirect() || router::should_bypass(tool, args) {
         return match runner::execute_passthrough(&upstream, args) {
             Ok(status) => exit_code_from_status(status),
             Err(e) => {
@@ -188,50 +333,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         };
     }
 
-    let dual_pipeline = match tool {
-        TargetTool::Cargo => Some(Pipeline::Cargo),
-        TargetTool::Go => Some(Pipeline::Go),
-        TargetTool::GolangciLint | TargetTool::Terraform | TargetTool::Tofu => {
-            Some(Pipeline::Infra)
-        }
-        TargetTool::Mvn
-        | TargetTool::Gradle
-        | TargetTool::Ctest
-        | TargetTool::Make
-        | TargetTool::Ninja => Some(Pipeline::Build),
-        TargetTool::Ruff | TargetTool::Mypy | TargetTool::Pip | TargetTool::Uv => {
-            Some(Pipeline::PyTool)
-        }
-        TargetTool::Vitest | TargetTool::Jest | TargetTool::Playwright | TargetTool::Node => {
-            Some(Pipeline::JsTest)
-        }
-        TargetTool::Tsc
-        | TargetTool::Eslint
-        | TargetTool::Oxlint
-        | TargetTool::Biome
-        | TargetTool::Prettier
-        | TargetTool::Oxfmt => Some(Pipeline::JsDiag),
-        TargetTool::Bun => {
-            let sub = args
-                .iter()
-                .find(|a| !a.starts_with('-'))
-                .map(String::as_str);
-            if sub == Some("test") {
-                Some(Pipeline::JsTest)
-            } else {
-                Some(Pipeline::JsPkg)
-            }
-        }
-        TargetTool::Npm
-        | TargetTool::Npx
-        | TargetTool::Bunx
-        | TargetTool::Pnpm
-        | TargetTool::Yarn
-        | TargetTool::Vite
-        | TargetTool::Esbuild
-        | TargetTool::Next => Some(Pipeline::JsPkg),
-        _ => None,
-    };
+    let dual_pipeline = router::dual_stream_pipeline(tool, args);
     if let Some(pipeline) = dual_pipeline {
         let exec = match runner::execute_and_capture_both(&upstream, args) {
             Ok(out) => out,
@@ -243,34 +345,76 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
 
         let mut total_raw = 0usize;
         let mut total_out = 0usize;
-        let mut any_spilled = false;
+        let exit_code = exit_code_from_status(exec.status);
 
-        if !exec.stdout_streamed {
-            let raw_len = exec.stdout.len();
-            let (out_bytes, spilled) =
-                apply_pipeline_core(pipeline, tool.as_str(), args, exec.stdout);
-            total_raw += raw_len;
-            total_out += out_bytes.len();
-            any_spilled |= spilled;
-            if let Err(e) = io::stdout().write_all(&out_bytes)
-                && e.kind() != io::ErrorKind::BrokenPipe
-            {
-                eprintln!("tkr: failed to write stdout: {}", e);
-                return 1;
+        let (out_bytes, out_spilled) = if !exec.stdout_streamed {
+            total_raw += exec.stdout.len();
+            apply_pipeline_core(pipeline, tool.as_str(), args, exec.stdout)
+        } else {
+            (Vec::new(), false)
+        };
+        let (err_bytes, err_spilled) = if !exec.stderr_streamed {
+            total_raw += exec.stderr.len();
+            apply_pipeline_core(pipeline, tool.as_str(), args, exec.stderr)
+        } else {
+            (Vec::new(), false)
+        };
+        let any_spilled = out_spilled || err_spilled;
+
+        let mut dedup_replaced = false;
+        if !exec.stdout_streamed
+            && !exec.stderr_streamed
+            && dedup::is_eligible_pipeline(pipeline)
+            && let Some(dcfg) = dedup::DedupConfig::from_env()
+        {
+            let cwd = std::env::current_dir()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            match dedup::apply_dedup(
+                &dcfg,
+                &dedup::DedupInput {
+                    cwd: &cwd,
+                    tool: tool.as_str(),
+                    args,
+                    exit_code,
+                    raw_bytes: total_raw,
+                    compacted_stdout: &out_bytes,
+                    compacted_stderr: &err_bytes,
+                },
+            ) {
+                dedup::DedupOutcome::Full => {}
+                dedup::DedupOutcome::Unchanged { message }
+                | dedup::DedupOutcome::Delta { message } => {
+                    total_out = message.len();
+                    if let Err(e) = io::stdout().write_all(message.as_bytes())
+                        && e.kind() != io::ErrorKind::BrokenPipe
+                    {
+                        eprintln!("tkr: failed to write stdout: {}", e);
+                        return 1;
+                    }
+                    dedup_replaced = true;
+                }
             }
         }
-        if !exec.stderr_streamed {
-            let raw_len = exec.stderr.len();
-            let (err_bytes, spilled) =
-                apply_pipeline_core(pipeline, tool.as_str(), args, exec.stderr);
-            total_raw += raw_len;
-            total_out += err_bytes.len();
-            any_spilled |= spilled;
-            if let Err(e) = io::stderr().write_all(&err_bytes)
-                && e.kind() != io::ErrorKind::BrokenPipe
-            {
-                eprintln!("tkr: failed to write stderr: {}", e);
-                return 1;
+
+        if !dedup_replaced {
+            if !exec.stdout_streamed {
+                total_out += out_bytes.len();
+                if let Err(e) = io::stdout().write_all(&out_bytes)
+                    && e.kind() != io::ErrorKind::BrokenPipe
+                {
+                    eprintln!("tkr: failed to write stdout: {}", e);
+                    return 1;
+                }
+            }
+            if !exec.stderr_streamed {
+                total_out += err_bytes.len();
+                if let Err(e) = io::stderr().write_all(&err_bytes)
+                    && e.kind() != io::ErrorKind::BrokenPipe
+                {
+                    eprintln!("tkr: failed to write stderr: {}", e);
+                    return 1;
+                }
             }
         }
 
@@ -285,7 +429,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
         }
 
         update::check_and_notify(true);
-        return exit_code_from_status(exec.status);
+        return exit_code;
     }
 
     let exec = match runner::execute_and_capture(&upstream, args) {
@@ -314,7 +458,7 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
     exit_code_from_status(exec.status)
 }
 
-/// Runs the selected [`Transformer`] on `raw`, applies [`spill::maybe_spill`], and
+/// Runs the selected `Transformer` on `raw`, applies `spill::maybe_spill`, and
 /// records byte savings in `stats.tsv`.
 ///
 /// For `Pipeline::Json(_)`, `cfg.pointer_on_stdout` is set to `false` so `stdout`
@@ -340,66 +484,11 @@ fn apply_pipeline_core(
     args: &[String],
     raw: Vec<u8>,
 ) -> (Vec<u8>, bool) {
-    if pipeline == Pipeline::Passthrough {
-        return (raw, false);
+    let out = transformer::apply_pipeline_with_pointer(pipeline, tool, args, raw);
+    if let Some(ptr) = out.stderr_pointer {
+        eprintln!("{}", ptr);
     }
-
-    let ctx = TransformContext { tool, args };
-    let transformed = match pipeline {
-        Pipeline::Markdown => MarkdownTransformer.transform(&raw, &ctx),
-        Pipeline::Logs => LogsTransformer.transform(&raw, &ctx),
-        Pipeline::Describe => DescribeTransformer.transform(&raw, &ctx),
-        Pipeline::Diff => DiffTransformer.transform(&raw, &ctx),
-        Pipeline::Git => GitTransformer.transform(&raw, &ctx),
-        Pipeline::Pytest => PytestTransformer.transform(&raw, &ctx),
-        Pipeline::PyTool => PyToolTransformer.transform(&raw, &ctx),
-        Pipeline::Cargo => CargoTransformer.transform(&raw, &ctx),
-        Pipeline::Go => GoTransformer.transform(&raw, &ctx),
-        Pipeline::Infra => InfraTransformer.transform(&raw, &ctx),
-        Pipeline::Build => BuildTransformer.transform(&raw, &ctx),
-        Pipeline::JsTest => JsTestTransformer.transform(&raw, &ctx),
-        Pipeline::JsDiag => JsDiagTransformer.transform(&raw, &ctx),
-        Pipeline::JsPkg => JsPkgTransformer.transform(&raw, &ctx),
-        Pipeline::List => ListTransformer.transform(&raw, &ctx),
-        Pipeline::Search => SearchTransformer.transform(&raw, &ctx),
-        Pipeline::Fs => FsTransformer.transform(&raw, &ctx),
-        Pipeline::Json(profile) => JsonTransformer { profile }.transform(&raw, &ctx),
-        Pipeline::Html => HtmlTransformer.transform(&raw, &ctx),
-        Pipeline::Passthrough => unreachable!(),
-    };
-
-    let mut cfg = SpillConfig::default();
-    if matches!(pipeline, Pipeline::Json(_)) {
-        cfg.pointer_on_stdout = false;
-        cfg.cap_utf8_on_overflow = false;
-    }
-
-    // Never inflate output beyond raw when raw already fits inside the inline budget.
-    if transformed.output.len() >= raw.len() && raw.len() <= cfg.max_output_bytes {
-        return (raw, false);
-    }
-
-    match spill::maybe_spill(&raw, &transformed.output, tool, &cfg) {
-        Ok(outcome) => {
-            let has_ptr = outcome.pointer.is_some();
-            if !cfg.pointer_on_stdout
-                && let Some(ptr) = outcome.pointer
-            {
-                eprintln!("{}", ptr);
-            }
-            (outcome.output, has_ptr)
-        }
-        Err(e) => {
-            eprintln!("tkr: warning: failed to save raw spill: {}", e);
-            let out = if cfg.cap_utf8_on_overflow && transformed.output.len() > cfg.max_output_bytes
-            {
-                spill::error_focused_cap_utf8(&transformed.output, cfg.max_output_bytes)
-            } else {
-                transformed.output
-            };
-            (out, false)
-        }
-    }
+    (out.bytes, out.spilled)
 }
 
 /// Converts a process [`ExitStatus`] into a shell exit code (`128 + signal` on Unix).
@@ -432,7 +521,12 @@ fn run_update(args: &[String]) -> i32 {
                 return 0;
             }
             other => {
-                eprintln!("tkr update: unknown option '{}'", other);
+                let flags = ["--dry-run", "--check", "--no-init", "--help"];
+                if let Some(sug) = ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr update: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr update: unknown option '{other}'");
+                }
                 return 2;
             }
         }
@@ -485,27 +579,74 @@ fn run_update(args: &[String]) -> i32 {
         );
         if !no_init {
             println!("[dry-run] then run: <new tkr> init --upgrade-existing --yes");
+            if let Some(shell) = completions::detect_shell()
+                && matches!(shell, "bash" | "zsh" | "fish" | "powershell")
+            {
+                println!("[dry-run] then run: <new tkr> completions --install {shell}");
+            }
         }
         return 0;
     }
 
+    let p = ui::Palette::for_stdout(false);
+    let pe = ui::Palette::for_stderr(false);
+    let old_version = env!("CARGO_PKG_VERSION");
     println!(
-        "Updating tkr via {} ({} {})...",
+        "{}Updating tkr v{} via {}:{} {} {}",
+        p.bold,
+        old_version,
         label,
+        p.reset,
         prog,
         cmd_args.join(" ")
     );
+    // Stream the underlying package manager directly so long installs (e.g. Cargo builds)
+    // show live progress and keep interactive prompts working.
     let code = match std::process::Command::new(prog).args(&cmd_args).status() {
         Ok(status) => exit_code_from_status(status),
         Err(e) => {
-            eprintln!("tkr update: failed to run '{}': {}", prog, e);
-            1
+            eprintln!(
+                "{}✗{} tkr update: failed to run '{}': {}",
+                pe.red, pe.reset, prog, e
+            );
+            return 1;
         }
     };
 
+    if code != 0 {
+        eprintln!(
+            "{}✗{} Failed to update tkr via {label} (exit {code}).",
+            pe.red, pe.reset
+        );
+        return code;
+    }
+
+    let new_tkr = runner::find_upstream_binary("tkr").unwrap_or(exe);
+    let new_version = std::process::Command::new(&new_tkr)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|s| s.trim().strip_prefix("tkr ").map(str::to_string));
+
+    match new_version.as_deref() {
+        Some(v) if v != old_version => {
+            println!(
+                "{}✓{} Updated tkr via {label}: v{old_version} -> v{v}",
+                p.green, p.reset
+            );
+        }
+        Some(v) => {
+            println!("{}✓{} tkr is already up to date (v{v}).", p.green, p.reset);
+        }
+        None => {
+            println!("{}✓{} Updated tkr via {label}.", p.green, p.reset);
+        }
+    }
+
     // Invoke the newly installed binary so upgraded rules match the new version.
-    if code == 0 && !no_init {
-        let new_tkr = runner::find_upstream_binary("tkr").unwrap_or(exe);
+    if !no_init {
         if let Err(e) = std::process::Command::new(&new_tkr)
             .args(["init", "--upgrade-existing", "--yes"])
             .status()
@@ -515,6 +656,14 @@ fn run_update(args: &[String]) -> i32 {
                 new_tkr.display(),
                 e
             );
+        }
+        // Keep user-level shell completions in sync (never modifies agent configs).
+        if let Some(shell) = completions::detect_shell()
+            && matches!(shell, "bash" | "zsh" | "fish" | "powershell")
+        {
+            let _ = std::process::Command::new(&new_tkr)
+                .args(["completions", "--install", shell])
+                .status();
         }
     }
     code
@@ -546,14 +695,24 @@ fn print_help() {
            rg/grep      Wrap ripgrep and grep (file-grouped, caps minified lines)\n  \
            find/ls/tree Wrap find, ls -l, and tree (hides noise dirs, compacts rows)\n  \
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
-           init         Add tkr rules to AI agent global or project configs\n  \
+           outline      Extract symbol declarations with line numbers for targeted reads\n  \
+           map          Print a bounded, noise-pruned repository symbol map\n  \
+           recall       Search or slice spilled .raw recovery files\n  \
+           discover     Scan local session logs & replay 24 KB-capped savings ($0)\n  \
+           filter       Inspect and test built-in or project TOML filters\n  \
+           trust        Trust or revoke a repo's .tokrim/filters.toml\n  \
+           init         Add tkr rules & hooks for AI coding agents\n  \
+           mcp          Run stdio MCP server or `tkr mcp init` for hook-less clients\n  \
+           audit        Test tkr on your local repo with safe read-only commands\n  \
            doctor       Verify upstream binaries, rtk coexistence, and agent configs\n  \
            update       Update tkr via Homebrew, Cargo, or the official installer\n  \
            stats        Show cumulative bytes and tokens saved\n  \
            completions  Generate shell completion scripts\n\n\
          Options:\n  \
-           -h, --help     Print help\n  \
-           -V, --version  Print version",
+           --hook           Bypass regular-file stdout check (for non-POSIX hooks like PowerShell)\n  \
+           --session <id>   Bind session ID for repeat-run dedup\n  \
+           -h, --help       Print help\n  \
+           -V, --version    Print version",
         env!("CARGO_PKG_VERSION")
     );
 }

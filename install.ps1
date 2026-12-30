@@ -58,10 +58,15 @@ try {
     $InstalledBin = Join-Path $InstallDir $BinName
     Write-Host "Installed $BinName to $InstalledBin"
 
+    # Install user-level PowerShell Tab completions only (agent configs stay opt-in via `tkr init`).
+    & $InstalledBin completions --install powershell 2>$null | Out-Null
+
     if ($env:TOKRIM_INIT -eq '1') {
         & $InstalledBin init --yes
     } else {
-        Write-Host "Tip: run 'tkr init' to add tkr rules to installed AI agents (agy, claude, codex, opencode, cursor, windsurf)"
+        Write-Host "Next steps:"
+        Write-Host "  tkr audit        # see how much output tkr cuts on your repo"
+        Write-Host "  tkr init --hook  # connect tkr to your AI agents"
     }
 }
 finally {

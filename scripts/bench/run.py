@@ -23,7 +23,6 @@ ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = Path(__file__).resolve().parent
 TARGETS_PATH = BENCH_DIR / "targets.json"
 TOOL_TEMPLATE_PATH = BENCH_DIR / "template.md"
-ROOT_TEMPLATE_PATH = BENCH_DIR / "root_template.md"
 RESULTS_DIR = BENCH_DIR / "results"
 DEFAULT_CACHE_PATH = Path("/tmp/tkr_bench_results.json")
 AGENT_EVAL_JSON_PATH = ROOT / "target" / "agent_eval_results.json"
@@ -379,7 +378,6 @@ def main() -> int:
     cache_path = Path(args.cache)
     config = json.loads(TARGETS_PATH.read_text(encoding="utf-8"))
     tool_template = TOOL_TEMPLATE_PATH.read_text(encoding="utf-8")
-    root_template = ROOT_TEMPLATE_PATH.read_text(encoding="utf-8")
 
     existing_by_id, cached_env, cached_date = load_existing_results(results_dir, cache_path)
 
@@ -479,13 +477,12 @@ def main() -> int:
         )
         print(f"[wrote] {res['report_path']}")
 
-    # Always regenerate REPORT.md from all stored tool results so selective runs never leave it stale.
-    (ROOT / "REPORT.md").write_text(
-        render_root_report(results, root_template, env_line, date_str, eval_tasks=eval_tasks),
-        encoding="utf-8",
-    )
-    print("[wrote] REPORT.md")
-    return 0
+    # Sync REPORT.md and README.md marker blocks from all saved JSON benchmark suites.
+    if str(BENCH_DIR) not in sys.path:
+        sys.path.insert(0, str(BENCH_DIR))
+    import sync_reports  # noqa: PLC0415
+
+    return sync_reports.sync_all(check_only=False)
 
 
 if __name__ == "__main__":

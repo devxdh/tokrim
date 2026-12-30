@@ -1,7 +1,7 @@
 # Go (`go test`, `go vet`, `go build`) Benchmark Report
 
-**Updated:** 2026-12-20  
-**Environment:** Linux (x86_64), `tkr 1.5.0`, `rtk 1.3.0`  
+**Updated:** 2026-12-27  
+**Environment:** Linux (x86_64), `tkr 1.33.3`, `rtk 1.4.0`  
 **Back to:** [Full Benchmark Report](../REPORT.md) · [AI Agent Audit Log](./agent_eval.md)
 
 Every command below is piped (`| cat`) to match how AI coding agents read terminal output. Token estimates use `~4 bytes per token`.
@@ -12,17 +12,17 @@ Every command below is piped (`| cat`) to match how AI coding agents read termin
 
 | Group | Command | Raw Size (Est. Tokens) | `rtk` Cut | **`tkr` Cut** |
 | :--- | :--- | ---: | ---: | ---: |
-| `go-test-pass` | `go test -v ./passpkg/...` | 3,220 B (~805 tok) | 33 B (98%) | 24 B (**99%**) |
-| `go-test-fail` | `go test -v ./failpkg/...` | 303 B (~76 tok) | 272 B (10%) | 189 B (**37%**) |
-| `go-test-all` | `go test ./...` | 658 B (~165 tok) | 515 B (21%) | 447 B (**32%**) |
-| `go-vet` | `go vet ./vetpkg/...` | 86 B (~22 tok) | 86 B (0%) | 86 B (**0%**) |
-| `go-build-err` | `go build ./builderr/...` | 135 B (~34 tok) | 126 B (6%) | 104 B (**22%**) |
+| `go-test-pass` | `go test -v ./passpkg/...` | 3,056 B (~764 tok) | 33 B (98%) | 24 B (**99%**) |
+| `go-test-fail` | `go test -v ./failpkg/...` | 253 B (~64 tok) | 221 B (12%) | 253 B (**0%**) |
+| `go-test-all` | `go test ./...` | 535 B (~134 tok) | 403 B (24%) | 404 B (**24%**) |
+| `go-vet` | `go vet ./vetpkg/...` | 85 B (~22 tok) | 85 B (0%) | 85 B (**0%**) |
+| `go-build-err` | `go build ./builderr/...` | 75 B (~19 tok) | 66 B (12%) | 75 B (**0%**) |
 
 ---
 
 ## Totals
 
-- **All 5 targets**: Raw 4,402 B (~1,101 tok) → `tkr` 850 B (~213 tok) (**80.7%**) | `rtk` 1,032 B (~258 tok) (76.6%)
+- **All 5 targets**: Raw 4,004 B (~1,001 tok) → `tkr` 841 B (~211 tok) (**79.0%**) | `rtk` 808 B (~202 tok) (79.8%)
 
 
 

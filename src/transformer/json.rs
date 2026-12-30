@@ -18,8 +18,54 @@ pub struct JsonTransformer {
     pub profile: JsonProfile,
 }
 
-impl Transformer for JsonTransformer {
-    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
+/// Truncation details produced when [`cap_json_value_with_report`] trims arrays to fit a budget.
+#[derive(Debug, Clone, Default)]
+pub struct JsonCapReport {
+    /// Serialized valid JSON bytes.
+    pub output: Vec<u8>,
+    /// Trimmed array entries as `(json_path, original_len, kept_len)`.
+    pub truncated: Vec<(String, usize, usize)>,
+    /// Sampled object keys for each truncated array of objects `(json_path, keys)`.
+    pub truncated_schemas: Vec<(String, Vec<String>)>,
+}
+
+impl JsonCapReport {
+    /// Formats a concise summary suitable for a `stderr` spill pointer
+    /// (e.g. `truncated .versions 247->12 (keys: id, name; recall --json-path .versions)`).
+    pub fn format_summary(&self) -> Option<String> {
+        if self.truncated.is_empty() {
+            return None;
+        }
+        let mut parts = Vec::with_capacity(self.truncated.len().min(4));
+        for (path, orig, kept) in self.truncated.iter().take(3) {
+            let label = if path.is_empty() { "$" } else { path.as_str() };
+            let keys_hint = self
+                .truncated_schemas
+                .iter()
+                .find(|(p, _)| p == path)
+                .filter(|(_, ks)| !ks.is_empty())
+                .map(|(_, ks)| format!(" [keys: {}]", ks.join(",")));
+            match keys_hint {
+                Some(h) => parts.push(format!("{label} {orig}->{kept}{h}")),
+                None => parts.push(format!("{label} {orig}->{kept}")),
+            }
+        }
+        let extra = self.truncated.len().saturating_sub(3);
+        if extra > 0 {
+            parts.push(format!("+{extra} more"));
+        }
+        Some(format!("truncated {}", parts.join(", ")))
+    }
+}
+
+impl JsonTransformer {
+    /// Same as [`Transformer::transform`], also returning a compact `stderr` summary
+    /// when oversized JSON arrays had to be truncated.
+    pub fn transform_with_report(
+        &self,
+        input: &[u8],
+        _ctx: &TransformContext<'_>,
+    ) -> (TransformResult, Option<String>) {
         // Strip leading HTTP headers (e.g. `curl -i` / `curl -iL`) before parsing JSON.
         let body = crate::router::strip_http_headers_if_present(input);
         let mut val = match serde_json::from_slice::<Value>(body) {
@@ -40,18 +86,24 @@ impl Transformer for JsonTransformer {
                             merged.push(other);
                         }
                         Err(_) => {
-                            return TransformResult {
-                                output: input.to_vec(),
-                                compacted: false,
-                            };
+                            return (
+                                TransformResult {
+                                    output: input.to_vec(),
+                                    compacted: false,
+                                },
+                                None,
+                            );
                         }
                     }
                 }
                 if !saw_multi {
-                    return TransformResult {
-                        output: input.to_vec(),
-                        compacted: false,
-                    };
+                    return (
+                        TransformResult {
+                            output: input.to_vec(),
+                            compacted: false,
+                        },
+                        None,
+                    );
                 }
                 Value::Array(merged)
             }
@@ -60,83 +112,635 @@ impl Transformer for JsonTransformer {
         compact_value(&mut val, self.profile);
 
         let max_bytes = crate::spill::default_max_output_bytes();
-        match cap_json_value(&mut val, max_bytes) {
-            Ok(out) => {
-                let compacted = out.len() != input.len() || out != input;
-                TransformResult {
-                    output: out,
-                    compacted,
-                }
+        match cap_json_value_with_report(&mut val, max_bytes) {
+            Ok(report) => {
+                let summary = report.format_summary();
+                let compacted = report.output.len() != input.len() || report.output != input;
+                (
+                    TransformResult {
+                        output: report.output,
+                        compacted,
+                    },
+                    summary,
+                )
             }
-            Err(_) => TransformResult {
-                output: input.to_vec(),
-                compacted: false,
-            },
+            Err(_) => (
+                TransformResult {
+                    output: input.to_vec(),
+                    compacted: false,
+                },
+                None,
+            ),
         }
     }
 }
 
-/// Serializes `val` and structurally trims the largest arrays when needed so the
+impl Transformer for JsonTransformer {
+    fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult {
+        self.transform_with_report(input, ctx).0
+    }
+}
+
+/// Serializes `val` and structurally trims the heaviest arrays when needed so the
 /// output fits within `max_bytes` while remaining valid JSON.
 pub fn cap_json_value(val: &mut Value, max_bytes: usize) -> serde_json::Result<Vec<u8>> {
+    cap_json_value_with_report(val, max_bytes).map(|r| r.output)
+}
+
+/// Same as [`cap_json_value`], also recording which JSON paths were trimmed and their
+/// `(original_len, kept_len)` counts for `stderr` spill metadata.
+///
+/// Uses a two-regime budget: complete JSON fits up to `max_bytes` (default 20 KB) untouched;
+/// once truncation becomes unavoidable on large budgets (`>= 12 KB`), switches to a tight
+/// `6 KB` high-signal budget so incomplete dumps never bloat every subsequent turn.
+pub fn cap_json_value_with_report(
+    val: &mut Value,
+    max_bytes: usize,
+) -> serde_json::Result<JsonCapReport> {
     let mut out = serde_json::to_vec(val)?;
-    let mut truncated = false;
-    while out.len() > max_bytes {
-        if !shrink_largest_array(val) {
+    if out.len() <= max_bytes {
+        return Ok(JsonCapReport {
+            output: out,
+            truncated: Vec::new(),
+            truncated_schemas: Vec::new(),
+        });
+    }
+    let effective_cap = if max_bytes >= 12_288 {
+        6_144
+    } else {
+        max_bytes
+    };
+    let mut truncated: Vec<(String, usize, usize)> = Vec::new();
+    let mut truncated_schemas: Vec<(String, Vec<String>)> = Vec::new();
+    while out.len() > effective_cap {
+        let excess = out.len().saturating_sub(effective_cap);
+        // Reserve room for `_tkr_truncated:true` so adding the marker doesn't trigger an extra pass.
+        let reserve = if matches!(val, Value::Object(_)) && effective_cap > 32 {
+            24
+        } else {
+            0
+        };
+        let Some((path, orig_len, new_len, keys)) = shrink_heaviest_array(val, excess + reserve)
+            .or_else(|| shrink_longest_string(val, excess + reserve))
+        else {
             break;
+        };
+        if let Some(entry) = truncated.iter_mut().find(|(p, _, _)| p == &path) {
+            entry.2 = new_len;
+        } else {
+            if !keys.is_empty() {
+                truncated_schemas.push((path.clone(), keys));
+            }
+            truncated.push((path, orig_len, new_len));
         }
-        truncated = true;
         out = serde_json::to_vec(val)?;
     }
-    if truncated
+    if !truncated.is_empty()
         && let Value::Object(map) = val
-        && max_bytes > 32
+        && effective_cap > 32
     {
         map.insert("_tkr_truncated".to_string(), Value::Bool(true));
+        if !truncated_schemas.is_empty() && effective_cap >= 512 {
+            let mut schema_obj = serde_json::Map::new();
+            for (path, keys) in truncated_schemas.iter().take(3) {
+                let label = if path.is_empty() { "$" } else { path.as_str() };
+                schema_obj.insert(
+                    label.to_string(),
+                    Value::Array(keys.iter().cloned().map(Value::String).collect()),
+                );
+            }
+            map.insert("_tkr_schema".to_string(), Value::Object(schema_obj));
+        }
         let marked = serde_json::to_vec(map)?;
-        if marked.len() <= max_bytes {
-            return Ok(marked);
+        if marked.len() <= effective_cap {
+            return Ok(JsonCapReport {
+                output: marked,
+                truncated,
+                truncated_schemas,
+            });
+        }
+        map.remove("_tkr_schema");
+        let marked_min = serde_json::to_vec(map)?;
+        if marked_min.len() <= effective_cap {
+            return Ok(JsonCapReport {
+                output: marked_min,
+                truncated,
+                truncated_schemas,
+            });
         }
         map.remove("_tkr_truncated");
     }
-    Ok(out)
+    Ok(JsonCapReport {
+        output: out,
+        truncated,
+        truncated_schemas,
+    })
 }
 
-/// Finds the largest multi-element array anywhere in `val` and halves its length.
-fn shrink_largest_array(val: &mut Value) -> bool {
-    let max_len = largest_array_len(val);
-    if max_len <= 1 {
-        return false;
+/// Finds the best multi-element array to trim by preferring leaf/inner arrays that
+/// dominate byte size (so a small outer wrapper like `[{"meta":...}, {"versions":[300]}]`
+/// isn't truncated before its inner `versions` array).
+fn shrink_heaviest_array(
+    val: &mut Value,
+    excess_bytes: usize,
+) -> Option<(String, usize, usize, Vec<String>)> {
+    let mut best_score = (0usize, 0usize); // (weight, depth)
+    let mut best_weight = 0usize;
+    let mut best_path = Vec::new();
+    let mut cur_path = Vec::new();
+    find_best_array(
+        val,
+        0,
+        &mut cur_path,
+        &mut best_weight,
+        &mut best_score,
+        &mut best_path,
+    );
+    if best_weight == 0 {
+        return None;
     }
-    shrink_first_array_of_len(val, max_len)
-}
-
-fn largest_array_len(val: &Value) -> usize {
-    match val {
-        Value::Array(arr) => {
-            let child_max = arr.iter().map(largest_array_len).max().unwrap_or(0);
-            arr.len().max(child_max)
-        }
-        Value::Object(map) => map.values().map(largest_array_len).max().unwrap_or(0),
-        _ => 0,
+    let path_label = format_json_path(&best_path);
+    let owned_path: Vec<OwnedPathSeg> = best_path
+        .into_iter()
+        .map(|seg| match seg {
+            PathSeg::Key(k) => OwnedPathSeg::Key(k.to_string()),
+            PathSeg::Index(i) => OwnedPathSeg::Index(i),
+        })
+        .collect();
+    let target = get_value_at_path_mut(val, &owned_path)?;
+    let Value::Array(arr) = target else {
+        return None;
+    };
+    let orig_len = arr.len();
+    if orig_len <= 1 {
+        return None;
     }
-}
-
-fn shrink_first_array_of_len(val: &mut Value, target_len: usize) -> bool {
-    match val {
-        Value::Array(arr) => {
-            if arr.len() == target_len {
-                let keep = (arr.len() / 2).max(1);
-                arr.truncate(keep);
-                return true;
+    // Sample up to 8 top-level keys from array objects for schema sketching.
+    let mut sample_keys: Vec<String> = Vec::new();
+    for item in arr.iter().take(5) {
+        if let Value::Object(obj) = item {
+            for k in obj.keys() {
+                if !sample_keys.contains(k) {
+                    sample_keys.push(k.clone());
+                    if sample_keys.len() >= 8 {
+                        break;
+                    }
+                }
             }
-            arr.iter_mut()
-                .any(|item| shrink_first_array_of_len(item, target_len))
         }
-        Value::Object(map) => map
-            .values_mut()
-            .any(|child| shrink_first_array_of_len(child, target_len)),
-        _ => false,
+        if sample_keys.len() >= 8 {
+            break;
+        }
+    }
+    // Proportional shrink converges in 1-2 serializations instead of halving repeatedly.
+    let target_bytes = best_weight.saturating_sub(excess_bytes);
+    let prop_keep = if best_weight > 0 {
+        ((orig_len as u128) * (target_bytes as u128) / (best_weight as u128)) as usize
+    } else {
+        orig_len / 2
+    };
+    let keep = prop_keep.max(1).min(orig_len - 1);
+    retain_high_signal_items(arr, keep);
+    Some((path_label, orig_len, arr.len(), sample_keys))
+}
+
+/// Fallback for oversized JSON objects whose byte size is dominated by long string
+/// fields (e.g. a 25 KB `gh pr view --json body,reviews` payload) after multi-element
+/// arrays are exhausted. Keeps UTF-8-safe head + tail context and valid JSON.
+fn shrink_longest_string(
+    val: &mut Value,
+    excess_bytes: usize,
+) -> Option<(String, usize, usize, Vec<String>)> {
+    let mut best_len = 512usize;
+    let mut best_path: Vec<PathSeg<'_>> = Vec::new();
+    let mut cur_path: Vec<PathSeg<'_>> = Vec::new();
+    find_longest_string(val, &mut cur_path, &mut best_len, &mut best_path);
+    if best_len <= 512 {
+        return None;
+    }
+    let path_label = format_json_path(&best_path);
+    let owned_path: Vec<OwnedPathSeg> = best_path
+        .into_iter()
+        .map(|seg| match seg {
+            PathSeg::Key(k) => OwnedPathSeg::Key(k.to_string()),
+            PathSeg::Index(i) => OwnedPathSeg::Index(i),
+        })
+        .collect();
+    let target = get_value_at_path_mut(val, &owned_path)?;
+    let Value::String(s) = target else {
+        return None;
+    };
+    let orig_len = s.len();
+    if orig_len <= 512 {
+        return None;
+    }
+    let target_len = orig_len.saturating_sub(excess_bytes).max(256);
+    if target_len + 64 >= orig_len {
+        return None;
+    }
+    let marker_reserve = 48usize;
+    let keep_budget = target_len.saturating_sub(marker_reserve).max(160);
+    let head_budget = (keep_budget * 65) / 100;
+    let tail_budget = keep_budget.saturating_sub(head_budget);
+
+    let mut head_end = head_budget.min(orig_len);
+    while head_end > 0 && !s.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let mut tail_start = orig_len.saturating_sub(tail_budget);
+    while tail_start < orig_len && !s.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    if tail_start <= head_end {
+        return None;
+    }
+    let omitted = tail_start.saturating_sub(head_end);
+    let trimmed = format!(
+        "{}\n... [tkr: {omitted} chars omitted] ...\n{}",
+        &s[..head_end],
+        &s[tail_start..]
+    );
+    if trimmed.len() >= orig_len {
+        return None;
+    }
+    let new_len = trimmed.len();
+    *s = trimmed;
+    Some((path_label, orig_len, new_len, Vec::new()))
+}
+
+fn find_longest_string<'a>(
+    val: &'a Value,
+    cur_path: &mut Vec<PathSeg<'a>>,
+    best_len: &mut usize,
+    best_path: &mut Vec<PathSeg<'a>>,
+) {
+    match val {
+        Value::String(s) => {
+            if s.len() > *best_len {
+                *best_len = s.len();
+                best_path.clone_from(cur_path);
+            }
+        }
+        Value::Array(arr) => {
+            for (i, item) in arr.iter().enumerate() {
+                cur_path.push(PathSeg::Index(i));
+                find_longest_string(item, cur_path, best_len, best_path);
+                cur_path.pop();
+            }
+        }
+        Value::Object(map) => {
+            for (k, child) in map {
+                cur_path.push(PathSeg::Key(k.as_str()));
+                find_longest_string(child, cur_path, best_len, best_path);
+                cur_path.pop();
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Retains `keep` items from `arr`, prioritizing statistical outlier objects (items whose
+/// categorical/boolean/rare-presence fields deviate from the array's majority) while
+/// preserving original array order and keeping index `0` for schema context when `keep >= 2`.
+///
+/// Purely domain-agnostic: uses value-frequency surprisal with zero hardcoded field names.
+fn retain_high_signal_items(arr: &mut Vec<Value>, keep: usize) {
+    let n = arr.len();
+    if keep >= n {
+        return;
+    }
+    if keep == 0 || n <= 1 {
+        arr.truncate(keep);
+        return;
+    }
+    let sample_check = n.min(10);
+    let obj_count = arr[..sample_check].iter().filter(|v| v.is_object()).count();
+    if obj_count * 2 < sample_check {
+        arr.truncate(keep);
+        return;
+    }
+
+    let scan_n = n.min(1_000);
+    let mut item_obs: Vec<Vec<(String, String)>> = Vec::with_capacity(scan_n);
+    let mut path_present: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    let mut path_val_freq: std::collections::HashMap<
+        String,
+        std::collections::HashMap<String, usize>,
+    > = std::collections::HashMap::new();
+
+    for item in &arr[..scan_n] {
+        let mut obs_set: std::collections::HashSet<(String, String)> =
+            std::collections::HashSet::new();
+        collect_item_observations(item, "", 0, &mut obs_set);
+        let obs: Vec<(String, String)> = obs_set.into_iter().collect();
+        let mut seen_paths: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for (p, v) in &obs {
+            if seen_paths.insert(p.as_str()) {
+                *path_present.entry(p.clone()).or_insert(0) += 1;
+            }
+            *path_val_freq
+                .entry(p.clone())
+                .or_default()
+                .entry(v.clone())
+                .or_insert(0) += 1;
+        }
+        item_obs.push(obs);
+    }
+
+    // Compute per-path modal values (low-cardinality fields where >=70% share one value)
+    // and rare-presence paths (fields present in <=15% of items, e.g. non-null error objects).
+    let mut modal_val: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    let mut rare_paths: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for (p, &present) in &path_present {
+        if present >= 1 && present * 100 <= scan_n * 15 && scan_n >= 4 {
+            rare_paths.insert(p.as_str());
+            continue;
+        }
+        if present < 3 {
+            continue;
+        }
+        if let Some(freqs) = path_val_freq.get(p)
+            && freqs.len() >= 2
+            && freqs.len() <= 8
+            && let Some((top_val, &top_cnt)) = freqs.iter().max_by_key(|(_, c)| **c)
+            && top_cnt * 10 >= present * 7
+        {
+            modal_val.insert(p.as_str(), top_val.as_str());
+        }
+    }
+
+    if modal_val.is_empty() && rare_paths.is_empty() {
+        arr.truncate(keep);
+        return;
+    }
+
+    let mut scores: Vec<(usize, usize)> = Vec::new(); // (score, idx)
+    for (idx, obs) in item_obs.iter().enumerate() {
+        let mut score = 0usize;
+        for (p, v) in obs {
+            if rare_paths.contains(p.as_str()) {
+                score += 3;
+            } else if let Some(&mode) = modal_val.get(p.as_str())
+                && v.as_str() != mode
+            {
+                score += 2;
+            }
+        }
+        if score > 0 {
+            scores.push((score, idx));
+        }
+    }
+
+    if scores.is_empty() {
+        arr.truncate(keep);
+        return;
+    }
+
+    scores.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let mut selected: Vec<usize> = Vec::with_capacity(keep);
+    if keep == 1 {
+        // When trimmed to a single representative item and a clear outlier exists,
+        // keep the highest-scoring outlier rather than blindly discarding it for index 0.
+        selected.push(scores[0].1);
+    } else {
+        // Always keep index 0 for schema context; fill remaining slots with top outliers, then head.
+        selected.push(0);
+        for (_, idx) in scores {
+            if selected.len() >= keep {
+                break;
+            }
+            if !selected.contains(&idx) {
+                selected.push(idx);
+            }
+        }
+        for idx in 1..n {
+            if selected.len() >= keep {
+                break;
+            }
+            if !selected.contains(&idx) {
+                selected.push(idx);
+            }
+        }
+    }
+    selected.sort_unstable();
+
+    let mut sel_iter = selected.into_iter().peekable();
+    let mut cur = 0usize;
+    arr.retain(|_| {
+        let keep_this = sel_iter.peek() == Some(&cur);
+        if keep_this {
+            sel_iter.next();
+        }
+        cur += 1;
+        keep_this
+    });
+}
+
+/// Collects unique `(path, value_sig)` leaf observations from an array item up to depth 3
+/// (capped at 64 unique observations per item) for domain-agnostic statistical outlier scoring.
+fn collect_item_observations(
+    val: &Value,
+    prefix: &str,
+    depth: usize,
+    out: &mut std::collections::HashSet<(String, String)>,
+) {
+    if depth > 3 || out.len() >= 64 {
+        return;
+    }
+    if let Value::Object(map) = val {
+        for (k, v) in map {
+            if out.len() >= 64 {
+                break;
+            }
+            let next_prefix = if prefix.is_empty() {
+                k.clone()
+            } else {
+                format!("{prefix}.{k}")
+            };
+            match v {
+                Value::Bool(b) => {
+                    out.insert((next_prefix, format!("b:{b}")));
+                }
+                Value::String(s) if s.len() <= 32 => {
+                    out.insert((next_prefix, format!("s:{}", s.to_ascii_lowercase())));
+                }
+                Value::Number(num) => {
+                    if let Some(u) = num.as_u64()
+                        && u <= 999
+                    {
+                        out.insert((next_prefix, format!("n:{u}")));
+                    }
+                }
+                Value::Object(_) => {
+                    collect_item_observations(v, &next_prefix, depth + 1, out);
+                }
+                Value::Array(inner) if depth < 2 => {
+                    let star_prefix = format!("{next_prefix}.*");
+                    for elem in inner.iter().take(200) {
+                        if out.len() >= 64 {
+                            break;
+                        }
+                        if elem.is_object() {
+                            collect_item_observations(elem, &star_prefix, depth + 1, out);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum PathSeg<'a> {
+    Key(&'a str),
+    Index(usize),
+}
+
+enum OwnedPathSeg {
+    Key(String),
+    Index(usize),
+}
+
+fn find_best_array<'a>(
+    val: &'a Value,
+    depth: usize,
+    cur_path: &mut Vec<PathSeg<'a>>,
+    best_weight: &mut usize,
+    best_score: &mut (usize, usize),
+    best_path: &mut Vec<PathSeg<'a>>,
+) -> (usize, usize) {
+    match val {
+        Value::Array(arr) => {
+            let mut subtree_bytes = 2usize.saturating_add(arr.len().saturating_sub(1));
+            let mut max_trimmable_child = 0usize;
+            for (idx, item) in arr.iter().enumerate() {
+                cur_path.push(PathSeg::Index(idx));
+                let (child_bytes, child_trimmable) = find_best_array(
+                    item,
+                    depth + 1,
+                    cur_path,
+                    best_weight,
+                    best_score,
+                    best_path,
+                );
+                subtree_bytes = subtree_bytes.saturating_add(child_bytes);
+                max_trimmable_child = max_trimmable_child.max(child_trimmable);
+                cur_path.pop();
+            }
+            let mut my_trimmable = max_trimmable_child;
+            // Prefer trimming multi-element inner arrays when a small outer array (<= 4 items)
+            // still has trimmable children (so `[first, outlier]` keeps both parents while
+            // trimming their inner lists), or when a single child holds > 50% of this array's weight.
+            if arr.len() > 1 {
+                my_trimmable = my_trimmable.max(subtree_bytes);
+                let prefer_inner = max_trimmable_child > subtree_bytes / 2
+                    || (arr.len() <= 4 && max_trimmable_child > 0);
+                if !prefer_inner {
+                    let score = (subtree_bytes, depth);
+                    if score > *best_score {
+                        *best_score = score;
+                        *best_weight = subtree_bytes;
+                        best_path.clone_from(cur_path);
+                    }
+                }
+            }
+            (subtree_bytes, my_trimmable)
+        }
+        Value::Object(map) => {
+            let mut subtree_bytes = 2usize.saturating_add(map.len().saturating_sub(1));
+            let mut max_trimmable_child = 0usize;
+            for (k, child) in map {
+                cur_path.push(PathSeg::Key(k.as_str()));
+                let (child_bytes, child_trimmable) = find_best_array(
+                    child,
+                    depth + 1,
+                    cur_path,
+                    best_weight,
+                    best_score,
+                    best_path,
+                );
+                subtree_bytes = subtree_bytes
+                    .saturating_add(estimate_json_string_bytes(k))
+                    .saturating_add(1)
+                    .saturating_add(child_bytes);
+                max_trimmable_child = max_trimmable_child.max(child_trimmable);
+                cur_path.pop();
+            }
+            (subtree_bytes, max_trimmable_child)
+        }
+        Value::Null | Value::Bool(true) => (4, 0),
+        Value::Bool(false) => (5, 0),
+        Value::Number(n) => (estimate_json_number_bytes(n), 0),
+        Value::String(s) => (estimate_json_string_bytes(s), 0),
+    }
+}
+
+fn get_value_at_path_mut<'a>(
+    mut cur: &'a mut Value,
+    path: &[OwnedPathSeg],
+) -> Option<&'a mut Value> {
+    for seg in path {
+        cur = match (cur, seg) {
+            (Value::Object(map), OwnedPathSeg::Key(k)) => map.get_mut(k)?,
+            (Value::Array(arr), OwnedPathSeg::Index(i)) => arr.get_mut(*i)?,
+            _ => return None,
+        };
+    }
+    Some(cur)
+}
+
+fn format_json_path(path: &[PathSeg<'_>]) -> String {
+    let mut out = String::new();
+    for seg in path {
+        match seg {
+            PathSeg::Key(k) => {
+                out.push('.');
+                out.push_str(k);
+            }
+            PathSeg::Index(i) => {
+                out.push('[');
+                out.push_str(&i.to_string());
+                out.push(']');
+            }
+        }
+    }
+    out
+}
+
+/// Estimates the serialized byte length of a JSON string without allocating,
+/// accounting for enclosing quotes and escaped characters.
+fn estimate_json_string_bytes(s: &str) -> usize {
+    let mut bytes = 2usize.saturating_add(s.len());
+    for b in s.bytes() {
+        match b {
+            b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 0x08 | 0x0c => {
+                bytes = bytes.saturating_add(1);
+            }
+            0x00..=0x1f => {
+                bytes = bytes.saturating_add(5);
+            }
+            _ => {}
+        }
+    }
+    bytes
+}
+
+/// Estimates the serialized byte length of a JSON number without heap allocation.
+fn estimate_json_number_bytes(n: &serde_json::Number) -> usize {
+    if let Some(u) = n.as_u64() {
+        if u == 0 { 1 } else { (u.ilog10() as usize) + 1 }
+    } else if let Some(i) = n.as_i64() {
+        let abs = i.unsigned_abs();
+        let digits = if abs == 0 {
+            1
+        } else {
+            (abs.ilog10() as usize) + 1
+        };
+        digits + usize::from(i < 0)
+    } else {
+        8
     }
 }
 
@@ -197,6 +801,29 @@ fn compact_value(val: &mut Value, profile: JsonProfile) {
                 {
                     compact_embedded_repo(branch_map);
                 }
+                if profile == JsonProfile::GitHub
+                    && key == "statusCheckRollup"
+                    && let Value::Array(ref mut checks) = child
+                {
+                    compact_status_check_rollup(checks);
+                }
+                if profile == JsonProfile::GitLab
+                    && matches!(
+                        key.as_str(),
+                        "author" | "assignee" | "closed_by" | "merged_by"
+                    )
+                    && let Value::Object(ref mut user_map) = child
+                    && user_map.contains_key("username")
+                {
+                    slim_gitlab_user(user_map);
+                }
+                if profile == JsonProfile::GitHub
+                    && matches!(key.as_str(), "author" | "user" | "mergedBy" | "closedBy")
+                    && let Value::Object(ref mut user_map) = child
+                    && user_map.contains_key("login")
+                {
+                    slim_github_user(user_map);
+                }
                 compact_value(&mut child, profile);
                 if profile == JsonProfile::GitHub && is_github_default_noise(&key, &child) {
                     continue;
@@ -220,11 +847,16 @@ fn compact_value(val: &mut Value, profile: JsonProfile) {
                 arr.retain(|item| !is_empty_value(item));
             }
         }
-        Value::String(s)
-            if profile == JsonProfile::Generic && s.contains("  ") && !s.contains('\n') =>
-        {
-            let collapsed: Vec<&str> = s.split_whitespace().collect();
-            *s = collapsed.join(" ");
+        Value::String(s) => {
+            if s.len() >= super::base64::MIN_RUN
+                && let std::borrow::Cow::Owned(elided) = super::base64::elide(s)
+            {
+                *s = elided;
+            }
+            if profile == JsonProfile::Generic && s.contains("  ") && !s.contains('\n') {
+                let collapsed: Vec<&str> = s.split_whitespace().collect();
+                *s = collapsed.join(" ");
+            }
         }
         _ => {}
     }
@@ -285,9 +917,80 @@ fn is_docker_default_noise(key: &str, val: &Value) -> bool {
     }
 }
 
+/// Folds passing/skipped entries in GitHub's `statusCheckRollup` array into a single
+/// summary object while keeping every failing, pending, error, or cancelled check verbatim.
+fn compact_status_check_rollup(checks: &mut Vec<Value>) {
+    if checks.len() < 4 {
+        return;
+    }
+    let mut passed = 0usize;
+    let mut skipped = 0usize;
+    let mut kept = Vec::new();
+    for item in checks.drain(..) {
+        let conclusion = item
+            .get("conclusion")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        let status = item
+            .get("status")
+            .or_else(|| item.get("state"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        if matches!(conclusion.as_str(), "SUCCESS")
+            || (conclusion.is_empty() && status == "SUCCESS")
+        {
+            passed += 1;
+        } else if matches!(conclusion.as_str(), "SKIPPED" | "NEUTRAL") {
+            skipped += 1;
+        } else {
+            kept.push(item);
+        }
+    }
+    if passed > 0 || skipped > 0 {
+        let mut summary = serde_json::Map::new();
+        summary.insert(
+            "_summary".to_string(),
+            Value::String(format!("{passed} passed, {skipped} skipped")),
+        );
+        kept.push(Value::Object(summary));
+    }
+    *checks = kept;
+}
+
+/// Retains only `username` and `name` on verbose GitLab user objects.
+fn slim_gitlab_user(map: &mut serde_json::Map<String, Value>) {
+    let old = std::mem::take(map);
+    for (k, v) in old {
+        if matches!(k.as_str(), "username" | "name") {
+            map.insert(k, v);
+        }
+    }
+}
+
+/// Retains only `login` (and `is_bot` when true) on verbose GitHub user objects.
+fn slim_github_user(map: &mut serde_json::Map<String, Value>) {
+    let old = std::mem::take(map);
+    for (k, v) in old {
+        if k == "login" || (k == "is_bot" && v.as_bool() == Some(true)) {
+            map.insert(k, v);
+        }
+    }
+}
+
 /// Returns true for GitLab API avatar, hypermedia, and duplicate reference keys.
 fn is_gitlab_noise_key(key: &str) -> bool {
-    matches!(key, "avatar_url" | "gravatar_id" | "_links" | "references")
+    matches!(
+        key,
+        "avatar_url"
+            | "gravatar_id"
+            | "_links"
+            | "references"
+            | "web_url_template"
+            | "http_url_to_repo"
+            | "ssh_url_to_repo"
+    )
 }
 
 /// Returns true for GitLab zero-count or default-false boilerplate fields.
@@ -298,12 +1001,20 @@ fn is_gitlab_default_noise(key: &str, val: &Value) -> bool {
             m.get("count").and_then(Value::as_u64) == Some(0)
                 && m.get("completed_count").and_then(Value::as_u64) == Some(0)
         }),
-        "upvotes" | "downvotes" | "user_notes_count" | "merge_requests_count" => {
-            val.as_u64() == Some(0)
-        }
-        "locked" | "imported" | "has_conflicts" | "draft" | "work_in_progress" | "bot" => {
-            val.as_bool() == Some(false)
-        }
+        "upvotes"
+        | "downvotes"
+        | "user_notes_count"
+        | "merge_requests_count"
+        | "blocking_issues_count" => val.as_u64() == Some(0),
+        "locked"
+        | "imported"
+        | "has_conflicts"
+        | "draft"
+        | "work_in_progress"
+        | "bot"
+        | "has_tasks"
+        | "merge_when_pipeline_succeeds"
+        | "squash" => val.as_bool() == Some(false),
         "imported_from" => val.as_str() == Some("none"),
         _ => false,
     }
@@ -364,19 +1075,40 @@ fn is_github_noise_key(key: &str) -> bool {
 }
 
 /// Drops empty/all-zero GitHub reaction summaries (`reactions.total_count == 0`,
-/// `reactionGroups` with `users.totalCount == 0`, and default `type: "User"` / GraphQL booleans).
+/// `reactionGroups` with `users.totalCount == 0`, default `type: "User"`, GraphQL/REST
+/// review booleans, and default-false repo/PR flags).
 fn is_github_default_noise(key: &str, val: &Value) -> bool {
     if key == "type" && val.as_str() == Some("User") {
         return true;
     }
     if matches!(
         key,
-        "includesCreatedEdit" | "isMinimized" | "viewerDidAuthor" | "isBot"
+        "includesCreatedEdit"
+            | "isMinimized"
+            | "viewerDidAuthor"
+            | "isBot"
+            | "isCrossRepository"
+            | "draft"
+            | "locked"
+            | "archived"
+            | "disabled"
+            | "fork"
+            | "maintainer_can_modify"
+            | "is_template"
+            | "web_commit_signoff_required"
     ) && val.as_bool() == Some(false)
     {
         return true;
     }
-    if key == "authorAssociation" && val.as_str() == Some("NONE") {
+    if matches!(key, "authorAssociation" | "author_association") && val.as_str() == Some("NONE") {
+        return true;
+    }
+    if matches!(
+        (key, val.as_str()),
+        ("mergeable_state", Some("clean"))
+            | ("mergeStateStatus", Some("CLEAN"))
+            | ("subject_type", Some("line"))
+    ) {
         return true;
     }
     if key == "reactions"

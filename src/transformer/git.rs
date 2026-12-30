@@ -58,8 +58,8 @@ fn git_subcommand(args: &[String]) -> &str {
     ""
 }
 
-/// Strips interactive `(use "git ...")` hint lines and compacts status prefixes
-/// while preserving branch status, section headers, and every staged/modified/untracked file path.
+/// Strips interactive `(use "git ...")` hint lines and compacts status prefixes and headers
+/// while preserving branch name, ahead/behind status, and every staged/modified/untracked path.
 fn compact_git_status(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for raw_line in input.lines() {
@@ -68,7 +68,17 @@ fn compact_git_status(input: &str) -> String {
         if is_status_hint_line(trimmed) {
             continue;
         }
-        let compact = if let Some(rest) = trimmed.strip_prefix("modified:") {
+        let compact = if let Some(branch) = trimmed.strip_prefix("On branch ") {
+            format!("* {branch}")
+        } else if trimmed == "Changes not staged for commit:" {
+            "unstaged:".to_string()
+        } else if trimmed == "Changes to be committed:" {
+            "staged:".to_string()
+        } else if trimmed == "Untracked files:" {
+            "untracked:".to_string()
+        } else if trimmed == "Unmerged paths:" {
+            "unmerged:".to_string()
+        } else if let Some(rest) = trimmed.strip_prefix("modified:") {
             format!("M {}", rest.trim())
         } else if let Some(rest) = trimmed.strip_prefix("new file:") {
             format!("A {}", rest.trim())

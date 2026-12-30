@@ -9,14 +9,21 @@ use std::io::{self, Read};
 
 use serde_json::{Value, json};
 
+use crate::init;
 use crate::router::{self, TargetTool};
+use crate::runner::HOOK_ENV;
 
-/// Runs `tkr hook <antigravity|claude|cursor|codex>`, reading a `PreToolUse` /
-/// `beforeShellExecution` JSON payload from `stdin` and emitting a rewrite JSON
-/// decision on `stdout` when applicable.
+mod lexer;
+pub mod permissions;
+
+/// Runs `tkr hook <antigravity|claude|cursor|codex|gemini|copilot|cline>`, reading a
+/// `PreToolUse` / `BeforeTool` / `beforeShellExecution` JSON payload from `stdin` and
+/// emitting a rewrite JSON decision on `stdout` when applicable.
 pub fn run_hook(args: &[String]) -> i32 {
     let Some(target) = args.first().map(String::as_str) else {
-        eprintln!("Usage: tkr hook <antigravity|claude|cursor|codex>");
+        eprintln!(
+            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|cursor|codex|gemini|copilot|cline>"
+        );
         return 2;
     };
 
@@ -27,8 +34,11 @@ pub fn run_hook(args: &[String]) -> i32 {
 
     let Ok(val) = serde_json::from_str::<Value>(&input) else {
         match target {
-            "antigravity" => println!("{{\"decision\":\"allow\"}}"),
+            "antigravity" | "gemini" => println!("{{\"decision\":\"allow\"}}"),
+            "agy-post" | "post-antigravity" | "agy-post-invalidate" => println!("{{}}"),
             "cursor" => println!("{{\"permission\":\"allow\"}}"),
+            "copilot" => println!("{{}}"),
+            "cline" => println!("{{\"cancel\":false}}"),
             _ => {}
         }
         return 0;
@@ -36,12 +46,51 @@ pub fn run_hook(args: &[String]) -> i32 {
 
     match target {
         "antigravity" => handle_antigravity(&val),
+        "agy-post" | "post-antigravity" => {
+            if let Some(out) = crate::posthook::handle_antigravity_post(&val, true) {
+                println!("{out}");
+            } else {
+                println!("{{}}");
+            }
+        }
+        "agy-post-invalidate" => {
+            crate::posthook::handle_antigravity_invalidate(&val);
+            println!("{{}}");
+        }
         "claude" => handle_claude(&val),
+        "post" | "claude-post" => {
+            if let Some(out) = crate::posthook::handle_claude_post_with_stats(&val) {
+                println!("{out}");
+            }
+        }
+        "post-copilot" => {
+            if let Some(out) = crate::posthook::handle_copilot_post(&val, true) {
+                println!("{out}");
+            }
+        }
+        "post-cursor" => {
+            if let Some(out) = crate::posthook::handle_cursor_post(&val, true) {
+                println!("{out}");
+            }
+        }
+        "post-openclaw" => {
+            if let Some(out) = crate::posthook::handle_openclaw_post(&val, true) {
+                println!("{out}");
+            }
+        }
+        "post-pi" => {
+            if let Some(out) = crate::posthook::handle_pi_post(&val, true) {
+                println!("{out}");
+            }
+        }
         "cursor" => handle_cursor(&val),
         "codex" => handle_codex(&val),
+        "gemini" => handle_gemini(&val),
+        "copilot" => handle_copilot(&val),
+        "cline" => handle_cline(&val),
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, claude, cursor, or codex)",
+                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
                 other
             );
             return 2;
@@ -79,6 +128,7 @@ pub fn run_rewrite(args: &[String]) -> i32 {
 
 /// Handles Antigravity `PreToolUse` JSON (`toolCall.args.CommandLine`) and prints
 /// an `allow` decision with an optional `overwrite.CommandLine`.
+/// Why: Antigravity's `PreToolUse` schema requires `"decision": "allow"` alongside `"overwrite"`.
 fn handle_antigravity(val: &Value) {
     let cmd = val
         .get("toolCall")
@@ -87,7 +137,8 @@ fn handle_antigravity(val: &Value) {
         .and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
+        && !is_tiny_antigravity_noop(original)
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let out = json!({
             "decision": "allow",
@@ -101,37 +152,243 @@ fn handle_antigravity(val: &Value) {
     println!("{{\"decision\":\"allow\"}}");
 }
 
-/// Handles Claude Code `PreToolUse` JSON (`tool_input.command`) and prints
-/// `hookSpecificOutput.updatedInput.command` when a rewrite applies.
+/// Skips ultra-short, predictably tiny commands on Antigravity where the harness's own
+/// ~18-token `"A pre-tool hook changed the arguments..."` notice outweighs any savings.
+fn is_tiny_antigravity_noop(cmd: &str) -> bool {
+    let trimmed = cmd.trim();
+    if trimmed.contains("&&") || trimmed.contains(';') || trimmed.contains('\n') {
+        return false;
+    }
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if is_narrow_single_test(&words) {
+        return true;
+    }
+    match words.as_slice() {
+        ["git", "branch"] | ["git", "branch", "-a" | "--all"] => true,
+        ["git", "rev-parse", ..] => true,
+        [
+            "git",
+            "status",
+            "-s" | "--short" | "--porcelain" | "--porcelain=v1" | "--porcelain=v2",
+        ] => true,
+        ["ls"] | ["ls", "-F" | "-1" | "-a" | "-A"] => true,
+        ["ls", path] if !path.starts_with('-') => true,
+        ["ls", "-F" | "-1" | "-a" | "-A", path] if !path.starts_with('-') => true,
+        _ => false,
+    }
+}
+
+/// Returns true for narrow single-test commands whose output is normally <500 B
+/// (e.g. `cargo test --locked --test offline my_specific_test`), avoiding hook-notice overhead.
+fn is_narrow_single_test(words: &[&str]) -> bool {
+    match words {
+        ["cargo", "test" | "t", rest @ ..] => {
+            if rest
+                .iter()
+                .any(|w| matches!(*w, "--nocapture" | "--no-run" | "--workspace" | "--all"))
+            {
+                return false;
+            }
+            let mut has_target = false;
+            let mut skip_next = false;
+            for &w in rest {
+                if skip_next {
+                    skip_next = false;
+                    continue;
+                }
+                if w == "--" {
+                    return true;
+                }
+                if matches!(w, "--test" | "--bin" | "--example" | "--bench") {
+                    has_target = true;
+                    skip_next = true;
+                    continue;
+                }
+                if matches!(
+                    w,
+                    "-p" | "--package" | "--features" | "--target" | "--profile"
+                ) {
+                    skip_next = true;
+                    continue;
+                }
+                if w.starts_with('-') {
+                    continue;
+                }
+                // Explicit positional test filter (e.g. `my_test_name` or `mod::test_name`).
+                if has_target || w.contains("::") || w.len() >= 16 {
+                    return true;
+                }
+            }
+            false
+        }
+        ["go", "test", rest @ ..] => {
+            if rest.iter().any(|w| matches!(*w, "-v" | "-json")) {
+                return false;
+            }
+            rest.windows(2).any(|pair| {
+                pair[0] == "-run"
+                    && !pair[1].is_empty()
+                    && (pair[1].starts_with('^') || pair[1].contains("Test"))
+                    && !pair[1].contains('|')
+            })
+        }
+        ["pytest", rest @ ..] => {
+            !rest
+                .iter()
+                .any(|w| matches!(*w, "-vv" | "-s" | "--capture=no"))
+                && rest
+                    .iter()
+                    .any(|w| !w.starts_with('-') && w.contains("::test_"))
+        }
+        _ => false,
+    }
+}
+
+/// Handles Claude Code `PreToolUse` JSON (`tool_input.command`) for `Bash` and `PowerShell`,
+/// printing `hookSpecificOutput.updatedInput` when a rewrite applies.
 fn handle_claude(val: &Value) {
+    let tool_name = val
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .unwrap_or("Bash");
+    // Claude Code v2.1.314+ invokes `Bash|PowerShell` hooks for `Monitor`, where
+    // `allow` and `updatedInput` are ignored.
+    if tool_name.eq_ignore_ascii_case("Monitor") {
+        return;
+    }
     let cmd = val
         .get("tool_input")
         .and_then(|ti| ti.get("command"))
         .and_then(Value::as_str);
 
-    if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
-    {
-        let out = json!({
-            "hookSpecificOutput": {
+    if let Some(original) = cmd {
+        let home = init::home_dir();
+        let cwd = std::env::current_dir().ok();
+        let verdict =
+            permissions::check_claude_permissions(original, home.as_deref(), cwd.as_deref());
+        // Never rewrite commands denied or deferred by the user's permission rules.
+        if matches!(
+            verdict,
+            permissions::PermissionVerdict::Deny | permissions::PermissionVerdict::Defer
+        ) {
+            return;
+        }
+
+        // Claude Code explicitly distinguishes `PowerShell` from `Bash` (Git Bash on Windows
+        // still supports POSIX `KEY=VAL`), so only switch to `--hook` when the payload names a
+        // non-POSIX shell tool.
+        let rewritten = rewrite_for_hook(original, val, false);
+
+        if let Some(rewritten) = rewritten {
+            // `updatedInput` replaces the whole tool input, so keep `timeout`, `run_in_background`, etc.
+            let mut updated_input = val["tool_input"].clone();
+            updated_input["command"] = Value::String(rewritten);
+            let mut hook_output = json!({
                 "hookEventName": "PreToolUse",
-                "permissionDecision": "allow",
-                "updatedInput": {
-                    "command": rewritten
+                "updatedInput": updated_input
+            });
+            // Only echo a decision the user's own rules made. With no matching rule, omit it so
+            // Claude Code runs its normal permission check on the rewritten command.
+            match verdict {
+                permissions::PermissionVerdict::Allow => {
+                    hook_output["permissionDecision"] = json!("allow");
                 }
+                permissions::PermissionVerdict::Ask => {
+                    hook_output["permissionDecision"] = json!("ask");
+                }
+                _ => {}
             }
-        });
-        println!("{}", out);
+            let out = json!({ "hookSpecificOutput": hook_output });
+            println!("{}", out);
+        }
+    }
+}
+
+/// Extracts a safe session identifier (`session_id`, `sessionId`, or Antigravity `conversationId`).
+fn extract_safe_session_id(val: &Value) -> Option<&str> {
+    let sid = val
+        .get("session_id")
+        .or_else(|| val.get("sessionId"))
+        .or_else(|| val.get("conversationId"))
+        .and_then(Value::as_str)?;
+    if !sid.is_empty()
+        && sid.len() <= 64
+        && sid
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        Some(sid)
+    } else {
+        None
+    }
+}
+
+/// Builds `TOKRIM_HOOK=1 [TOKRIM_SESSION_ID=<sid> ]` for POSIX shells.
+fn hook_env_prefix(val: &Value) -> String {
+    let mut prefix = format!("{HOOK_ENV}=1 ");
+    if let Some(sid) = extract_safe_session_id(val) {
+        prefix.push_str(&format!("TOKRIM_SESSION_ID={sid} "));
+    }
+    prefix
+}
+
+/// Builds cross-platform `--hook [--session <sid>]` CLI flags for PowerShell/non-POSIX shells.
+fn hook_cli_flags(val: &Value) -> String {
+    match extract_safe_session_id(val) {
+        Some(sid) => format!("--hook --session {sid}"),
+        None => "--hook".to_string(),
+    }
+}
+
+/// Returns true when the hook should emit `tkr --hook [--session <sid>] <cmd>` instead of
+/// POSIX inline `TOKRIM_HOOK=1 TOKRIM_SESSION_ID=<sid> tkr <cmd>` prefixes (which break PowerShell
+/// and `cmd.exe` with `CommandNotFoundException`).
+fn uses_cli_hook_flags(val: &Value, allow_windows_default: bool) -> bool {
+    if allow_windows_default && cfg!(windows) {
+        return true;
+    }
+    for candidate in [
+        val.get("tool_name"),
+        val.get("toolName"),
+        val.get("shell"),
+        val.get("tool_input").and_then(|t| t.get("shell")),
+        val.get("toolCall")
+            .and_then(|tc| tc.get("args"))
+            .and_then(|a| a.get("Shell")),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_str)
+    {
+        let lower = candidate.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "powershell" | "pwsh" | "pwsh.exe" | "powershell.exe" | "cmd" | "cmd.exe"
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Rewrites `original` using cross-platform `--hook` flags for PowerShell/Windows shells,
+/// or POSIX `TOKRIM_HOOK=1` env prefixes elsewhere.
+fn rewrite_for_hook(original: &str, val: &Value, allow_windows_default: bool) -> Option<String> {
+    if uses_cli_hook_flags(val, allow_windows_default) {
+        rewrite_command_with_tkr_flags(original, &hook_cli_flags(val))
+    } else {
+        rewrite_command_with_env(original, &hook_env_prefix(val))
     }
 }
 
 /// Handles Cursor `beforeShellExecution` JSON (`command`) and prints
 /// `permission: "allow"` with snake_case `updated_input.command` when a rewrite applies.
+/// Why: Cursor's `beforeShellExecution` schema requires an explicit `permission` field.
 fn handle_cursor(val: &Value) {
     let cmd = val.get("command").and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
         let out = json!({
             "permission": "allow",
@@ -145,21 +402,28 @@ fn handle_cursor(val: &Value) {
     println!("{{\"permission\":\"allow\"}}");
 }
 
-/// Handles OpenAI Codex CLI `PreToolUse` JSON (`tool_input.command`) and prints
-/// root-level `permissionDecision: "allow"` with `updatedInput.command` when a rewrite applies.
+/// Handles OpenAI Codex CLI `PreToolUse` JSON (`tool_input.command`) matching
+/// `codex-rs/hooks/src/engine/output_parser.rs`: wraps `permissionDecision: "allow"`
+/// and `updatedInput` inside `hookSpecificOutput` (preserving extra fields).
+/// Why: Codex requires `permissionDecision: "allow"` paired with `updatedInput`
+/// (omitting it fails closed or drops the rewrite); `{}` is pass-through.
 fn handle_codex(val: &Value) {
-    let cmd = val
-        .get("tool_input")
-        .and_then(|ti| ti.get("command"))
-        .and_then(Value::as_str);
+    let Some(tool_input) = val.get("tool_input") else {
+        println!("{{}}");
+        return;
+    };
+    let cmd = tool_input.get("command").and_then(Value::as_str);
 
     if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
+        let mut updated = tool_input.as_object().cloned().unwrap_or_default();
+        updated.insert("command".to_string(), Value::String(rewritten));
         let out = json!({
-            "permissionDecision": "allow",
-            "updatedInput": {
-                "command": rewritten
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "updatedInput": updated
             }
         });
         println!("{}", out);
@@ -168,25 +432,128 @@ fn handle_codex(val: &Value) {
     println!("{{}}");
 }
 
+/// Handles Gemini CLI `BeforeTool` JSON (`tool_input.command`).
+/// Strictly prints valid JSON on `stdout` (any plain text breaks Gemini CLI's parser).
+/// Why: Gemini CLI's `BeforeTool` schema requires a top-level `"decision"` field.
+fn handle_gemini(val: &Value) {
+    let cmd = val
+        .get("tool_input")
+        .and_then(|ti| ti.get("command"))
+        .and_then(Value::as_str);
+
+    if let Some(original) = cmd
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
+    {
+        let out = json!({
+            "decision": "allow",
+            "hookSpecificOutput": {
+                "tool_input": {
+                    "command": rewritten
+                }
+            }
+        });
+        println!("{}", out);
+        return;
+    }
+    println!("{{\"decision\":\"allow\"}}");
+}
+
+/// Handles GitHub Copilot CLI `preToolUse` JSON where `toolArgs` arrives as a JSON string
+/// (or object) containing `.command`, returning `modifiedArgs` without overriding
+/// `permissionDecision` so Copilot CLI runs its own normal permission check.
+fn handle_copilot(val: &Value) {
+    let parsed_args: Option<Value> = match val.get("toolArgs") {
+        Some(Value::String(s)) => serde_json::from_str(s).ok(),
+        Some(v @ Value::Object(_)) => Some(v.clone()),
+        _ => None,
+    };
+    let cmd = parsed_args
+        .as_ref()
+        .and_then(|obj| obj.get("command"))
+        .and_then(Value::as_str);
+
+    if let Some(original) = cmd
+        && let Some(rewritten) = rewrite_for_hook(original, val, true)
+    {
+        let mut modified = parsed_args
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        modified.insert("command".to_string(), Value::String(rewritten));
+        // Omit `permissionDecision` so Copilot CLI applies `modifiedArgs` under its own policy.
+        let out = json!({
+            "modifiedArgs": modified
+        });
+        println!("{}", out);
+        return;
+    }
+    println!("{{}}");
+}
+
+/// Handles Cline CLI `PreToolUse` JSON. Cline's hook schema only supports
+/// `cancel`/`errorMessage`/`contextModification` (no direct command overwrite),
+/// so we allow execution and gently suggest the `tkr`-prefixed command when eligible.
+fn handle_cline(val: &Value) {
+    let cmd = val
+        .get("preToolUse")
+        .and_then(|p| p.get("parameters"))
+        .and_then(|p| p.get("command"))
+        .or_else(|| val.get("tool_input").and_then(|ti| ti.get("command")))
+        .and_then(Value::as_str);
+
+    if let Some(original) = cmd
+        && let Some(rewritten) = rewrite_command(original)
+    {
+        let out = json!({
+            "cancel": false,
+            "contextModification": format!(
+                "Tip: prefer `{rewritten}` to reduce noisy command output while preserving errors and .raw recovery."
+            )
+        });
+        println!("{}", out);
+        return;
+    }
+    println!("{{\"cancel\":false}}");
+}
+
 /// Rewrites a bare (or `rtk`-prefixed) command—or individual segments of an unquoted
 /// `&&` / `;` command chain—to `tkr ...` only when safe and allowlisted.
 /// Leaves pipes (`|`, `||`), redirects (`>`, `<`), background `&`, newlines, and other tools untouched.
 pub fn rewrite_command(cmd: &str) -> Option<String> {
+    rewrite_command_with_env(cmd, "")
+}
+
+/// Same as [`rewrite_command`], with `env_prefix` (`"KEY=VAL "`) in front of each `tkr` call.
+/// Before the whole chain, the variables would only reach its first command.
+fn rewrite_command_with_env(cmd: &str, env_prefix: &str) -> Option<String> {
+    rewrite_command_inner(cmd, env_prefix, "")
+}
+
+/// Same as [`rewrite_command`], injecting `tkr_flags` (`"--hook --session ..."`) after `tkr`
+/// instead of a POSIX `KEY=VAL` prefix (safe for Windows PowerShell).
+fn rewrite_command_with_tkr_flags(cmd: &str, tkr_flags: &str) -> Option<String> {
+    rewrite_command_inner(cmd, "", tkr_flags)
+}
+
+fn rewrite_command_inner(cmd: &str, env_prefix: &str, tkr_flags: &str) -> Option<String> {
     let trimmed = cmd.trim();
     if trimmed.is_empty() {
         return None;
     }
 
-    let segments = split_command_chains(trimmed)?;
+    let segments = lexer::split_rewrite_chains(trimmed)?;
     if segments.len() == 1 {
-        return rewrite_single_command(segments[0].0);
+        let (seg, _, rewritable) = segments[0];
+        if !rewritable {
+            return None;
+        }
+        return rewrite_single_command(seg, tkr_flags).map(|r| format!("{env_prefix}{r}"));
     }
 
     let mut out = String::with_capacity(trimmed.len() + 16);
     let mut changed = false;
-    for (seg, sep) in segments {
+    for (seg, sep, rewritable) in segments {
         let seg_trimmed = seg.trim();
-        if seg_trimmed.is_empty() {
+        if seg_trimmed.is_empty() || !rewritable {
             out.push_str(seg);
             out.push_str(sep);
             continue;
@@ -194,7 +561,8 @@ pub fn rewrite_command(cmd: &str) -> Option<String> {
         let leading = &seg[..seg.len() - seg.trim_start().len()];
         let trailing = &seg[seg.trim_end().len()..];
         out.push_str(leading);
-        if let Some(rewritten) = rewrite_single_command(seg_trimmed) {
+        if let Some(rewritten) = rewrite_single_command(seg_trimmed, tkr_flags) {
+            out.push_str(env_prefix);
             out.push_str(&rewritten);
             changed = true;
         } else {
@@ -209,12 +577,12 @@ pub fn rewrite_command(cmd: &str) -> Option<String> {
 
 /// Rewrites a single shell command (no unquoted chaining operators) to `tkr ...`
 /// when it matches an allowlisted read-only/compactable tool invocation.
-fn rewrite_single_command(trimmed: &str) -> Option<String> {
+fn rewrite_single_command(trimmed: &str, tkr_flags: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
 
-    let tokens: Vec<String> = split_shell_words(trimmed)?;
+    let tokens: Vec<String> = lexer::tokenize_words(trimmed)?;
     // Skip leading `KEY=VAL` env assignments (never rewrite if `TOKRIM_BYPASS=1` is set).
     let mut env_end = 0usize;
     for tok in &tokens {
@@ -232,7 +600,13 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         }
     }
     let env_tokens = &tokens[..env_end];
-    let cmd_tokens = &tokens[env_end..];
+    // Strip harmless fd-merge tokens (`2>&1`, `1>&2`) before tool allowlist/bypass checks;
+    // the original text (including `2>&1`) is preserved verbatim in the rewritten command.
+    let cmd_tokens: Vec<String> = tokens[env_end..]
+        .iter()
+        .filter(|t| !matches!(t.as_str(), "2>&1" | "1>&2"))
+        .cloned()
+        .collect();
     let first = cmd_tokens.first()?.as_str();
 
     // Never touch commands already prefixed with `tkr` (including path/Windows `.exe` forms).
@@ -252,9 +626,32 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
 
     let tool = TargetTool::from_name(tool_str);
 
-    if tool == TargetTool::Unknown || router::should_bypass(tool, tool_args) {
+    if tool == TargetTool::Unknown {
+        let skip_flag = tool_args
+            .iter()
+            .any(|a| matches!(a.as_str(), "--help" | "-h" | "--version" | "-V"));
+        if skip_flag {
+            return None;
+        }
+        let cwd = std::env::current_dir().ok();
+        let active = crate::filters::load_active_filters(cwd.as_deref());
+        let cmd_line = if tool_args.is_empty() {
+            tool_str.to_string()
+        } else {
+            format!("{tool_str} {}", tool_args.join(" "))
+        };
+        if !active.iter().any(|f| f.matches(&cmd_line)) {
+            return None;
+        }
+    } else if router::should_bypass(tool, tool_args) {
         return None;
     }
+
+    let tkr_head = if tkr_flags.is_empty() {
+        "tkr".to_string()
+    } else {
+        format!("tkr {tkr_flags}")
+    };
 
     if env_end > 0 {
         let mut prefix_end = 0usize;
@@ -262,19 +659,19 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
         for _ in env_tokens {
             let trimmed_rem = rem.trim_start();
             let ws_skipped = rem.len() - trimmed_rem.len();
-            let tok_len = first_shell_word_len(trimmed_rem)?;
+            let tok_len = lexer::first_shell_word_len(trimmed_rem)?;
             prefix_end += ws_skipped + tok_len;
             rem = &trimmed_rem[tok_len..];
         }
         let env_prefix = trimmed[..prefix_end].trim_end();
         let after_env = trimmed[prefix_end..].trim_start();
         let rest = if first_name.eq_ignore_ascii_case("rtk") {
-            let tok_len = first_shell_word_len(after_env)?;
+            let tok_len = lexer::first_shell_word_len(after_env)?;
             after_env[tok_len..].trim_start()
         } else {
             after_env
         };
-        return Some(format!("{env_prefix} tkr {rest}"));
+        return Some(format!("{env_prefix} {tkr_head} {rest}"));
     }
 
     let rest = if first_name.eq_ignore_ascii_case("rtk") {
@@ -293,133 +690,5 @@ fn rewrite_single_command(trimmed: &str) -> Option<String> {
     } else {
         trimmed
     };
-    Some(format!("tkr {}", rest))
-}
-
-fn first_shell_word_len(s: &str) -> Option<usize> {
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
-    for (idx, ch) in s.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' if !in_single => escaped = true,
-            '\'' if !in_double => in_single = !in_single,
-            '"' if !in_single => in_double = !in_double,
-            c if c.is_whitespace() && !in_single && !in_double => return Some(idx),
-            _ => {}
-        }
-    }
-    if in_single || in_double {
-        None
-    } else {
-        Some(s.len())
-    }
-}
-
-/// Splits `cmd` on unquoted `&&` and `;` operators into `(segment, separator)` pairs.
-/// Returns `None` if any unsafe unquoted shell operator (`|`, `||`, `>`, `<`, single `&`,
-/// newline) or unclosed quote is present.
-fn split_command_chains(cmd: &str) -> Option<Vec<(&str, &str)>> {
-    let bytes = cmd.as_bytes();
-    let mut parts = Vec::new();
-    let mut seg_start = 0usize;
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
-    let mut iter = cmd.char_indices().peekable();
-
-    while let Some((idx, ch)) = iter.next() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' if !in_single => escaped = true,
-            '\'' if !in_double => in_single = !in_single,
-            '"' if !in_single => in_double = !in_double,
-            '|' | '>' | '<' | '\n' | '(' | ')' | '`' if !in_single && !in_double => return None,
-            ';' if !in_single && !in_double => {
-                parts.push((&cmd[seg_start..idx], ";"));
-                seg_start = idx + 1;
-            }
-            '&' if !in_single && !in_double => {
-                // Allow logical AND (`&&`); reject background execution (single `&`).
-                if bytes.get(idx + 1) == Some(&b'&') {
-                    parts.push((&cmd[seg_start..idx], "&&"));
-                    let _ = iter.next();
-                    seg_start = idx + 2;
-                } else {
-                    return None;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    if in_single || in_double {
-        return None;
-    }
-    parts.push((&cmd[seg_start..], ""));
-    Some(parts)
-}
-
-/// Splits a shell command into words while respecting single quotes, double quotes,
-/// and backslash escapes. Returns `None` on unclosed quotes.
-fn split_shell_words(cmd: &str) -> Option<Vec<String>> {
-    let mut words = Vec::new();
-    let mut current = String::new();
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
-    let mut has_token = false;
-
-    for ch in cmd.chars() {
-        if escaped {
-            // Inside double quotes, POSIX only escapes `$`, `` ` ``, `"`, `\`, and newline;
-            // preserve the backslash otherwise (e.g. Windows paths like `"C:\Users\dev"`).
-            if in_double && !matches!(ch, '$' | '`' | '"' | '\\' | '\n') {
-                current.push('\\');
-            }
-            current.push(ch);
-            escaped = false;
-            has_token = true;
-            continue;
-        }
-        match ch {
-            '\\' if !in_single => {
-                escaped = true;
-                has_token = true;
-            }
-            '\'' if !in_double => {
-                in_single = !in_single;
-                has_token = true;
-            }
-            '"' if !in_single => {
-                in_double = !in_double;
-                has_token = true;
-            }
-            c if c.is_whitespace() && !in_single && !in_double => {
-                if has_token {
-                    words.push(std::mem::take(&mut current));
-                    has_token = false;
-                }
-            }
-            _ => {
-                current.push(ch);
-                has_token = true;
-            }
-        }
-    }
-
-    if in_single || in_double {
-        return None;
-    }
-    if has_token {
-        words.push(current);
-    }
-    Some(words)
+    Some(format!("{tkr_head} {rest}"))
 }

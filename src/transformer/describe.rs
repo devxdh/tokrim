@@ -129,9 +129,40 @@ fn compact_docker_info(text: &str) -> String {
 
 fn compact_kubectl_describe(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
+    let mut in_images = false;
+    let mut image_count = 0usize;
+    let mut in_node_pods = false;
+    let mut node_pods_lines: Vec<String> = Vec::new();
+
+    let flush_images = |out: &mut String, count: &mut usize| {
+        if *count > 0 {
+            out.push_str(&format!("[tkr: {} container images omitted]\n", *count));
+            *count = 0;
+        }
+    };
+    let flush_node_pods = |out: &mut String, rows: &mut Vec<String>| {
+        if rows.len() >= 8 {
+            out.push_str(&format!("[tkr: {} pods listed on node]\n", rows.len()));
+        } else {
+            for r in rows.iter() {
+                out.push_str(r);
+                out.push('\n');
+            }
+        }
+        rows.clear();
+    };
+
     for raw_line in text.lines() {
         let line_no_cr = raw_line.trim_end_matches('\r');
         if line_no_cr.trim().is_empty() {
+            if in_images {
+                flush_images(&mut out, &mut image_count);
+                in_images = false;
+            }
+            if in_node_pods {
+                flush_node_pods(&mut out, &mut node_pods_lines);
+                in_node_pods = false;
+            }
             out.push('\n');
             continue;
         }
@@ -140,6 +171,40 @@ fn compact_kubectl_describe(text: &str) -> String {
         let indent = &line_no_cr[..indent_len];
         let raw_body = &line_no_cr[indent_len..];
         let body = raw_body.trim_end();
+
+        if in_images {
+            if indent_len > 0 {
+                if !body.starts_with("Names") && !body.starts_with("-----") {
+                    image_count += 1;
+                }
+                continue;
+            }
+            flush_images(&mut out, &mut image_count);
+            in_images = false;
+        }
+        if in_node_pods {
+            if indent_len > 0 {
+                if !body.starts_with("Namespace") && !body.starts_with("---------") {
+                    node_pods_lines
+                        .push(format!("{indent}{}", split_multi_space(body).join(" | ")));
+                }
+                continue;
+            }
+            flush_node_pods(&mut out, &mut node_pods_lines);
+            in_node_pods = false;
+        }
+
+        if indent_len == 0 && body == "Images:" {
+            out.push_str("Images:\n");
+            in_images = true;
+            continue;
+        }
+        if indent_len == 0 && body.starts_with("Non-terminated Pods:") {
+            out.push_str(body);
+            out.push('\n');
+            in_node_pods = true;
+            continue;
+        }
 
         if body.starts_with("kubectl.kubernetes.io/last-applied-configuration:") {
             out.push_str(indent);
@@ -168,6 +233,12 @@ fn compact_kubectl_describe(text: &str) -> String {
         out.push('\n');
     }
 
+    if in_images {
+        flush_images(&mut out, &mut image_count);
+    }
+    if in_node_pods {
+        flush_node_pods(&mut out, &mut node_pods_lines);
+    }
     collapse_blank_lines(&out)
 }
 

@@ -1,18 +1,8 @@
+use crate::common::{fixture, s};
 use tokrim::router::JsonProfile;
 use tokrim::transformer::html::HtmlTransformer;
 use tokrim::transformer::json::JsonTransformer;
 use tokrim::transformer::{TransformContext, Transformer};
-
-fn s(slice: &[&str]) -> Vec<String> {
-    slice.iter().map(|v| (*v).to_string()).collect()
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("tests/fixtures");
-    path.push(name);
-    std::fs::read(path).expect("fixture missing")
-}
 
 #[test]
 fn json_compacts_github_api_and_embedded_markdown_body() {
@@ -634,4 +624,169 @@ fn json_github_paginates_and_prunes_redundant_url_and_graphql_defaults() {
     assert!(arr[0].get("viewerDidAuthor").is_none());
     assert!(arr[0].get("authorAssociation").is_none());
     assert!(arr[1].get("isBot").is_none());
+}
+
+#[test]
+fn json_cap_trims_heaviest_array_by_bytes_and_reports_paths() {
+    use serde_json::{Value, json};
+    use tokrim::transformer::json::cap_json_value_with_report;
+
+    // `small_tags` has more elements (6), while `heavy_blobs` dominates byte size (3 elements).
+    let mut val = json!({
+        "small_tags": ["a", "b", "c", "d", "e", "f"],
+        "heavy_blobs": [
+            "x".repeat(800),
+            "y".repeat(800),
+            "z".repeat(800)
+        ]
+    });
+
+    let report = cap_json_value_with_report(&mut val, 1200).unwrap();
+    assert!(report.output.len() <= 1200);
+    let parsed: Value = serde_json::from_slice(&report.output).unwrap();
+    assert_eq!(parsed["small_tags"].as_array().unwrap().len(), 6);
+    assert_eq!(parsed["heavy_blobs"].as_array().unwrap().len(), 1);
+    assert_eq!(parsed["_tkr_truncated"], json!(true));
+    let summary = report.format_summary().expect("must report truncation");
+    assert_eq!(summary, "truncated .heavy_blobs 3->1");
+
+    // 1. Small wrapper array holding a large multi-element inner array trims `.versions`.
+    let versions: Vec<Value> = (0..100).map(|i| json!({"v": format!("0.1.{i}")})).collect();
+    let mut wrapper = json!([{"meta": "a"}, {"versions": versions}]);
+    let w_report = cap_json_value_with_report(&mut wrapper, 512).unwrap();
+    assert!(w_report.output.len() <= 512);
+    let w_parsed: Value = serde_json::from_slice(&w_report.output).unwrap();
+    assert_eq!(w_parsed.as_array().unwrap().len(), 2);
+    assert!(w_parsed[1]["versions"].as_array().unwrap().len() < 100);
+    assert!(
+        w_report
+            .format_summary()
+            .unwrap()
+            .starts_with("truncated [1].versions ")
+    );
+
+    // 2. Multi-element outer array whose heavy child array has only 1 element still trims outer.
+    let mut single_child = json!([
+        {"blobs": ["a".repeat(2000)]},
+        {"blobs": ["b".repeat(100)]}
+    ]);
+    let s_report = cap_json_value_with_report(&mut single_child, 2100).unwrap();
+    assert!(s_report.output.len() <= 2100);
+    let s_parsed: Value = serde_json::from_slice(&s_report.output).unwrap();
+    assert_eq!(s_parsed.as_array().unwrap().len(), 1);
+    assert_eq!(
+        s_report.format_summary().unwrap(),
+        "truncated $ 2->1 [keys: blobs]"
+    );
+
+    // 3. Object root with truncated array of objects includes `_tkr_schema`.
+    let items: Vec<Value> = (0..50)
+        .map(|i| json!({"id": i, "title": format!("Issue #{i} {}", "x".repeat(40)), "state": "open"}))
+        .collect();
+    let mut root_obj = json!({"items": items});
+    let r_report = cap_json_value_with_report(&mut root_obj, 1024).unwrap();
+    let r_parsed: Value = serde_json::from_slice(&r_report.output).unwrap();
+    assert_eq!(r_parsed["_tkr_truncated"], json!(true));
+    assert!(r_parsed["_tkr_schema"][".items"].is_array());
+}
+
+#[test]
+fn json_two_regime_cap_keeps_statistical_outliers_and_bounds_truncated_size() {
+    use serde_json::{Value, json};
+    use tokrim::transformer::json::cap_json_value_with_report;
+
+    // 1. Flat 60-pod array (>25 KB) with one minority CrashLoopBackOff at index 42:
+    //    truncated output switches to the tight <= 6 KB regime AND preserves the outlier.
+    let pods: Vec<Value> = (0..60)
+        .map(|i| {
+            json!({
+                "name": format!("pod-{i:02}"),
+                "phase": if i == 42 { "CrashLoopBackOff" } else { "Running" },
+                "ready": i != 42,
+                "padding": "p".repeat(420),
+            })
+        })
+        .collect();
+    let mut flat = json!({"pods": pods});
+    let report = cap_json_value_with_report(&mut flat, 20_480).unwrap();
+    assert!(
+        report.output.len() <= 6_144,
+        "expected tight <= 6 KB truncated cap, got {}B",
+        report.output.len()
+    );
+    let text = String::from_utf8(report.output.clone()).unwrap();
+    assert!(text.contains("pod-42"), "outlier pod-42 dropped:\n{text}");
+    assert!(
+        text.contains("CrashLoopBackOff"),
+        "outlier phase dropped:\n{text}"
+    );
+    let parsed: Value = serde_json::from_slice(&report.output).unwrap();
+    assert_eq!(parsed["_tkr_truncated"], json!(true));
+
+    // 2. Heavy nested 20-group x 25-node JSON (>110 KB so outer trims down to keep=1):
+    //    statistical outlier scoring still preserves group 17 + node 19 inside <= 6 KB valid JSON.
+    let groups: Vec<Value> = (1..=20)
+        .map(|g| {
+            let nodes: Vec<Value> = (1..=25)
+                .map(|n| {
+                    let bad = g == 17 && n == 19;
+                    let mut node = json!({
+                        "id": format!("node-{g:02}-{n:02}"),
+                        "state": if bad { "degraded" } else { "healthy" },
+                        "zone": "eu-west-1a",
+                        "tags": ["prod", "compute", format!("shard-{g}")],
+                    });
+                    if bad {
+                        node["diag"] = json!({"err": "OOM_TRIPPED", "code": "X-99"});
+                    }
+                    node
+                })
+                .collect();
+            json!({"group": format!("grp-{g:02}"), "nodes": nodes})
+        })
+        .collect();
+    let mut nested = json!({"fleet": {"groups": groups}});
+    let n_report = cap_json_value_with_report(&mut nested, 20_480).unwrap();
+    assert!(
+        n_report.output.len() <= 6_144,
+        "expected <= 6 KB nested cap, got {}B",
+        n_report.output.len()
+    );
+    let n_text = String::from_utf8(n_report.output).unwrap();
+    assert!(
+        n_text.contains("node-17-19") && n_text.contains("OOM_TRIPPED"),
+        "nested outlier dropped:\n{n_text}"
+    );
+
+    // 3. Complete ~15 KB JSON (<= 20 KB) stays 100% complete with zero truncation.
+    let complete_items: Vec<Value> = (0..30)
+        .map(|i| json!({"id": i, "pad": "a".repeat(450)}))
+        .collect();
+    let mut complete = json!({"items": complete_items});
+    let c_report = cap_json_value_with_report(&mut complete, 20_480).unwrap();
+    assert!(c_report.truncated.is_empty());
+    let c_parsed: Value = serde_json::from_slice(&c_report.output).unwrap();
+    assert_eq!(c_parsed["items"].as_array().unwrap().len(), 30);
+
+    // 4. Oversized single-PR JSON with massive UTF-8 `body` and 1 giant review string
+    //    must still cap cleanly inside 6 KB while staying 100% valid JSON.
+    let huge_body = "Intro — résumé 🚀 ".repeat(1_200);
+    let huge_review = "Detailed review comment with unicode café — ".repeat(600);
+    let mut pr = json!({
+        "number": 2391,
+        "title": "fix: generator bug",
+        "body": huge_body,
+        "reviews": [{ "author": "alice", "body": huge_review }]
+    });
+    let pr_report = cap_json_value_with_report(&mut pr, 16_384).unwrap();
+    assert!(
+        pr_report.output.len() <= 6_144,
+        "expected <= 6 KB string-capped JSON, got {}B",
+        pr_report.output.len()
+    );
+    assert!(!pr_report.truncated.is_empty());
+    let pr_parsed: Value =
+        serde_json::from_slice(&pr_report.output).expect("string-capped JSON must stay valid");
+    assert_eq!(pr_parsed["number"], 2391);
+    assert!(pr_parsed["body"].as_str().unwrap().contains("[tkr:"));
 }

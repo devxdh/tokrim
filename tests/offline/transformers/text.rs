@@ -1,17 +1,7 @@
+use crate::common::{fixture, s};
 use tokrim::transformer::logs::LogsTransformer;
 use tokrim::transformer::markdown::MarkdownTransformer;
 use tokrim::transformer::{TransformContext, Transformer};
-
-fn s(slice: &[&str]) -> Vec<String> {
-    slice.iter().map(|v| (*v).to_string()).collect()
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("tests/fixtures");
-    path.push(name);
-    std::fs::read(path).expect("fixture missing")
-}
 
 #[test]
 fn markdown_compacts_gh_pr_view_and_preserves_code_and_details() {
@@ -152,6 +142,38 @@ fn markdown_empty_input_passes_through_as_zero_bytes() {
 }
 
 #[test]
+fn markdown_normalizes_embedded_html_without_touching_generics_or_code_fences() {
+    let raw = concat!(
+        "<blockquote>\n",
+        "<h2>Release 2.0</h2>\n",
+        "<ul>\n",
+        "<li>Fixed <code>Vec&lt;String&gt;</code> parsing (<a href=\"https://redirect.github.com/org/repo/issues/99\">#99</a>) (<a href=\"https://github.com/org/repo/commit/1234567890abcdef\"><code>1234567</code></a>)</li>\n",
+        "<li>See <a href=\"https://docs.rs/memchr\">memchr docs</a> for Vec<String> and Option<T>.</li>\n",
+        "</ul>\n",
+        "</blockquote>\n",
+        "```html\n",
+        "<p><strong>untouched inside fence</strong></p>\n",
+        "```\n",
+    );
+    let out = tokrim::transformer::markdown::compact(raw);
+    assert!(out.contains("## Release 2.0"), "got:\n{out}");
+    assert!(
+        out.contains("- Fixed `Vec&lt;String&gt;` parsing (#99) (`1234567`)"),
+        "got:\n{out}"
+    );
+    assert!(
+        out.contains("[memchr docs](https://docs.rs/memchr) for Vec<String> and Option<T>."),
+        "got:\n{out}"
+    );
+    assert!(!out.contains("<blockquote>"), "got:\n{out}");
+    assert!(!out.contains("redirect.github.com"), "got:\n{out}");
+    assert!(
+        out.contains("<p><strong>untouched inside fence</strong></p>"),
+        "fence body mutated:\n{out}"
+    );
+}
+
+#[test]
 fn diff_omits_lockfiles_and_preserves_source_code_diffs() {
     use tokrim::transformer::diff::DiffTransformer;
 
@@ -221,8 +243,8 @@ fn list_compacts_tabular_gh_output() {
     let res = ListTransformer.transform(raw.as_bytes(), &ctx);
     let out = String::from_utf8(res.output).unwrap();
     assert!(res.compacted);
-    assert!(out.contains("42 | feat: add tkr init | OPEN"));
-    assert!(out.contains("43 | fix: bug | MERGED"));
+    assert!(out.contains("42\tfeat: add tkr init\tOPEN"));
+    assert!(out.contains("43\tfix: bug\tMERGED"));
 }
 
 #[test]
@@ -375,8 +397,8 @@ v1.140.0\tv1.140.0\tabout 1 day ago\n";
     let res = ListTransformer.transform(raw.as_bytes(), &ctx);
     let out = String::from_utf8(res.output).unwrap();
     assert!(res.compacted);
-    assert!(out.contains("gitlab-org/cli!4785 | chore(deps): update | (main) <- (renovate/jwt)\n"));
-    assert!(out.contains("v1.140.0 | 1 day ago\n"));
+    assert!(out.contains("gitlab-org/cli!4785\tchore(deps): update\t(main) <- (renovate/jwt)\n"));
+    assert!(out.contains("v1.140.0\t1d ago\n"));
 }
 
 #[test]
@@ -390,6 +412,140 @@ fn logs_handles_non_ascii_near_timestamp_boundary_without_panicking() {
     let out = String::from_utf8(res.output).unwrap();
     assert!(out.contains("first line"));
     assert!(out.contains("second line"));
+}
+
+#[test]
+fn deep_compaction_regressions_glab_k8s_html_and_make() {
+    use tokrim::transformer::build::BuildTransformer;
+    use tokrim::transformer::html::HtmlTransformer;
+    use tokrim::transformer::json::JsonTransformer;
+    use tokrim::transformer::list::ListTransformer;
+    use tokrim::transformer::markdown::MarkdownTransformer;
+
+    // 1. CommonMark inline triple-backtick code does not lock the rest of the doc in fence mode.
+    let md_raw = "```inline```\n\n\n\n### Heading\n\n_No response_\n";
+    let md_out = String::from_utf8(
+        MarkdownTransformer
+            .transform(
+                md_raw.as_bytes(),
+                &TransformContext {
+                    tool: "gh",
+                    args: &s(&["issue", "view"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(!md_out.contains("_No response_"), "got: {md_out:?}");
+
+    // 2. `glab mr list` factors shared `group/project!` prefix and drops paging banner.
+    let glab_raw = "\
+Showing 3 open merge requests on gitlab-org/cli (Page 1)\n\
+!1\tgitlab-org/cli!1\tfix one\t(main) <- (a)\n\
+!2\tgitlab-org/cli!2\tfix two\t(main) <- (b)\n\
+!3\tgitlab-org/cli!3\tfix three\t(main) <- (c)\n";
+    let glab_out = String::from_utf8(
+        ListTransformer
+            .transform(
+                glab_raw.as_bytes(),
+                &TransformContext {
+                    tool: "glab",
+                    args: &s(&["mr", "list"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(glab_out.contains("(gitlab-org/cli!)\n"), "got:\n{glab_out}");
+    assert!(!glab_out.contains("Showing 3 open"), "got:\n{glab_out}");
+    assert!(glab_out.len() < glab_raw.len(), "should shrink");
+
+    // 3. `kubectl events` normalizes Normal events while keeping Warning verbatim.
+    let ev_raw = "\
+LAST SEEN   TYPE      REASON   OBJECT        MESSAGE\n\
+1m          Normal    Pulled   pod/api-aaa   Successfully pulled image in 120ms\n\
+2m          Normal    Pulled   pod/api-bbb   Successfully pulled image in 450ms\n\
+3m          Warning   Failed   pod/api-ccc   Error: ImagePullBackOff on api-ccc\n";
+    let ev_out = String::from_utf8(
+        ListTransformer
+            .transform(
+                ev_raw.as_bytes(),
+                &TransformContext {
+                    tool: "kubectl",
+                    args: &s(&["events"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(ev_out.contains("(x2)"), "got:\n{ev_out}");
+    assert!(
+        ev_out.contains("Warning | Failed | pod/api-ccc | Error: ImagePullBackOff on api-ccc"),
+        "got:\n{ev_out}"
+    );
+
+    // 4. `gh --json` folds passing `statusCheckRollup` items while keeping failing ones.
+    let gh_json = r#"{"statusCheckRollup":[
+        {"name":"build","conclusion":"SUCCESS"},
+        {"name":"lint","conclusion":"SUCCESS"},
+        {"name":"docs","conclusion":"SKIPPED"},
+        {"name":"e2e","conclusion":"FAILURE","detailsUrl":"https://ci/1"}
+    ],"author":{"login":"alice","id":"MDQ6","is_bot":false}}"#;
+    let gh_out = String::from_utf8(
+        JsonTransformer {
+            profile: tokrim::router::JsonProfile::GitHub,
+        }
+        .transform(
+            gh_json.as_bytes(),
+            &TransformContext {
+                tool: "gh",
+                args: &s(&["pr", "view", "--json"]),
+            },
+        )
+        .output,
+    )
+    .unwrap();
+    assert!(gh_out.contains("2 passed, 1 skipped"), "got: {gh_out}");
+    assert!(gh_out.contains("FAILURE"), "got: {gh_out}");
+    assert!(!gh_out.contains("MDQ6"), "got: {gh_out}");
+
+    // 5. HTML `<dt>`/`<dd>` definition lists keep clean `: ` spacing.
+    let html = "<dl><dt><code>derive</code></dt><dd>Derive macro</dd></dl>";
+    let html_out = String::from_utf8(
+        HtmlTransformer
+            .transform(
+                html.as_bytes(),
+                &TransformContext {
+                    tool: "curl",
+                    args: &[],
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(
+        html_out.contains("`derive`\nDerive macro"),
+        "got: {html_out:?}"
+    );
+
+    // 6. `make` collapses nested passing subtests when no failure markers appear.
+    let make_raw = "test a ... ok\ntest b ... ok\ntest c ... ok\n";
+    let make_out = String::from_utf8(
+        BuildTransformer
+            .transform(
+                make_raw.as_bytes(),
+                &TransformContext {
+                    tool: "make",
+                    args: &s(&["check"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(
+        make_out.contains("(3 passing tests hidden)"),
+        "got: {make_out:?}"
+    );
 }
 
 #[test]
@@ -447,7 +603,8 @@ Untracked files:\n\
     assert!(res.compacted);
     assert!(!out.contains("use \"git add"));
     assert!(!out.contains("use \"git restore"));
-    assert!(out.contains("On branch main"));
+    assert!(out.contains("* main"));
+    assert!(out.contains("unstaged:"));
     assert!(out.contains("M src/main.rs"));
     assert!(out.contains("src/new_file.rs"));
 }
@@ -1114,10 +1271,33 @@ Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s\n";
     );
     let c_out = String::from_utf8(c_res.output).unwrap();
     assert!(
-        c_out.contains("ok: 29 passed, 2 ignored (2 suites)"),
+        c_out.contains("ok: 29 passed, 0 failed, 2 ignored (2 suites)"),
         "got: {c_out}"
     );
     assert!(c_out.contains("ok (0.04s)"), "got: {c_out}");
+
+    // Ensure passing tests that printed partial output without a trailing newline are collapsed.
+    let leak_raw = "running 1 test\npartial prompt? test stalls_ok ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n";
+    let leak_out = String::from_utf8(
+        tokrim::transformer::cargo::CargoTransformer
+            .transform(
+                leak_raw.as_bytes(),
+                &TransformContext {
+                    tool: "cargo",
+                    args: &s(&["test"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(
+        !leak_out.contains("stalls_ok"),
+        "leaked passing line: {leak_out}"
+    );
+    assert!(
+        leak_out.contains("ok: 1 passed, 0 failed"),
+        "got: {leak_out}"
+    );
 
     // 5. pytest: deduplicates identical warnings across different line numbers.
     let p_raw = "\
@@ -1189,4 +1369,339 @@ fail.test.mjs:\n\
     assert!(!h_out.contains("Copy item path"), "got: {h_out}");
     assert!(!h_out.contains("Expand description"), "got: {h_out}");
     assert!(h_out.contains("Real docs."), "got: {h_out}");
+}
+
+#[test]
+fn kubectl_gh_glab_docker_git_optimizations() {
+    use tokrim::router::JsonProfile;
+    use tokrim::transformer::json::JsonTransformer;
+    use tokrim::transformer::list::ListTransformer;
+    use tokrim::transformer::markdown::MarkdownTransformer;
+
+    // 1. kubectl get pods folds >=6 healthy Running pods, keeps unhealthy verbatim.
+    let mut pods = String::from("NAME            READY   STATUS             RESTARTS   AGE\n");
+    for i in 0..8 {
+        pods.push_str(&format!(
+            "web-{i}           1/1     Running            0          3d\n"
+        ));
+    }
+    pods.push_str("api-broken      0/1     CrashLoopBackOff   5          12m\n");
+    let kp_res = ListTransformer.transform(
+        pods.as_bytes(),
+        &TransformContext {
+            tool: "kubectl",
+            args: &s(&["get", "pods"]),
+        },
+    );
+    let kp_out = String::from_utf8(kp_res.output).unwrap();
+    assert!(kp_out.contains("api-broken"), "got: {kp_out}");
+    assert!(kp_out.contains("CrashLoopBackOff"), "got: {kp_out}");
+    assert!(
+        kp_out.contains("ok: 8 Running pods (0 restarts)"),
+        "got: {kp_out}"
+    );
+    assert!(!kp_out.contains("web-0"), "got: {kp_out}");
+
+    // 2. kubectl events groups identical rows with (xN).
+    let events = "\
+LAST SEEN   TYPE      REASON   OBJECT         MESSAGE\n\
+1m          Normal    Pulled   pod/web-0      Container image already present\n\
+2m          Normal    Pulled   pod/web-0      Container image already present\n\
+3m          Warning   Failed   pod/api-bad    Error: ImagePullBackOff\n";
+    let ke_res = ListTransformer.transform(
+        events.as_bytes(),
+        &TransformContext {
+            tool: "kubectl",
+            args: &s(&["events"]),
+        },
+    );
+    let ke_out = String::from_utf8(ke_res.output).unwrap();
+    assert!(ke_out.contains("(x2)"), "got: {ke_out}");
+    assert!(ke_out.contains("ImagePullBackOff"), "got: {ke_out}");
+
+    // 3. gh pr list omits uniform OPEN column on >=3 rows.
+    let prs = "\
+101\tfeat: add a\tfeat/a\tOPEN\t2026-12-20T10:00:00Z\n\
+102\tfix: b\tfix/b\tOPEN\t2026-12-21T10:00:00Z\n\
+103\tperf: c\tperf/c\tOPEN\t2026-12-22T10:00:00Z\n";
+    let gh_res = ListTransformer.transform(
+        prs.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["pr", "list"]),
+        },
+    );
+    let gh_out = String::from_utf8(gh_res.output).unwrap();
+    assert!(gh_out.starts_with("(3 open)\n"), "got: {gh_out}");
+    assert!(!gh_out.contains("| OPEN |"), "got: {gh_out}");
+    assert!(gh_out.contains("feat/a"));
+
+    // 4. glab relative ages compact.
+    let glab = "!1\tgroup/proj!1\tfix bug\t\tabout 2 days ago\n";
+    let gl_res = ListTransformer.transform(
+        glab.as_bytes(),
+        &TransformContext {
+            tool: "glab",
+            args: &s(&["mr", "list"]),
+        },
+    );
+    let gl_out = String::from_utf8(gl_res.output).unwrap();
+    assert!(gl_out.contains("2d ago"), "got: {gl_out}");
+
+    // 5. docker ps header-only -> `0 containers`; volume ls folds 64-hex anonymous IDs.
+    let dp_res = ListTransformer.transform(
+        b"CONTAINER ID   IMAGE   COMMAND   CREATED   STATUS   PORTS   NAMES\n",
+        &TransformContext {
+            tool: "docker",
+            args: &s(&["ps"]),
+        },
+    );
+    assert_eq!(String::from_utf8(dp_res.output).unwrap(), "0 containers\n");
+
+    let dv = format!(
+        "DRIVER    VOLUME NAME\n\
+         local     my_data\n\
+         local     {}\n\
+         local     {}\n",
+        "a".repeat(64),
+        "b".repeat(64)
+    );
+    let dv_res = ListTransformer.transform(
+        dv.as_bytes(),
+        &TransformContext {
+            tool: "docker",
+            args: &s(&["volume", "ls"]),
+        },
+    );
+    let dv_out = String::from_utf8(dv_res.output).unwrap();
+    assert!(dv_out.contains("local | my_data"), "got: {dv_out}");
+    assert!(
+        dv_out.contains("2 anonymous volume(s) (e.g. aaaaaaaaaaaa...)"),
+        "got: {dv_out}"
+    );
+
+    // 6. gh markdown strips Dependabot command checkbox menus.
+    let dep = "Real bump note.\n- [ ] `@dependabot rebase` will rebase this PR\n- [ ] `@dependabot recreate` will recreate this PR\n";
+    let dm_res = MarkdownTransformer.transform(
+        dep.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["pr", "view", "10"]),
+        },
+    );
+    let dm_out = String::from_utf8(dm_res.output).unwrap();
+    assert!(dm_out.contains("Real bump note."));
+    assert!(!dm_out.contains("@dependabot rebase"), "got: {dm_out}");
+
+    // 7. JsonProfile::GitHub strips default-false PR/repo flags & REST author_association: NONE.
+    let gh_json = r#"{"number":1,"title":"hi","draft":false,"locked":false,"archived":false,"author_association":"NONE","mergeable_state":"clean","body":"keep"}"#;
+    let gj_res = JsonTransformer {
+        profile: JsonProfile::GitHub,
+    }
+    .transform(
+        gh_json.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["api", "repos/a/b/pulls/1"]),
+        },
+    );
+    let gj_out = String::from_utf8(gj_res.output).unwrap();
+    assert!(!gj_out.contains("draft"), "got: {gj_out}");
+    assert!(!gj_out.contains("author_association"), "got: {gj_out}");
+    assert!(!gj_out.contains("mergeable_state"), "got: {gj_out}");
+    assert!(gj_out.contains("\"title\":\"hi\""), "got: {gj_out}");
+}
+
+#[test]
+fn logs_fold_vendor_stack_frames_and_drain_lite_templates_while_keeping_errors() {
+    use tokrim::transformer::logs::LogsTransformer;
+
+    let mut raw =
+        String::from("TypeError: boom in user handler\n    at myApp (src/handler.ts:42:9)\n");
+    for i in 0..6 {
+        raw.push_str(&format!(
+            "    at Router.handle (node_modules/express/lib/router.js:{i}:5)\n"
+        ));
+    }
+    raw.push_str("    at main (src/server.ts:10:1)\n");
+    for i in 1..=8 {
+        raw.push_str(&format!("INFO processed shard {i}/8 in {}ms\n", i * 10));
+    }
+    raw.push_str("ERROR failed on shard 9 in 90ms\n");
+    raw.push_str("ERROR failed on shard 10 in 100ms\n");
+    raw.push_str("ERROR failed on shard 11 in 110ms\n");
+    raw.push_str("ERROR failed on shard 12 in 120ms\n");
+
+    let res = LogsTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "pipe",
+            args: &[],
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("src/handler.ts:42:9"), "{out}");
+    assert!(out.contains("src/server.ts:10:1"), "{out}");
+    assert!(out.contains("internal/vendor frame lines folded"), "{out}");
+    assert!(!out.contains("router.js:3:5"), "{out}");
+    assert!(out.contains("INFO processed shard 1/8"), "{out}");
+    assert!(out.contains("similar lines"), "{out}");
+    assert!(out.contains("INFO processed shard 8/8"), "{out}");
+    // Error lines are NEVER collapsed by Drain-lite template dedup.
+    for n in 9..=12 {
+        assert!(out.contains(&format!("ERROR failed on shard {n}")), "{out}");
+    }
+}
+
+#[test]
+fn diff_large_multi_file_prepends_compact_file_index() {
+    use tokrim::transformer::diff::DiffTransformer;
+
+    let mut raw = String::new();
+    for i in 0..4 {
+        raw.push_str(&format!(
+            "diff --git a/src/mod_{i}.rs b/src/mod_{i}.rs\n\
+             index 1111111..2222222 100644\n\
+             --- a/src/mod_{i}.rs\n\
+             +++ b/src/mod_{i}.rs\n\
+             @@ -1,2 +1,2 @@\n"
+        ));
+        for j in 0..80 {
+            raw.push_str(&format!("+let line_{i}_{j} = \"{}\";\n", "x".repeat(55)));
+        }
+    }
+    let res = DiffTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["diff"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.starts_with("[tkr: diff index (4 files): "), "{out}");
+    assert!(out.contains("src/mod_3.rs (+80/-0)"), "{out}");
+}
+
+#[test]
+fn markdown_strips_empty_github_template_sections_outside_code_fences() {
+    let md = "\
+### Bug description
+
+Crash when input is empty.
+
+### Screenshots
+
+_No response_
+
+### Additional context
+
+N/A
+
+### Example
+
+```markdown
+### Example template
+
+_No response_
+```
+";
+    let res = MarkdownTransformer.transform(
+        md.as_bytes(),
+        &TransformContext {
+            tool: "gh",
+            args: &s(&["issue", "view", "42"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(out.contains("### Bug description"), "{out}");
+    assert!(out.contains("Crash when input is empty."), "{out}");
+    assert!(!out.contains("### Screenshots"), "{out}");
+    assert!(!out.contains("### Additional context"), "{out}");
+    assert!(
+        out.contains("```markdown\n### Example template\n\n_No response_\n```"),
+        "fenced code block must stay untouched: {out}"
+    );
+}
+
+#[test]
+fn diff_large_single_file_tightens_unchanged_context_while_keeping_all_changes() {
+    use tokrim::transformer::diff::DiffTransformer;
+
+    let mut raw = String::from(
+        "commit 1234567890abcdef1234567890abcdef12345678\nAuthor: Dev <dev@example.com>\nDate:   Fri Dec 25 10:00:00 2026 +0000\n\n    big refactor\n\ndiff --git a/src/big.rs b/src/big.rs\nindex 1111111..2222222 100644\n--- a/src/big.rs\n+++ b/src/big.rs\n",
+    );
+    for i in 0..45 {
+        raw.push_str(&format!(
+            "@@ -{l},7 +{l},7 @@ fn block_{i}()\n\
+             \x20// outer_before_{i} padding line to exceed twelve kilobytes easily\n\
+             \x20// outer_before_2_{i} second outer context line dropped on large diffs\n\
+             \x20// immediate_before_{i} kept\n\
+             -let old_{i} = 1;\n\
+             +let new_{i} = 2;\n\
+             \x20// immediate_after_{i} kept\n\
+             \x20// outer_after_{i} dropped on large diffs\n",
+            l = i * 20 + 1
+        ));
+    }
+    assert!(raw.len() > 12_288);
+
+    let res = DiffTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["show", "HEAD"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(
+        out.len() < raw.len() * 75 / 100,
+        "expected >=25% cut: {} -> {}",
+        raw.len(),
+        out.len()
+    );
+    assert!(out.contains("-let old_0 = 1;"));
+    assert!(out.contains("+let new_44 = 2;"));
+    assert!(out.contains(" // immediate_before_0 kept"));
+    assert!(out.contains(" // immediate_after_0 kept"));
+    assert!(!out.contains("outer_before_0"));
+    assert!(!out.contains("outer_after_0"));
+}
+
+#[test]
+fn diff_transformer_hard_converges_massive_multi_file_commit_under_15kb() {
+    use tokrim::transformer::diff::DiffTransformer;
+    let mut raw = String::from(
+        "commit 1234567890abcdef1234567890abcdef12345678\nAuthor: Dev <dev@example.com>\nDate: Fri Dec 26 12:00:00 2026 +0530\n\n    chore: large multi-file refactor\n\n",
+    );
+    for f in 0..40 {
+        raw.push_str(&format!(
+            "diff --git a/src/mod_{f}.rs b/src/mod_{f}.rs\n--- a/src/mod_{f}.rs\n+++ b/src/mod_{f}.rs\n@@ -1,20 +1,20 @@\n"
+        ));
+        for l in 0..24 {
+            raw.push_str(&format!(
+                "+let line_{f}_{l} = \"{}\";\n",
+                "x".repeat(if l == 3 { 600 } else { 40 })
+            ));
+        }
+    }
+    assert!(raw.len() > 45_000, "raw len={}", raw.len());
+
+    let res = DiffTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "git",
+            args: &s(&["show", "HEAD~1"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(
+        out.len() <= 9_728,
+        "expected hard-budget diff <= 9.5 KB (under ~10 KB harness cliff), got {}B",
+        out.len()
+    );
+    assert!(
+        out.contains("[tkr: diff index (40 files):"),
+        "missing diff index:\n{}",
+        &out[..out.len().min(300)]
+    );
 }

@@ -7,16 +7,14 @@ use std::path::{Path, PathBuf};
 use super::hooks;
 
 pub(super) const RULE_BLOCK: &str = "\
-- **TKR for GitHub, GitLab, Kubernetes, Docker, Git, Pytest, Cargo, JS/TS Tools & HTTP:** Prefix `gh` (`pr`, `issue`, `run`, `workflow`, `release`, `repo`, `search`, `cache`, `label`, `status`, `gist list`, `api`), `glab` (`mr`, `issue`, `ci`, `release`, `repo`, `label`, `api`), `kubectl` (`get`, `describe`, `logs`, `events`, `top`, `explain`, `rollout`, `api-resources`), `docker` (`ps`, `images`, `logs`, `inspect`, `compose logs/ps`, `info`, `stats --no-stream`), `git` (`diff`, `show`, `log`, `status`, `branch`, `stash list/show`), `pytest`, `ruff` (`check`, `format --check`), `mypy`, `pip`/`pip3` (`list`, `install`), `uv` (`sync`, `pip list/install/check`), `cargo` (`test`, `build`, `check`, `clippy`, `doc`, `bench`, `fmt --check`), `go` (`test`, `build`, `vet`, `doc`), `golangci-lint`, `terraform`/`tofu` (`plan`, `validate`, `show`, `output`), `aws`/`gcloud`/`az` (read-only JSON), `mvn`/`gradle` (`test`, `compile`, `check`, `build`, `assemble*`, `lint*`, `test*UnitTest`), `ctest`, `make`, `ninja`, `vitest`, `jest`, `playwright test`, `bun` (`test`, `run`, `build`, `audit`, `outdated`, `install`), `bunx`, `node --test`, `tsc`, `eslint`, `oxlint`, `biome`, `prettier --check`, `oxfmt --check`, `npm`/`pnpm`/`yarn` (`test`, `run`, `audit`, `outdated`, `install`), `npx`, `vite build`, `esbuild`, `next` (`build`, `lint`, `info`), `rg`, `grep`, `find`, `ls`, `tree`, `curl`, and `wget` with `tkr` instead of `rtk` or bare commands (`tkr gh ...`, `tkr cargo ...`, `tkr npm test`, `tkr npx tsc --noEmit`, `tkr oxlint`, `tkr vite build`, `tkr curl ...`). Skip `tkr` when you already filter with `--jq`, `--template`, `-o jsonpath`, or pipes (`| jq`, `| grep`), and never chain `rtk` and `tkr` together.\n\
-- **Read Web & API Output via `stdout`:** When fetching a web page or JSON API to read it, run `tkr curl -sL <url>` or `tkr wget -qO- <url>` directly to `stdout` — do **not** redirect `> file.html` (which bypasses `tkr` compaction and forces extra `grep` turns).\n\
-- **TKR Pipe for Scripts:** When a Python/Node script or command prints large raw JSON, HTML, diffs, or logs, pipe it through `| tkr pipe`.\n\
-- **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, **always `grep` or read that `.raw` file first**. Only run a new or follow-up command if the information is confirmed absent from the `.raw` file.\n";
+- **TKR Wrapper:** Prefix read-only CLI calls (`tkr gh`, `tkr glab`, `tkr git`, `tkr cargo`, `tkr go`, `tkr pytest`, `tkr kubectl`, `tkr docker`, JS/TS tests & linters, `tkr curl`, `tkr wget`) with `tkr` instead of bare commands or `rtk`. Skip when already filtering (`--jq`, `| grep`, `> file`).\n\
+- **Large Scripts:** Pipe verbose script output through `| tkr pipe`; fetch web/API text via `tkr curl -sL <url>` to `stdout`.\n\
+- **Raw-First Recovery:** Never re-run a command for uncompacted output—always `grep` or bounded-read the `.raw` path in `[tkr: ... | raw: ...]` first.\n";
 
-/// Compact rule block used when a native hook or plugin already rewrites commands automatically.
-/// Saves ~150-250 system prompt tokens per turn by omitting the 40-tool prefix list.
+/// Compact, 100% static rule block used when a native hook or plugin already rewrites
+/// commands automatically. Stays byte-identical across runs to preserve LLM prompt caches.
 pub const SLIM_RULE_BLOCK: &str = "\
-- **TKR Auto-Hook Active:** Supported commands are rewritten to `tkr` automatically. For large raw output from custom scripts, pipe through `| tkr pipe`. When fetching web/API content to read, prefer `stdout` over `> file.html`.\n\
-- **TKR Raw-First Recovery (Mandatory):** Never re-run a command to get uncompacted output. When `tkr` prints `[tkr: compacted ... | raw: /path/to/file.raw]` and a needed detail is missing from the compacted output, **always `grep` or read that `.raw` file first**. Only run a new or follow-up command if the information is confirmed absent from the `.raw` file.\n";
+- **TKR Auto-Hook Active:** Outputs auto-compact; grep/read `raw:` files instead of re-running.\n";
 
 pub(super) const HEADER: &str = "## Token-Saving CLI & Web Rules\n";
 
@@ -24,8 +22,8 @@ pub(super) const CODE_MODE_HEADER: &str = "\n## Code Mode (Max Token Efficiency)
 
 pub(super) const CODE_MODE_BLOCK: &str = "\
 - **Scripted Batching Over Multi-Turn Loops:** When inspecting, transforming, or aggregating data across multiple files, endpoints, or PRs, write a single short script (piped through `| tkr pipe` if large) that filters and prints only the distilled summary—avoid sequential round-trip tool calls.\n\
-- **Targeted Reads Only:** Search for symbols first (e.g. `rg -n`), then read only the needed line range instead of dumping entire large files.\n\
-- **Batch Independent Calls:** Issue independent file reads and shell commands in parallel in a single turn.\n\
+- **Targeted Reads Only:** Use `tkr outline <file>` before reading files over ~300 lines, or locate symbols with `rg -n` / `grep -E` first, then read only the needed line range instead of dumping entire files.\n\
+- **Batch Independent Calls:** Issue independent file reads and shell commands in parallel in a single turn, and prefer `grep -E` over multiple `cat | grep` calls.\n\
 - **Targeted Tests:** Run single test files or filtered test flags (`cargo test <name>`, `go test -run <name>`) so passing test logs don't flood context.\n";
 
 /// HTML comment tag wrapping `tkr` rules for safe in-place updates and removal.
@@ -130,7 +128,7 @@ pub(super) fn apply_agy_plugin_rules(
 }
 
 /// Atomically writes `bytes` to `path` via a sibling temp file + rename.
-pub(super) fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -289,7 +287,7 @@ pub(super) fn remove_tagged_rules_from_file(path: &Path, dry_run: bool) -> io::R
     if dry_run {
         return Ok(InitOutcome::WouldModify(path.to_path_buf()));
     }
-    fs::write(path, updated)?;
+    write_file_atomic(path, updated.as_bytes())?;
     Ok(InitOutcome::Removed(path.to_path_buf()))
 }
 
@@ -319,7 +317,7 @@ pub fn apply_tagged_section_to_file(
             next.push_str(&content[..start]);
             next.push_str(&wrapped);
             next.push_str(&content[end..]);
-            fs::write(path, next)?;
+            write_file_atomic(path, next.as_bytes())?;
             return Ok(InitOutcome::Updated(path.to_path_buf()));
         }
         if content.contains(legacy_marker) {

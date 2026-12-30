@@ -1,5 +1,241 @@
 # Changelog
 
+## [1.33.4](https://github.com/devxdh/tokrim/compare/v1.33.3...v1.33.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bench:** refresh remaining 7 tool groups on rtk 1.4.0 ([#192](https://github.com/devxdh/tokrim/issues/192)) ([6953df2](https://github.com/devxdh/tokrim/commit/6953df24bf1dc6ea8342c7636dfb35ac370872c7))
+
+## [1.33.3](https://github.com/devxdh/tokrim/compare/v1.33.2...v1.33.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bench:** fix stale cargo test targets and refresh bench reports ([#190](https://github.com/devxdh/tokrim/issues/190)) ([cd8c709](https://github.com/devxdh/tokrim/commit/cd8c7094011f086b408ec524743d83a6dc2c90b7))
+
+## [1.33.2](https://github.com/devxdh/tokrim/compare/v1.33.1...v1.33.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **agy,diff:** rescue prefixed truncation banners and cap diffs at 9kb ([#188](https://github.com/devxdh/tokrim/issues/188)) ([afbe391](https://github.com/devxdh/tokrim/commit/afbe391e03dbd6bba9cf38ad227a13a5bccae82e))
+
+## [1.33.1](https://github.com/devxdh/tokrim/compare/v1.33.0...v1.33.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **dedup,diff:** normalize volatile test paths/tids, tighten diff budget, and fix stale bench checks ([#186](https://github.com/devxdh/tokrim/issues/186)) ([0311cf2](https://github.com/devxdh/tokrim/commit/0311cf2b37e51682295874cc3cca4292b5ed6b8c))
+
+## [1.33.0](https://github.com/devxdh/tokrim/compare/v1.32.1...v1.33.0) (2026-12-26)
+
+
+### Features
+
+* **hooks:** add silent antigravity post-tool compaction, edit-invalidated dedup, and hard json/diff caps ([#184](https://github.com/devxdh/tokrim/issues/184)) ([90cd0cb](https://github.com/devxdh/tokrim/commit/90cd0cb9e46a9d668a8145fc481b17a7d46461a3))
+
+## [1.32.1](https://github.com/devxdh/tokrim/compare/v1.32.0...v1.32.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **opencode:** support opencode 2.x plugin api ([#179](https://github.com/devxdh/tokrim/issues/179)) ([979ef28](https://github.com/devxdh/tokrim/commit/979ef289bb4cacfc906e2f3c2ea2e7539311d892))
+
+## [1.32.0](https://github.com/devxdh/tokrim/compare/v1.31.2...v1.32.0) (2026-12-26)
+
+
+### Features
+
+* add diff hunk budgeting, 16kb cap, tiny-test noop skip, and TOKRIM_STATS_FILE ([#181](https://github.com/devxdh/tokrim/issues/181)) ([046baa5](https://github.com/devxdh/tokrim/commit/046baa530e0488442ba35349f45d02fb06bc2c81))
+
+## [1.31.2](https://github.com/devxdh/tokrim/compare/v1.31.1...v1.31.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* harden windows hooks, atomic init writes, doctor --fix, and bench caching ([#176](https://github.com/devxdh/tokrim/issues/176)) ([49b76d5](https://github.com/devxdh/tokrim/commit/49b76d5b7b2f36a6222af151b1173f1cfb29cd43))
+
+## [1.31.1](https://github.com/devxdh/tokrim/compare/v1.31.0...v1.31.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* improve update/init/doctor CLI UX and clarify benchmark tables ([#173](https://github.com/devxdh/tokrim/issues/173)) ([1faf8bd](https://github.com/devxdh/tokrim/commit/1faf8bdc6621b416792f3c60fba90abf7984021b))
+
+## [1.31.0](https://github.com/devxdh/tokrim/compare/v1.30.2...v1.31.0) (2026-12-25)
+
+
+### Features
+
+* harden dedup/discover/hooks and add wrapped base64 and diff context compaction ([#171](https://github.com/devxdh/tokrim/issues/171)) ([5c704de](https://github.com/devxdh/tokrim/commit/5c704dec3559c2710b0d30894b9ed93ff843ab72))
+
+## [1.30.2](https://github.com/devxdh/tokrim/compare/v1.30.1...v1.30.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **claude:** preserve PostToolUse shapes, use exec-form hooks, and skip Monitor ([#168](https://github.com/devxdh/tokrim/issues/168)) ([3d85359](https://github.com/devxdh/tokrim/commit/3d85359e74ab93de4c51e67b24bf3248972c2979))
+
+## [1.30.1](https://github.com/devxdh/tokrim/compare/v1.30.0...v1.30.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **hook:** stop auto-approving claude code commands with no allow rule ([#164](https://github.com/devxdh/tokrim/issues/164)) ([de45f18](https://github.com/devxdh/tokrim/commit/de45f185211c2dbab34edbeaa4512afdf61d738f))
+
+## [1.30.0](https://github.com/devxdh/tokrim/compare/v1.29.0...v1.30.0) (2026-12-25)
+
+
+### Features
+
+* ship static musl Linux builds, fix Codex hooks, add two-regime outlier compaction and prompt-only eval ([#165](https://github.com/devxdh/tokrim/issues/165)) ([dc1037b](https://github.com/devxdh/tokrim/commit/dc1037b6cb237d8647e79080b7bdd82e18bb4fee))
+
+## [1.29.0](https://github.com/devxdh/tokrim/compare/v1.28.0...v1.29.0) (2026-12-25)
+
+
+### Features
+
+* add multi-harness post-tool compaction, outline/map, secret redaction, and NAP eval ([#158](https://github.com/devxdh/tokrim/issues/158)) ([7fe8402](https://github.com/devxdh/tokrim/commit/7fe840295d9481d97320bf8394b8c350c31c09ca))
+
+## [1.28.0](https://github.com/devxdh/tokrim/compare/v1.27.2...v1.28.0) (2026-12-25)
+
+
+### Features
+
+* add post-tool bash compaction, offline replay, ls -R pruning, and k=3 paired USD eval ([#156](https://github.com/devxdh/tokrim/issues/156)) ([54a552b](https://github.com/devxdh/tokrim/commit/54a552b3c1d953be4550a02c40a4e029de48950f))
+
+## [1.27.2](https://github.com/devxdh/tokrim/compare/v1.27.1...v1.27.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **install:** exit cleanly after installing the binary ([#154](https://github.com/devxdh/tokrim/issues/154)) ([86a1276](https://github.com/devxdh/tokrim/commit/86a12768f5d47d8cb9d69a889ee581cc14d830ca))
+
+## [1.27.1](https://github.com/devxdh/tokrim/compare/v1.27.0...v1.27.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **hook:** compact claude code output captured in a file ([#151](https://github.com/devxdh/tokrim/issues/151)) ([13af99d](https://github.com/devxdh/tokrim/commit/13af99d71d735bf050d933bdefb1fe1cd2a6ee0f))
+
+## [1.27.0](https://github.com/devxdh/tokrim/compare/v1.26.0...v1.27.0) (2026-12-24)
+
+
+### Features
+
+* wire cargo warning signature dedup and windows code-page decoding ([#147](https://github.com/devxdh/tokrim/issues/147)) ([cca6927](https://github.com/devxdh/tokrim/commit/cca6927e713d3d119bab615e6911b3d5639f6056))
+
+## [1.26.0](https://github.com/devxdh/tokrim/compare/v1.25.0...v1.26.0) (2026-12-24)
+
+
+### Features
+
+* add gemini cli, copilot cli, openclaw, and cline hooks ([#145](https://github.com/devxdh/tokrim/issues/145)) ([6eda6fc](https://github.com/devxdh/tokrim/commit/6eda6fcd49c300f1ffb584a107e7f47b89fba83a))
+
+## [1.25.0](https://github.com/devxdh/tokrim/compare/v1.24.0...v1.25.0) (2026-12-24)
+
+
+### Features
+
+* complete phase 2-5 wiring and calm passing test spill pointers ([#143](https://github.com/devxdh/tokrim/issues/143)) ([b87751e](https://github.com/devxdh/tokrim/commit/b87751e94088a7951db8bc81752fa9b50963bca9))
+
+## [1.24.0](https://github.com/devxdh/tokrim/compare/v1.23.0...v1.24.0) (2026-12-24)
+
+
+### Features
+
+* add MIT PostToolUse, declarative TOML filters, tkr discover, and CI bench checks ([#141](https://github.com/devxdh/tokrim/issues/141)) ([0e32727](https://github.com/devxdh/tokrim/commit/0e32727b5ad38f379a13450a95773c03a99f9d2a))
+
+## [1.23.0](https://github.com/devxdh/tokrim/compare/v1.22.1...v1.23.0) (2026-12-24)
+
+
+### Features
+
+* **phase1:** add shell lexer, permission guard, content-addressed spills, and base64-elide ([#139](https://github.com/devxdh/tokrim/issues/139)) ([886de4d](https://github.com/devxdh/tokrim/commit/886de4d8adc7962b59a45056cce0f553bf8d4e30))
+
+## [1.22.1](https://github.com/devxdh/tokrim/compare/v1.22.0...v1.22.1) (2026-12-24)
+
+
+### Performance Improvements
+
+* tighten gh pr list, cargo passing line, and dedup notice + add Claude Opus report ([#137](https://github.com/devxdh/tokrim/issues/137)) ([c84101a](https://github.com/devxdh/tokrim/commit/c84101a8ea3e7850ea157ba2cf91cf3680a59271))
+
+## [1.22.0](https://github.com/devxdh/tokrim/compare/v1.21.0...v1.22.0) (2026-12-24)
+
+
+### Features
+
+* **bench:** add multi-key pool, parallel eval, auto-synced reports, and fix update spinner ([#135](https://github.com/devxdh/tokrim/issues/135)) ([b52b8ad](https://github.com/devxdh/tokrim/commit/b52b8ad1b514bc2894aef70910ab67de61c175cc))
+
+## [1.21.0](https://github.com/devxdh/tokrim/compare/v1.20.0...v1.21.0) (2026-12-24)
+
+
+### Features
+
+* add --fix flag to tkr doctor to ensure automatic fixing of broken or stale setup ([#133](https://github.com/devxdh/tokrim/issues/133)) ([61be8e1](https://github.com/devxdh/tokrim/commit/61be8e114b32448c3a41fbac0dd13d0ea3ac5636))
+
+## [1.20.0](https://github.com/devxdh/tokrim/compare/v1.19.0...v1.20.0) (2026-12-24)
+
+
+### Features
+
+* enhance ux and add tkr audit ([#131](https://github.com/devxdh/tokrim/issues/131)) ([324ea94](https://github.com/devxdh/tokrim/commit/324ea945f7d03ab315f3865d606f832739d545d5))
+
+## [1.19.0](https://github.com/devxdh/tokrim/compare/v1.18.0...v1.19.0) (2026-12-23)
+
+
+### Features
+
+* **init:** add native Pi (pi.dev) rules and tool_call extension support ([#129](https://github.com/devxdh/tokrim/issues/129)) ([5fdad29](https://github.com/devxdh/tokrim/commit/5fdad293f09caf3839ad0f1aaf0f5067d6702fb2))
+
+## [1.18.0](https://github.com/devxdh/tokrim/compare/v1.17.0...v1.18.0) (2026-12-23)
+
+
+### Features
+
+* **recall:** add lightweight tkr recall command for spilled .raw files ([#109](https://github.com/devxdh/tokrim/issues/109)) ([afd8462](https://github.com/devxdh/tokrim/commit/afd8462737988b23e350fc2e57e13fdb0dcfcd89))
+
+
+### Bug Fixes
+
+* **json:** trim heaviest inner arrays by byte weight and report paths on stderr ([#106](https://github.com/devxdh/tokrim/issues/106)) ([482ca9f](https://github.com/devxdh/tokrim/commit/482ca9fb27c25bb36089a5dbd79536973ac03184))
+
+## [1.17.0](https://github.com/devxdh/tokrim/compare/v1.16.1...v1.17.0) (2026-12-23)
+
+
+### Features
+
+* add tkr mcp ([#126](https://github.com/devxdh/tokrim/issues/126)) ([52a9505](https://github.com/devxdh/tokrim/commit/52a950587b58a4df4d151fb3d7f79a15e7340a61))
+
+## [1.16.1](https://github.com/devxdh/tokrim/compare/v1.16.0...v1.16.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **stats:** default --card to PNG output with unique filenames ([04de1be](https://github.com/devxdh/tokrim/commit/04de1bedfc804721513563a94f9143c88b264e1b))
+
+## [1.16.0](https://github.com/devxdh/tokrim/compare/v1.15.0...v1.16.0) (2026-12-23)
+
+
+### Features
+
+* add shareable svg/png savings card to tkr stats ([#123](https://github.com/devxdh/tokrim/issues/123)) ([ac9671a](https://github.com/devxdh/tokrim/commit/ac9671a00aa96fc27f353e7fe458aa6f051fdb90))
+
+## [1.15.0](https://github.com/devxdh/tokrim/compare/v1.14.3...v1.15.0) (2026-12-23)
+
+
+### Features
+
+* **dedup:** add session-scoped repeat-run unchanged and delta mode ([#120](https://github.com/devxdh/tokrim/issues/120)) ([1b4301f](https://github.com/devxdh/tokrim/commit/1b4301f6dcac05f2887fecbeb954e1d8b2aefcad))
+
+## [1.14.3](https://github.com/devxdh/tokrim/compare/v1.14.2...v1.14.3) (2026-12-23)
+
+
+### Performance Improvements
+
+* optimize kubectl, gh, glab, docker, and git compaction ([#118](https://github.com/devxdh/tokrim/issues/118)) ([843c3e8](https://github.com/devxdh/tokrim/commit/843c3e850c05259916d2cccef788ee6c757ccd3b))
+
 ## [1.14.2](https://github.com/devxdh/tokrim/compare/v1.14.1...v1.14.2) (2026-12-22)
 
 
