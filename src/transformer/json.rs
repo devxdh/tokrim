@@ -817,6 +817,22 @@ fn compact_value(val: &mut Value, profile: JsonProfile) {
                 {
                     slim_gitlab_user(user_map);
                 }
+                if profile == JsonProfile::GitLab
+                    && matches!(key.as_str(), "assignees" | "reviewers" | "approved_by")
+                    && let Value::Array(ref mut items) = child
+                {
+                    for item in items.iter_mut() {
+                        if let Value::Object(user_map) = item {
+                            if user_map.contains_key("username") {
+                                slim_gitlab_user(user_map);
+                            } else if let Some(Value::Object(nested)) = user_map.get_mut("user")
+                                && nested.contains_key("username")
+                            {
+                                slim_gitlab_user(nested);
+                            }
+                        }
+                    }
+                }
                 if profile == JsonProfile::GitHub
                     && matches!(key.as_str(), "author" | "user" | "mergedBy" | "closedBy")
                     && let Value::Object(ref mut user_map) = child
@@ -990,6 +1006,36 @@ fn is_gitlab_noise_key(key: &str) -> bool {
             | "web_url_template"
             | "http_url_to_repo"
             | "ssh_url_to_repo"
+            | "readme_url"
+            | "ci_config_path"
+            | "service_desk_address"
+            | "merge_commit_template"
+            | "squash_commit_template"
+            | "issue_branch_template"
+            | "suggestion_commit_message"
+            | "prepared_at"
+            | "state_id"
+            | "issues_access_level"
+            | "repository_access_level"
+            | "merge_requests_access_level"
+            | "forking_access_level"
+            | "wiki_access_level"
+            | "builds_access_level"
+            | "snippets_access_level"
+            | "pages_access_level"
+            | "analytics_access_level"
+            | "container_registry_access_level"
+            | "security_and_compliance_access_level"
+            | "requirements_access_level"
+            | "operations_access_level"
+            | "monitor_access_level"
+            | "environments_access_level"
+            | "feature_flags_access_level"
+            | "infrastructure_access_level"
+            | "model_experiments_access_level"
+            | "model_registry_access_level"
+            | "package_registry_access_level"
+            | "releases_access_level"
     )
 }
 
@@ -1014,7 +1060,36 @@ fn is_gitlab_default_noise(key: &str, val: &Value) -> bool {
         | "bot"
         | "has_tasks"
         | "merge_when_pipeline_succeeds"
-        | "squash" => val.as_bool() == Some(false),
+        | "squash"
+        | "archived"
+        | "empty_repo"
+        | "lfs_enabled"
+        | "request_access_enabled"
+        | "service_desk_enabled"
+        | "can_create_merge_request_in"
+        | "should_remove_source_branch"
+        | "force_remove_source_branch"
+        | "allow_collaboration"
+        | "allow_maintainer_to_push"
+        | "squash_on_merge"
+        | "subscribed"
+        | "confidential"
+        | "discussion_locked"
+        | "system"
+        | "resolvable"
+        | "resolved"
+        | "internal"
+        | "web_commit_signoff_required"
+        | "emails_disabled"
+        | "allow_merge_on_skipped_pipeline"
+        | "only_allow_merge_if_pipeline_succeeds"
+        | "only_allow_merge_if_all_discussions_are_resolved"
+        | "remove_source_branch_after_merge"
+        | "printing_merge_request_link_enabled"
+        | "autoclose_referenced_issues"
+        | "allow_failure"
+        | "warn_about_potentially_unwanted_characters"
+        | "enforce_auth_checks_on_uploads" => val.as_bool() == Some(false),
         "imported_from" => val.as_str() == Some("none"),
         _ => false,
     }

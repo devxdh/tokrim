@@ -22,11 +22,16 @@ impl Transformer for MarkdownTransformer {
                 compacted: false,
             };
         };
-        let is_gh_view = ctx.tool == "gh"
+        let is_gh_view = (ctx.tool == "gh"
             && matches!(
                 crate::router::gh_positional_subcommands(ctx.args),
                 ("issue", "view") | ("release", "view") | ("pr", "view") | ("repo", "view")
-            );
+            ))
+            || (ctx.tool == "glab"
+                && matches!(
+                    crate::router::glab_positional_subcommands(ctx.args),
+                    ("issue", "view") | ("release", "view") | ("mr", "view") | ("repo", "view")
+                ));
         let preprocessed = if is_gh_view {
             compact_gh_view_header(text)
         } else {
@@ -87,15 +92,27 @@ fn compact_gh_view_header(input: &str) -> String {
                 if v.is_empty() {
                     continue;
                 }
-                if matches!(k, "draft" | "prerelease" | "immutable") && v == "false" {
+                if matches!(
+                    k,
+                    "draft" | "prerelease" | "immutable" | "locked" | "confidential"
+                ) && v == "false"
+                {
                     continue;
                 }
                 if k == "asset" {
                     assets.push(v.to_string());
                     continue;
                 }
-                if matches!(k, "created" | "published")
-                    && v.len() >= 10
+                if matches!(
+                    k,
+                    "created"
+                        | "published"
+                        | "updated"
+                        | "merged"
+                        | "closed"
+                        | "created_at"
+                        | "updated_at"
+                ) && v.len() >= 10
                     && v.is_char_boundary(10)
                     && v.as_bytes()[4] == b'-'
                     && v.as_bytes()[7] == b'-'
