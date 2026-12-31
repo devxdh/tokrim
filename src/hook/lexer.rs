@@ -7,11 +7,13 @@
 /// Splits `cmd` on unquoted `&&`, `;`, and newline (`\n` / `\r\n`) operators into
 /// `(segment, separator, rewritable)` triples.
 ///
-/// - Harmless fd-merges (`2>&1`, `1>&2`) keep a segment rewritable.
-/// - Single pipes (`|`) or file redirects (`>`, `<`, `>>`) mark only **that** segment
+/// - Harmless fd-merges (`2>&1`, `1>&2`) and stderr discard (`2>/dev/null`) keep a segment rewritable.
+/// - Trailing/inline `|| true` and `|| :` keep earlier segments rewritable while leaving the
+///   `true` / `:` segment untouched.
+/// - Single pipes (`|`) or other file redirects (`>`, `<`, `>>`) mark only **that** segment
 ///   non-rewritable so clean sibling segments in an `&&`/`;` chain still benefit.
 /// - Returns `None` if any unsafe whole-command shell construct is present:
-///   - `||` fallback operators, heredocs (`<<`), background (`&`), subshells (`(`, `)`),
+///   - general `||` fallback operators, heredocs (`<<`), background (`&`), subshells (`(`, `)`),
 ///     command substitution (`$(...)` or backticks), line continuation (`\\\n`),
 ///     unclosed quotes, or shell control-flow blocks (`if`/`for`/`while`/`case`/`{`).
 pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str, bool)>> {
@@ -96,11 +98,22 @@ pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str, bool)>>
                     idx += 3;
                     continue;
                 }
+                if let Some(advance) = harmless_stderr_discard_advance(bytes, idx) {
+                    idx += advance;
+                    continue;
+                }
                 seg_rewritable = false;
             }
             b'|' => {
-                // Keep `||` fallback chains untouched as a whole; single pipe only skips this segment.
+                // Allow harmless `|| true` / `|| :` while keeping real fallback chains untouched.
                 if bytes.get(idx + 1) == Some(&b'|') {
+                    if is_harmless_or_true_rhs(&cmd[idx + 2..]) {
+                        parts.push((&cmd[seg_start..idx], "||", seg_rewritable));
+                        idx += 2;
+                        seg_start = idx;
+                        seg_rewritable = false;
+                        continue;
+                    }
                     return None;
                 }
                 seg_rewritable = false;
@@ -175,6 +188,48 @@ fn is_harmless_fd_merge(bytes: &[u8], idx: usize) -> bool {
         || bytes[idx + 3].is_ascii_whitespace()
         || matches!(bytes[idx + 3], b';' | b'&' | b'\n' | b'\r');
     before_ok && after_ok
+}
+
+/// Returns the byte offset past `/dev/null` when `bytes[idx]` (`>`) is part of a
+/// standalone `2>/dev/null` stderr discard redirect.
+fn harmless_stderr_discard_advance(bytes: &[u8], idx: usize) -> Option<usize> {
+    const TARGET: &[u8] = b">/dev/null";
+    if idx == 0 || bytes[idx - 1] != b'2' {
+        return None;
+    }
+    let slice = bytes.get(idx..idx + TARGET.len())?;
+    if slice != TARGET {
+        return None;
+    }
+    let before_ok = idx == 1
+        || bytes[idx - 2].is_ascii_whitespace()
+        || matches!(bytes[idx - 2], b';' | b'&' | b'|' | b'\n' | b'\r');
+    let end = idx + TARGET.len();
+    let after_ok = end == bytes.len()
+        || bytes[end].is_ascii_whitespace()
+        || matches!(bytes[end], b';' | b'&' | b'|' | b'\n' | b'\r');
+    (before_ok && after_ok).then_some(TARGET.len())
+}
+
+/// Returns `true` when the text immediately after `||` is a bare `true` or `:` no-op
+/// (terminated by EOF or a chain separator `;`, `\n`, `\r\n`, `&&`, `||`), with no
+/// extra arguments, quotes, redirects, or substitutions.
+fn is_harmless_or_true_rhs(rest: &str) -> bool {
+    let trimmed = rest.trim_start_matches([' ', '\t']);
+    let tok = if let Some(after) = trimmed.strip_prefix("true") {
+        after
+    } else if let Some(after) = trimmed.strip_prefix(':') {
+        after
+    } else {
+        return false;
+    };
+    let after_ws = tok.trim_start_matches([' ', '\t']);
+    after_ws.is_empty()
+        || after_ws.starts_with(';')
+        || after_ws.starts_with('\n')
+        || after_ws.starts_with("\r\n")
+        || after_ws.starts_with("&&")
+        || after_ws.starts_with("||")
 }
 
 fn has_shell_control_keyword(seg: &str) -> bool {

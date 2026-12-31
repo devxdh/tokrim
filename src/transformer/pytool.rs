@@ -26,6 +26,7 @@ impl Transformer for PyToolTransformer {
             "mypy" => compact_mypy(&text),
             "pip" | "pip3" => compact_pip(&text),
             "uv" => compact_uv(&text),
+            "unittest" => compact_unittest(&text),
             _ => text.to_string(),
         };
 
@@ -464,4 +465,83 @@ fn format_lines(lines: &[&str]) -> String {
     } else {
         format!("{}, +{} more", lines[..10].join(", "), lines.len() - 10)
     }
+}
+
+/// Compacts Python `unittest` output (typically written to `stderr`) while preserving
+/// 100% of `ERROR:` / `FAIL:` traceback blocks, warnings, and the `Ran N tests` summary.
+fn compact_unittest(input: &str) -> String {
+    let has_summary = input
+        .lines()
+        .any(|l| l.trim_start().starts_with("Ran ") && l.contains(" test"));
+    if !has_summary {
+        return input.to_string();
+    }
+
+    let mut out = String::with_capacity(input.len() / 2);
+    let mut in_failure_block = false;
+    let mut passed_verbose = 0usize;
+    let mut skipped_verbose = 0usize;
+
+    for raw_line in input.lines() {
+        let line = raw_line.trim_end_matches('\r').trim_end();
+        let trimmed = line.trim();
+
+        if trimmed.len() >= 10 && trimmed.bytes().all(|b| b == b'=') {
+            in_failure_block = true;
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        if trimmed.starts_with("Ran ") && trimmed.contains(" test") {
+            in_failure_block = false;
+            if passed_verbose > 0 || skipped_verbose > 0 {
+                let mut parts = Vec::new();
+                if passed_verbose > 0 {
+                    parts.push(format!("{passed_verbose} passed"));
+                }
+                if skipped_verbose > 0 {
+                    parts.push(format!("{skipped_verbose} skipped"));
+                }
+                out.push_str(&format!("unittest: {}\n", parts.join(", ")));
+                passed_verbose = 0;
+                skipped_verbose = 0;
+            }
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+
+        if in_failure_block {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+
+        // Collapse pure unittest progress dot rows (`....s..E..F`).
+        if !trimmed.is_empty()
+            && trimmed
+                .bytes()
+                .all(|b| matches!(b, b'.' | b's' | b'x' | b'u' | b'E' | b'F'))
+        {
+            continue;
+        }
+        // Collapse verbose passing/skipped test lines (`test_foo (mod.Cls.test_foo) ... ok`).
+        if trimmed.ends_with(" ... ok") && trimmed.starts_with("test") {
+            passed_verbose += 1;
+            continue;
+        }
+        if (trimmed.contains(" ... skipped") || trimmed.ends_with(" ... expected failure"))
+            && trimmed.starts_with("test")
+        {
+            skipped_verbose += 1;
+            continue;
+        }
+
+        if !trimmed.is_empty() {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+
+    collapse_blank_lines(&out)
 }

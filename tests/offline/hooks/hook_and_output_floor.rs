@@ -19,6 +19,10 @@ fn claude_hook_installs_and_removes_both_pre_and_post_tool_use() {
     assert_eq!(val["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
     assert_eq!(val["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
     assert_eq!(
+        val["hooks"]["PostToolUseFailure"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
         val["hooks"]["PreToolUse"][0]["matcher"].as_str(),
         Some("Bash|PowerShell")
     );
@@ -26,14 +30,25 @@ fn claude_hook_installs_and_removes_both_pre_and_post_tool_use() {
         val["hooks"]["PostToolUse"][0]["matcher"].as_str(),
         Some("Bash|PowerShell|mcp__.*|WebFetch")
     );
+    assert_eq!(
+        val["hooks"]["PostToolUseFailure"][0]["matcher"].as_str(),
+        Some("Edit|MultiEdit")
+    );
 
     // Second apply is idempotent.
     apply_hook(&home, AgentTarget::Claude, false).unwrap();
     let val2: Value = serde_json::from_str(&fs::read_to_string(&settings_path).unwrap()).unwrap();
     assert_eq!(val2["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
     assert_eq!(val2["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        val2["hooks"]["PostToolUseFailure"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 
-    // Remove cleans up both hooks cleanly.
+    // Remove cleans up all three hooks cleanly.
     remove_hook(&home, AgentTarget::Claude, false).unwrap();
     let val3: Value = serde_json::from_str(&fs::read_to_string(&settings_path).unwrap()).unwrap();
     assert!(
@@ -43,6 +58,11 @@ fn claude_hook_installs_and_removes_both_pre_and_post_tool_use() {
     );
     assert!(
         val3["hooks"]["PostToolUse"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    );
+    assert!(
+        val3["hooks"]["PostToolUseFailure"]
             .as_array()
             .is_none_or(Vec::is_empty)
     );
@@ -277,4 +297,137 @@ fn min_bytes_env_override_respects_floor() {
         "TOKRIM_MIN_BYTES floor produced invalid JSON: {}",
         String::from_utf8_lossy(&output.stdout)
     );
+}
+
+#[test]
+fn cli_max_bytes_flag_and_env_override_precedence() {
+    use std::process::Command;
+
+    // ~14 KB of genuinely distinct lines (no repeated template) so `LogsTransformer`
+    // does not collapse them and Tier-2 capping at `--max-bytes 9216` is directly exercised.
+    let mut raw = String::new();
+    let words = [
+        "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india",
+        "juliet", "kilo", "lima", "mike", "november", "oscar", "papa",
+    ];
+    for i in 0..240 {
+        let a = words[i % words.len()];
+        let b = words[(i * 7 + 3) % words.len()];
+        let c = words[(i * 11 + 5) % words.len()];
+        let d = words[(i * 13 + 1) % words.len()];
+        raw.push_str(&format!(
+            "entry_{i:03} {a}_{b}_{c}_{d}_{} unique_val_{}\n",
+            i * 97,
+            i * 313
+        ));
+    }
+    assert!(
+        raw.len() > 11_000 && raw.len() < 16_000,
+        "len={}",
+        raw.len()
+    );
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    let run_pipe = |extra_args: &[&str], env_max: Option<&str>| {
+        let mut cmd = Command::new(bin);
+        cmd.args(extra_args)
+            .args(["pipe", "--logs"])
+            .env("TOKRIM_NO_UPDATE_CHECK", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        if let Some(v) = env_max {
+            cmd.env("TOKRIM_MAX_BYTES", v);
+        } else {
+            cmd.env_remove("TOKRIM_MAX_BYTES");
+        }
+        let mut child = cmd.spawn().expect("spawn tkr pipe");
+        {
+            use std::io::Write;
+            child
+                .stdin
+                .as_mut()
+                .unwrap()
+                .write_all(raw.as_bytes())
+                .unwrap();
+        }
+        child.wait_with_output().unwrap()
+    };
+
+    // With `--max-bytes 9216`, output is capped near 9.2 KB + pointer.
+    let out_capped = run_pipe(&["--max-bytes", "9216"], None);
+    assert!(out_capped.status.success());
+    assert!(
+        out_capped.stdout.len() < 9_800,
+        "expected ~9.2 KB cap, got {}",
+        out_capped.stdout.len()
+    );
+    let capped_text = String::from_utf8_lossy(&out_capped.stdout);
+    assert!(capped_text.contains("raw:"), "{capped_text}");
+
+    // Explicit `TOKRIM_MAX_BYTES=20000` wins over `--max-bytes 9216`.
+    let out_env_wins = run_pipe(&["--max-bytes", "9216"], Some("20000"));
+    assert!(out_env_wins.status.success());
+    assert_eq!(out_env_wins.stdout.len(), raw.len());
+
+    // Values below 1,024 are safely ignored rather than destroying output.
+    let out_tiny = run_pipe(&["--max-bytes", "10"], None);
+    assert!(out_tiny.status.success());
+    assert_eq!(out_tiny.stdout.len(), raw.len());
+}
+
+#[test]
+fn python_module_routing_and_unittest_compaction() {
+    use tokrim::router::{self, Pipeline};
+    use tokrim::transformer::{TransformContext, Transformer, pytool::PyToolTransformer};
+
+    let py_args = vec!["-m".to_string(), "pytest".to_string(), "tests/".to_string()];
+    let (m, rest) = router::python_module_invocation("python3", &py_args).unwrap();
+    assert_eq!(m.module, "pytest");
+    assert_eq!(m.pipeline, Pipeline::Pytest);
+    assert_eq!(rest, ["tests/"]);
+    assert!(!router::python_module_should_bypass(m.module, rest));
+    assert!(router::python_module_should_bypass(
+        "pytest",
+        &["--pdb".into()]
+    ));
+
+    let unit_args = vec!["-u".to_string(), "-m".to_string(), "unittest".to_string()];
+    let (u, urest) = router::python_module_invocation("/venv/bin/python3", &unit_args).unwrap();
+    assert_eq!(u.module, "unittest");
+    assert!(urest.is_empty());
+    assert!(!router::python_module_should_bypass("unittest", urest));
+    assert!(router::python_module_should_bypass(
+        "unittest",
+        &["--help".into()]
+    ));
+
+    // Verbose unittest output collapses passing lines and dot rows, preserving FAIL blocks verbatim.
+    let mut raw = String::new();
+    for i in 0..30 {
+        raw.push_str(&format!(
+            "test_ok_{i} (tests.test_app.AppTests.test_ok_{i}) ... ok\n"
+        ));
+    }
+    raw.push_str("test_skip_1 (tests.test_app.AppTests.test_skip_1) ... skipped 'linux only'\n");
+    raw.push_str("test_bad (tests.test_app.AppTests.test_bad) ... FAIL\n\n");
+    raw.push_str("======================================================================\n");
+    raw.push_str("FAIL: test_bad (tests.test_app.AppTests.test_bad)\n");
+    raw.push_str("----------------------------------------------------------------------\n");
+    raw.push_str("AssertionError: 1 != 2\n\n");
+    raw.push_str("----------------------------------------------------------------------\n");
+    raw.push_str("Ran 32 tests in 0.041s\n\nFAILED (failures=1, skipped=1)\n");
+
+    let ctx = TransformContext {
+        tool: "unittest",
+        args: &[],
+    };
+    let res = PyToolTransformer.transform(raw.as_bytes(), &ctx);
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(out.contains("unittest: 30 passed, 1 skipped"), "{out}");
+    assert!(out.contains("AssertionError: 1 != 2"), "{out}");
+    assert!(out.contains("Ran 32 tests in 0.041s"), "{out}");
+    assert!(out.contains("FAILED (failures=1, skipped=1)"), "{out}");
+    assert!(!out.contains("test_ok_10"), "{out}");
 }

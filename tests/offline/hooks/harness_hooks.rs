@@ -321,9 +321,9 @@ fn antigravity_hook_binds_conversation_id_and_skips_tiny_noops() {
     let val: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(val["decision"], "allow");
     let expected_agy = if cfg!(windows) {
-        "tkr --hook --session conv-42 cargo test --locked 2>&1"
+        "tkr --hook --session conv-42 --max-bytes 9216 cargo test --locked 2>&1"
     } else {
-        "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=conv-42 tkr cargo test --locked 2>&1"
+        "TOKRIM_HOOK=1 TOKRIM_SESSION_ID=conv-42 tkr --max-bytes 9216 cargo test --locked 2>&1"
     };
     assert_eq!(val["overwrite"]["CommandLine"], expected_agy);
 
@@ -336,8 +336,18 @@ fn antigravity_hook_binds_conversation_id_and_skips_tiny_noops() {
     let val_ps: Value = serde_json::from_str(&stdout_ps).unwrap();
     assert_eq!(
         val_ps["overwrite"]["CommandLine"],
-        r#"tkr --hook --session conv-42 dotnet build --nologo -v q "-clp:ErrorsOnly;Summary" --no-restore"#
+        r#"tkr --hook --session conv-42 --max-bytes 9216 dotnet build --nologo -v q "-clp:ErrorsOnly;Summary" --no-restore"#
     );
+
+    // Narrow single-test `python3 -m pytest` also skips overwrite on Antigravity.
+    let (code_py, stdout_py) = run_hook_bin(
+        "antigravity",
+        r#"{"conversationId":"conv-42","toolCall":{"name":"run_command","args":{"CommandLine":"python3 -m pytest tests/test_auth.py::test_login"}}}"#,
+    );
+    assert_eq!(code_py, 0);
+    let val_py: Value = serde_json::from_str(&stdout_py).unwrap();
+    assert_eq!(val_py["decision"], "allow");
+    assert!(val_py.get("overwrite").is_none());
 
     // Ultra-short low-yield commands skip overwrite so Antigravity's ~18-token notice isn't added.
     let (code2, stdout2) = run_hook_bin(

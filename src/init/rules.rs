@@ -9,12 +9,14 @@ use super::hooks;
 pub(super) const RULE_BLOCK: &str = "\
 - **TKR Wrapper:** Prefix read-only CLI calls (`tkr gh`, `tkr glab`, `tkr git`, `tkr cargo`, `tkr go`, `tkr pytest`, `tkr kubectl`, `tkr docker`, JS/TS tests & linters, `tkr curl`, `tkr wget`) with `tkr` instead of bare commands or `rtk`. Skip when already filtering (`--jq`, `| grep`, `> file`).\n\
 - **Large Scripts:** Pipe verbose script output through `| tkr pipe`; fetch web/API text via `tkr curl -sL <url>` to `stdout`.\n\
+- **Bounded Reads:** Locate symbols with `rg -n` first; read `<= 150` lines (or `tkr outline <file>` over ~300 lines) instead of full files.\n\
 - **Raw-First Recovery:** Never re-run a command for uncompacted output—always `grep` or bounded-read the `.raw` path in `[tkr: ... | raw: ...]` first.\n";
 
 /// Compact, 100% static rule block used when a native hook or plugin already rewrites
 /// commands automatically. Stays byte-identical across runs to preserve LLM prompt caches.
 pub const SLIM_RULE_BLOCK: &str = "\
-- **TKR Auto-Hook Active:** Outputs auto-compact; grep/read `raw:` files instead of re-running.\n";
+- **TKR Auto-Hook Active:** Outputs auto-compact; grep/read `raw:` files instead of re-running.\n\
+- **Bounded Reads:** Locate symbols with `rg -n` first; read `<= 150` lines (or `tkr outline <file>` over ~300 lines) instead of full files.\n";
 
 pub(super) const HEADER: &str = "## Token-Saving CLI & Web Rules\n";
 

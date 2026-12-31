@@ -598,12 +598,251 @@ fn antigravity_post_compacts_uncovered_cmd_preserves_preamble_and_allows_logical
     );
     let _ = std::fs::remove_dir_all(tmp.parent().unwrap().parent().unwrap().parent().unwrap());
 
-    // Edit invalidation clears session shell dedup snapshots cleanly.
+    // Edit invalidation clears session shell dedup snapshots cleanly with 0 bytes on passing edits.
     let inv_payload = json!({
         "conversationId": sid_main,
-        "toolCall": { "name": "edit_file", "args": { "Path": "/repo/src/lib.rs" } }
+        "toolCall": { "name": "edit_file", "args": { "Path": "/repo/src/lib.rs" } },
+        "result": "Edited /repo/src/lib.rs successfully."
     });
-    let removed = posthook::handle_antigravity_invalidate(&inv_payload);
-    assert!(removed >= 1, "expected >=1 invalidated dedup snapshot");
+    assert!(
+        posthook::handle_antigravity_invalidate(&inv_payload).is_none(),
+        "passing edit must emit 0 extra bytes"
+    );
+    // Verify the cached snapshot really was invalidated (re-running the same command yields full output).
+    assert!(posthook::handle_antigravity_post(&payload, false).is_some());
     let _ = posthook::handle_antigravity_invalidate(&json!({ "conversationId": sid_rescue }));
+}
+
+#[test]
+fn antigravity_post_uses_9216_budget_for_filtered_overflow() {
+    let sid = format!("agy-budget-test-{:016x}", fastrand::u64(..));
+    let items: Vec<serde_json::Value> = (0..180)
+        .map(|i| {
+            json!({
+                "id": i,
+                "name": format!("row-{i}"),
+                "empty": "",
+                "nothing": null
+            })
+        })
+        .collect();
+    let big_json = serde_json::to_string_pretty(&items).unwrap();
+    assert!(
+        big_json.len() > 9_216 && big_json.len() < 16_384,
+        "len={}",
+        big_json.len()
+    );
+    let agy_result = format!("Command exited with code 0.\n\nCommand output:\n{big_json}");
+
+    // On Antigravity (9,216 B budget), an ~11 KB filtered JSON command exceeds the host budget
+    // and compacts to valid JSON under ~9.2 KB instead of hitting Antigravity's truncation cliff.
+    let agy_payload = json!({
+        "conversationId": sid,
+        "cwd": "/repo",
+        "toolCall": {
+            "name": "run_command",
+            "args": { "CommandLine": "python3 dump.py | cat" }
+        },
+        "result": agy_result
+    });
+    let agy_out = posthook::handle_antigravity_post(&agy_payload, false)
+        .expect("11 KB filtered output on Antigravity should compact under 9,216 B");
+    let agy_val: serde_json::Value = serde_json::from_str(&agy_out).unwrap();
+    let body = agy_val["overwriteResult"]
+        .as_str()
+        .unwrap()
+        .split_once("Command output:\n")
+        .unwrap()
+        .1;
+    let json_line = body.lines().next().unwrap_or("");
+    let parsed: serde_json::Value =
+        serde_json::from_str(json_line).expect("first line JSON must remain valid");
+    assert!(parsed.is_array());
+    assert!(body.len() <= 9_216, "body len={}", body.len());
+
+    // On Claude Code (16,384 B default budget), the same ~11 KB filtered command stays untouched.
+    let claude_payload = json!({
+        "session_id": sid,
+        "tool_name": "Bash",
+        "tool_input": { "command": "python3 dump.py | cat" },
+        "tool_response": { "stdout": big_json }
+    });
+    assert!(posthook::handle_claude_post(&claude_payload).is_none());
+
+    // Under 9,216 B, filtered commands on Antigravity still stay verbatim (Tier-B guard intact).
+    let small_json = serde_json::to_string_pretty(&items[..60]).unwrap();
+    assert!(small_json.len() > 4_096 && small_json.len() < 9_216);
+    let small_agy_payload = json!({
+        "conversationId": format!("{sid}-small"),
+        "cwd": "/repo",
+        "toolCall": {
+            "name": "run_command",
+            "args": { "CommandLine": "python3 dump.py | cat" }
+        },
+        "result": format!("Command exited with code 0.\n\nCommand output:\n{small_json}")
+    });
+    assert!(posthook::handle_antigravity_post(&small_agy_payload, false).is_none());
+}
+
+#[test]
+fn edit_rescue_zero_bytes_on_success_and_rescues_mismatches() {
+    use tokrim::edit_rescue;
+
+    let tmp = std::env::temp_dir().join(format!("tkr-edit-rescue-{:016x}", fastrand::u64(..)));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let src_file = tmp.join("sample.rs");
+    let mut file_body = String::new();
+    for i in 1..=40 {
+        file_body.push_str(&format!("fn helper_{i}() -> usize {{ {i} }}\n"));
+    }
+    file_body.push_str("    fn target_fn(alpha: &str, beta: usize) -> bool {\n");
+    file_body.push_str("        let token = \"ghp_abcdefghijklmnopqrstuvwxyz123456\";\n");
+    file_body.push_str("        alpha.len() > beta && !token.is_empty()\n");
+    file_body.push_str("    }\n");
+    for i in 41..=70 {
+        file_body.push_str(&format!("fn tail_{i}() -> usize {{ {i} }}\n"));
+    }
+    std::fs::write(&src_file, &file_body).unwrap();
+
+    // 1. Passing edit (Antigravity): 0 extra bytes.
+    let pass_agy = json!({
+        "conversationId": "rescue-pass",
+        "toolCall": {
+            "name": "edit_file",
+            "args": {
+                "Path": src_file,
+                "Target": "fn target_fn(alpha: &str, beta: usize) -> bool {"
+            }
+        },
+        "result": "Successfully edited file."
+    });
+    assert!(posthook::handle_antigravity_invalidate(&pass_agy).is_none());
+
+    // 2. Non-edit tool (`write_file`) never triggers rescue even with error text.
+    let write_agy = json!({
+        "conversationId": "rescue-write",
+        "toolCall": {
+            "name": "write_file",
+            "args": { "Path": src_file, "Target": "target content not found" }
+        },
+        "result": "Error: target content not found"
+    });
+    assert!(posthook::handle_antigravity_invalidate(&write_agy).is_none());
+
+    // 3. Antigravity indentation mismatch triggers verbatim +-15 line rescue with secret redaction.
+    let fail_agy = json!({
+        "conversationId": "rescue-fail",
+        "toolCall": {
+            "name": "edit_file",
+            "args": {
+                "Path": src_file,
+                "Target": "fn target_fn(alpha: &str, beta: usize) -> bool {\n    alpha.len() > beta"
+            }
+        },
+        "result": "Error: target content not found in file"
+    });
+    let agy_raw = posthook::handle_antigravity_invalidate(&fail_agy).expect("should rescue edit");
+    let agy_val: serde_json::Value = serde_json::from_str(&agy_raw).unwrap();
+    let overwritten = agy_val["overwriteResult"].as_str().unwrap();
+    assert!(
+        overwritten.contains("[tkr edit-rescue: closest lines in sample.rs on disk]"),
+        "{overwritten}"
+    );
+    assert!(
+        overwritten.contains("41:     fn target_fn(alpha: &str, beta: usize) -> bool {"),
+        "{overwritten}"
+    );
+    assert!(
+        overwritten.contains("[REDACTED:GITHUB_TOKEN]"),
+        "secret on disk must be redacted:\n{overwritten}"
+    );
+    assert!(!overwritten.contains("ghp_abcd"));
+    // +-15 lines around L41..L44 stays bounded (includes L26..L59, not L1 or L70).
+    assert!(overwritten.contains("26: fn helper_26()"), "{overwritten}");
+    assert!(!overwritten.contains("1: fn helper_1()"), "{overwritten}");
+
+    // 3b. Empty `result` must fall back to `error` (matches real Antigravity error payloads).
+    let fail_agy_empty_res = json!({
+        "conversationId": "rescue-fail-empty",
+        "toolCall": {
+            "name": "edit_file",
+            "args": {
+                "Path": src_file,
+                "Target": "fn target_fn(alpha: &str, beta: usize) -> bool {\n    alpha.len() > beta"
+            }
+        },
+        "result": "",
+        "error": "no edits were applied; fix these and send all the edits again:\n- edit 1: target content not found in the file; the Target must exactly match existing file text"
+    });
+    let agy_err_raw = posthook::handle_antigravity_invalidate(&fail_agy_empty_res)
+        .expect("empty result must fall back to error field");
+    let agy_err_val: serde_json::Value = serde_json::from_str(&agy_err_raw).unwrap();
+    let agy_err_over = agy_err_val["overwriteResult"].as_str().unwrap();
+    assert!(agy_err_over.contains("target_fn"), "{agy_err_over}");
+    assert!(
+        agy_err_over.contains("no edits were applied"),
+        "{agy_err_over}"
+    );
+
+    // 4. Claude Code `PostToolUseFailure` emits `additionalContext` on mismatch, `None` on non-Edit.
+    let fail_claude = json!({
+        "tool_name": "Edit",
+        "tool_input": {
+            "file_path": src_file,
+            "old_string": "fn target_fn(alpha: &str, beta: usize) -> bool {\nlet token = \"nope\";"
+        },
+        "error": "old_string not found in file"
+    });
+    let claude_raw =
+        posthook::handle_claude_post_failure(&fail_claude).expect("should rescue Claude Edit");
+    let claude_val: serde_json::Value = serde_json::from_str(&claude_raw).unwrap();
+    assert_eq!(
+        claude_val["hookSpecificOutput"]["hookEventName"],
+        "PostToolUseFailure"
+    );
+    let ctx = claude_val["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(ctx.contains("target_fn"), "{ctx}");
+    assert!(ctx.contains("[REDACTED:GITHUB_TOKEN]"), "{ctx}");
+
+    let non_edit_claude = json!({
+        "tool_name": "Read",
+        "tool_input": { "file_path": src_file },
+        "error": "old_string not found"
+    });
+    assert!(posthook::handle_claude_post_failure(&non_edit_claude).is_none());
+
+    // 5. `Edits` batch skips targets that match verbatim and rescues only the broken one.
+    let batch_targets = edit_rescue::extract_edit_targets(&json!({
+        "Edits": [
+            { "Target": "fn helper_5() -> usize { 5 }" },
+            { "Target": "fn tail_65() -> usize { 999 }" }
+        ]
+    }));
+    let batch_rescue = edit_rescue::build_edit_rescue(&src_file, &batch_targets, 3_500)
+        .expect("broken item in batch should rescue");
+    assert!(batch_rescue.contains("fn tail_65()"), "{batch_rescue}");
+    assert!(!batch_rescue.contains("5: fn helper_5()"), "{batch_rescue}");
+
+    // 6. Fail open on binary/non-UTF-8, missing file, and huge multibyte line without panic.
+    let bin_file = tmp.join("blob.bin");
+    std::fs::write(&bin_file, [0xff, 0xfe, 0x00, 0x80]).unwrap();
+    assert!(edit_rescue::build_edit_rescue(&bin_file, &["foo".to_string()], 3_500).is_none());
+    assert!(
+        edit_rescue::build_edit_rescue(&tmp.join("missing.rs"), &["foo".to_string()], 3_500)
+            .is_none()
+    );
+    let utf8_file = tmp.join("utf8.txt");
+    let wide = format!("let prefix_marker = \"{}\";\n", "é".repeat(200));
+    std::fs::write(&utf8_file, &wide).unwrap();
+    let utf8_rescue = edit_rescue::build_edit_rescue(
+        &utf8_file,
+        &["let prefix_marker = \"missing\";".to_string()],
+        3_500,
+    )
+    .expect("should handle multibyte UTF-8 line without panic");
+    assert!(utf8_rescue.contains("..."), "{utf8_rescue}");
+
+    let _ = std::fs::remove_dir_all(&tmp);
 }

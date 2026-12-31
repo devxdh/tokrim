@@ -311,6 +311,31 @@ fn init_hook_installs_agy_plugin_and_merges_claude_settings_safely() {
         InitOutcome::AlreadyPresent(settings_path)
     );
 
+    // Both slim (hook-installed) and full (rules-only) default installs include the compact
+    // bounded-read rule without requiring `--code-mode`.
+    use tokrim::init::apply_to_target;
+    apply_to_target(&tmp, AgentTarget::Claude, false).unwrap();
+    let claude_md = fs::read_to_string(tmp.join(".claude/CLAUDE.md")).unwrap();
+    assert!(claude_md.contains("TKR Auto-Hook Active"), "{claude_md}");
+    assert!(claude_md.contains("Bounded Reads"), "{claude_md}");
+    assert!(claude_md.contains("rg -n"), "{claude_md}");
+    assert!(claude_md.contains("tkr outline"), "{claude_md}");
+    assert!(
+        !claude_md.contains("Code Mode"),
+        "default init must not include full Code Mode:\n{claude_md}"
+    );
+    assert!(
+        claude_md.len() < 360,
+        "default slim rules block should stay compact (~50 tokens), got {} B:\n{claude_md}",
+        claude_md.len()
+    );
+
+    apply_to_target(&tmp, AgentTarget::Cursor, false).unwrap();
+    let cursor_mdc = fs::read_to_string(tmp.join(".cursor/rules/tokrim.mdc")).unwrap();
+    assert!(cursor_mdc.contains("Bounded Reads"), "{cursor_mdc}");
+    assert!(cursor_mdc.contains("rg -n"), "{cursor_mdc}");
+    assert!(!cursor_mdc.contains("Code Mode"), "{cursor_mdc}");
+
     let _ = fs::remove_dir_all(&tmp);
 }
 

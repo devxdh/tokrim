@@ -7,12 +7,49 @@
 //!
 //! Expired `.raw` files (older than 24 hours) are pruned automatically on write.
 
+use std::cell::Cell;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
+
+/// Default inline output byte budget for harnesses with ~24 KB truncation limits (Claude Code, Codex).
+pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 16_384;
+
+/// Tighter inline output byte budget for Antigravity (~10 KB host truncation cliff).
+pub const AGY_MAX_OUTPUT_BYTES: usize = 9_216;
+
+const MIN_CLI_MAX_OUTPUT_BYTES: usize = 1_024;
+
+static CLI_MAX_OUTPUT_BYTES: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static SCOPED_MAX_OUTPUT_BYTES: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Sets the process-wide output byte budget from `--max-bytes <n>` (values below 1 KB are ignored).
+/// Explicit `TOKRIM_MAX_BYTES` env overrides still take precedence.
+pub fn set_cli_max_output_bytes(bytes: usize) {
+    if bytes >= MIN_CLI_MAX_OUTPUT_BYTES {
+        CLI_MAX_OUTPUT_BYTES.store(bytes, Ordering::Relaxed);
+    }
+}
+
+/// Runs `f` with a thread-local output byte budget override (honoring explicit `TOKRIM_MAX_BYTES`).
+pub fn with_max_output_bytes<R>(budget: usize, f: impl FnOnce() -> R) -> R {
+    struct ResetGuard(Option<usize>);
+    impl Drop for ResetGuard {
+        fn drop(&mut self) {
+            SCOPED_MAX_OUTPUT_BYTES.with(|c| c.set(self.0));
+        }
+    }
+    let prev = SCOPED_MAX_OUTPUT_BYTES.with(|c| c.replace(Some(budget)));
+    let _guard = ResetGuard(prev);
+    f()
+}
 
 /// Settings controlling when `tkr` writes `.raw` files and caps oversized outputs.
 #[derive(Debug, Clone)]
@@ -34,12 +71,23 @@ pub struct SpillConfig {
     pub cap_utf8_on_overflow: bool,
 }
 
-/// Resolves the output byte budget from `TOKRIM_MAX_BYTES` (default `16_384`).
+/// Resolves the output byte budget: explicit `TOKRIM_MAX_BYTES` env override, then
+/// thread-local host budget (from `PostToolUse`), then `--max-bytes`, else `16_384`.
 pub fn default_max_output_bytes() -> usize {
-    std::env::var("TOKRIM_MAX_BYTES")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(16_384)
+    if let Ok(v) = std::env::var("TOKRIM_MAX_BYTES")
+        && let Ok(parsed) = v.parse::<usize>()
+    {
+        return parsed;
+    }
+    if let Some(scoped) = SCOPED_MAX_OUTPUT_BYTES.with(Cell::get) {
+        return scoped;
+    }
+    let cli = CLI_MAX_OUTPUT_BYTES.load(Ordering::Relaxed);
+    if cli > 0 {
+        cli
+    } else {
+        DEFAULT_MAX_OUTPUT_BYTES
+    }
 }
 
 impl Default for SpillConfig {

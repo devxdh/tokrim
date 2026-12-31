@@ -61,6 +61,24 @@ fn main() {
                 }
                 arg_idx += 1;
             }
+            "--max-bytes" => {
+                if let Some(val) = raw_argv.get(arg_idx + 1)
+                    && let Ok(n) = val.parse::<usize>()
+                {
+                    tokrim::spill::set_cli_max_output_bytes(n);
+                    arg_idx += 2;
+                } else {
+                    break;
+                }
+            }
+            s if s.starts_with("--max-bytes=") => {
+                if let Some(val) = s.strip_prefix("--max-bytes=")
+                    && let Ok(n) = val.parse::<usize>()
+                {
+                    tokrim::spill::set_cli_max_output_bytes(n);
+                }
+                arg_idx += 1;
+            }
             _ => break,
         }
     }
@@ -118,7 +136,19 @@ fn main() {
     }
 
     let Some((tool, args)) = router::parse_invocation(&argv) else {
-        // Fallback: dispatch to matching declarative TOML filter (embedded, user, or trusted project).
+        // Fallback 1: `python` / `python3 [-u|-B] -m <pytest|mypy|ruff|unittest>`.
+        if let Some(cmd_name) = argv.get(1)
+            && let Some((py_mod, mod_args)) = router::python_module_invocation(cmd_name, &argv[2..])
+        {
+            exit(run_python_module_proxy(
+                cmd_name,
+                &argv[2..],
+                py_mod,
+                mod_args,
+            ));
+        }
+
+        // Fallback 2: dispatch to matching declarative TOML filter (embedded, user, or trusted project).
         if let Some(cmd_name) = argv.get(1)
             && !cmd_name.starts_with('-')
         {
@@ -313,6 +343,137 @@ fn run_pipe(args: &[String]) -> i32 {
         return 1;
     }
     0
+}
+
+/// Runs `python`/`python3 [-u|-B] -m <pytest|mypy|ruff|unittest>` while preserving
+/// the caller's exact Python interpreter (including explicit virtualenv paths).
+fn run_python_module_proxy(
+    cmd_name: &str,
+    args: &[String],
+    py_mod: router::PythonModule,
+    mod_args: &[String],
+) -> i32 {
+    let explicit_path = std::path::Path::new(cmd_name);
+    let upstream = if cmd_name.contains(['/', '\\']) {
+        if runner::is_executable(explicit_path) {
+            explicit_path.to_path_buf()
+        } else {
+            eprintln!("tkr: upstream binary '{cmd_name}' not found");
+            return 127;
+        }
+    } else if let Some(found) = runner::find_upstream_binary(cmd_name) {
+        found
+    } else {
+        eprintln!("tkr: upstream binary '{cmd_name}' not found in PATH");
+        return 127;
+    };
+
+    if runner::stdout_is_user_redirect()
+        || router::python_module_should_bypass(py_mod.module, mod_args)
+    {
+        return match runner::execute_passthrough(&upstream, args) {
+            Ok(status) => exit_code_from_status(status),
+            Err(e) => {
+                eprintln!("tkr: failed to execute '{}': {}", upstream.display(), e);
+                1
+            }
+        };
+    }
+
+    let exec = match runner::execute_and_capture_both(&upstream, args) {
+        Ok(out) => out,
+        Err(e) => {
+            eprintln!("tkr: failed to execute '{}': {}", upstream.display(), e);
+            return 1;
+        }
+    };
+
+    let exit_code = exit_code_from_status(exec.status);
+    let mut total_raw = 0usize;
+    let mut total_out = 0usize;
+
+    let (out_bytes, out_spilled) = if !exec.stdout_streamed {
+        total_raw += exec.stdout.len();
+        apply_pipeline_core(py_mod.pipeline, py_mod.module, mod_args, exec.stdout)
+    } else {
+        (Vec::new(), false)
+    };
+    let (err_bytes, err_spilled) = if !exec.stderr_streamed {
+        total_raw += exec.stderr.len();
+        apply_pipeline_core(py_mod.pipeline, py_mod.module, mod_args, exec.stderr)
+    } else {
+        (Vec::new(), false)
+    };
+    let any_spilled = out_spilled || err_spilled;
+
+    let mut dedup_replaced = false;
+    if !exec.stdout_streamed
+        && !exec.stderr_streamed
+        && dedup::is_eligible_pipeline(py_mod.pipeline)
+        && let Some(dcfg) = dedup::DedupConfig::from_env()
+    {
+        let cwd = std::env::current_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        match dedup::apply_dedup(
+            &dcfg,
+            &dedup::DedupInput {
+                cwd: &cwd,
+                tool: py_mod.module,
+                args: mod_args,
+                exit_code,
+                raw_bytes: total_raw,
+                compacted_stdout: &out_bytes,
+                compacted_stderr: &err_bytes,
+            },
+        ) {
+            dedup::DedupOutcome::Full => {}
+            dedup::DedupOutcome::Unchanged { message } | dedup::DedupOutcome::Delta { message } => {
+                total_out = message.len();
+                if let Err(e) = io::stdout().write_all(message.as_bytes())
+                    && e.kind() != io::ErrorKind::BrokenPipe
+                {
+                    eprintln!("tkr: failed to write stdout: {}", e);
+                    return 1;
+                }
+                dedup_replaced = true;
+            }
+        }
+    }
+
+    if !dedup_replaced {
+        if !exec.stdout_streamed {
+            total_out += out_bytes.len();
+            if let Err(e) = io::stdout().write_all(&out_bytes)
+                && e.kind() != io::ErrorKind::BrokenPipe
+            {
+                eprintln!("tkr: failed to write stdout: {}", e);
+                return 1;
+            }
+        }
+        if !exec.stderr_streamed {
+            total_out += err_bytes.len();
+            if let Err(e) = io::stderr().write_all(&err_bytes)
+                && e.kind() != io::ErrorKind::BrokenPipe
+            {
+                eprintln!("tkr: failed to write stderr: {}", e);
+                return 1;
+            }
+        }
+    }
+
+    if total_raw > 0 || !exec.stdout_streamed || !exec.stderr_streamed {
+        let _ = stats::record_run_to_path(
+            &stats::default_stats_path(),
+            py_mod.module,
+            total_raw,
+            total_out,
+            any_spilled,
+        );
+    }
+
+    update::check_and_notify(true);
+    exit_code
 }
 
 /// Wraps an upstream `gh`, `curl`, or `wget` command: passes through when bypassed
@@ -711,6 +872,7 @@ fn print_help() {
          Options:\n  \
            --hook           Bypass regular-file stdout check (for non-POSIX hooks like PowerShell)\n  \
            --session <id>   Bind session ID for repeat-run dedup\n  \
+           --max-bytes <n>  Override inline output byte budget (default 16384; env TOKRIM_MAX_BYTES wins)\n  \
            -h, --help       Print help\n  \
            -V, --version    Print version",
         env!("CARGO_PKG_VERSION")
