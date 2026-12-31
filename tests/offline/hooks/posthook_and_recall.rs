@@ -222,6 +222,55 @@ fn secret_redactor_masks_tokens_and_pem_keys_without_false_positives() {
 }
 
 #[test]
+fn bearer_redaction_handles_scheme_case_and_small_pipeline_outputs() {
+    use tokrim::router::Pipeline;
+    use tokrim::transformer::apply_pipeline_with_pointer;
+    use tokrim::transformer::redact::redact_secrets_always;
+
+    let token = "aaaaaaaaaaaaaaaaaaaa";
+    for scheme in ["Bearer", "BEARER", "bEaReR"] {
+        let line = format!("Authorization: {scheme} {token}\n");
+
+        let redacted = redact_secrets_always(&line);
+        assert!(
+            redacted.contains("[REDACTED:BEARER_TOKEN]"),
+            "{scheme} not redacted: {redacted}"
+        );
+        assert!(
+            !redacted.contains(token),
+            "{scheme} token leaked: {redacted}"
+        );
+
+        // Small inputs hit the low-ROI raw fallback; the redaction must survive it.
+        let out =
+            apply_pipeline_with_pointer(Pipeline::Logs, "pipe", &[], line.clone().into_bytes());
+        let out = String::from_utf8(out.bytes).expect("valid utf8");
+        assert!(
+            out.contains("[REDACTED:BEARER_TOKEN]"),
+            "pipeline lost {scheme} redaction: {out:?}"
+        );
+        assert!(
+            !out.contains(token),
+            "pipeline leaked {scheme} token: {out:?}"
+        );
+    }
+
+    // Small Pipeline::Json(_) payload with an unterminated PEM key must remain valid JSON.
+    let raw_json = r#"{"msg":"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAtruncated"}"#;
+    let json_out = apply_pipeline_with_pointer(
+        Pipeline::Json(tokrim::router::JsonProfile::Generic),
+        "pipe",
+        &[],
+        raw_json.as_bytes().to_vec(),
+    );
+    assert!(
+        serde_json::from_slice::<serde_json::Value>(&json_out.bytes).is_ok(),
+        "low-ROI redaction produced invalid JSON: {}",
+        String::from_utf8_lossy(&json_out.bytes)
+    );
+}
+
+#[test]
 fn multi_harness_posthook_adapters_emit_exact_contracts() {
     let noisy_log = "INFO repeating progress line\n".repeat(300);
     let noisy_mcp = json!({

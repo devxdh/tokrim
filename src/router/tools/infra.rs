@@ -204,7 +204,7 @@ pub(in crate::router) fn az_should_bypass(args: &[String]) -> bool {
         )
     });
     let has_readonly_verb = positionals.iter().any(|p| matches!(*p, "list" | "show"));
-    !(has_readonly_verb && !has_mutating)
+    !has_readonly_verb || has_mutating
 }
 
 /// Returns true when `mvn`/`mvnw` should bypass compaction.

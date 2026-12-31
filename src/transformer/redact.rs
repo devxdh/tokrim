@@ -61,10 +61,11 @@ fn might_contain_secret(s: &str) -> bool {
         "xoxr-",
         "xoxs-",
         "npm_",
-        "Bearer ",
-        "bearer ",
     ];
     TRIGGERS.iter().any(|t| s.contains(t))
+        || s.as_bytes()
+            .windows(b"bearer ".len())
+            .any(|w| w.eq_ignore_ascii_case(b"bearer "))
 }
 
 /// Replaces `-----BEGIN ... PRIVATE KEY----- ... -----END ... PRIVATE KEY-----` blocks
