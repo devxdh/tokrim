@@ -13,6 +13,7 @@ pub mod audit;
 pub mod completions;
 pub mod dedup;
 pub mod discover;
+pub mod edit_rescue;
 pub mod filters;
 pub mod hook;
 pub mod init;

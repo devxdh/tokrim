@@ -22,7 +22,7 @@ pub mod permissions;
 pub fn run_hook(args: &[String]) -> i32 {
     let Some(target) = args.first().map(String::as_str) else {
         eprintln!(
-            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|cursor|codex|gemini|copilot|cline>"
+            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|post|post-failure|cursor|codex|gemini|copilot|cline>"
         );
         return 2;
     };
@@ -54,12 +54,20 @@ pub fn run_hook(args: &[String]) -> i32 {
             }
         }
         "agy-post-invalidate" => {
-            crate::posthook::handle_antigravity_invalidate(&val);
-            println!("{{}}");
+            if let Some(out) = crate::posthook::handle_antigravity_invalidate(&val) {
+                println!("{out}");
+            } else {
+                println!("{{}}");
+            }
         }
         "claude" => handle_claude(&val),
         "post" | "claude-post" => {
             if let Some(out) = crate::posthook::handle_claude_post_with_stats(&val) {
+                println!("{out}");
+            }
+        }
+        "post-failure" | "claude-post-failure" => {
+            if let Some(out) = crate::posthook::handle_claude_post_failure(&val) {
                 println!("{out}");
             }
         }
@@ -90,7 +98,7 @@ pub fn run_hook(args: &[String]) -> i32 {
         "cline" => handle_cline(&val),
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
+                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-failure, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
                 other
             );
             return 2;
@@ -138,7 +146,8 @@ fn handle_antigravity(val: &Value) {
 
     if let Some(original) = cmd
         && !is_tiny_antigravity_noop(original)
-        && let Some(rewritten) = rewrite_for_hook(original, val, true)
+        && let Some(rewritten) =
+            rewrite_for_hook_with_extra_flags(original, val, true, "--max-bytes 9216")
     {
         let out = json!({
             "decision": "allow",
@@ -233,6 +242,22 @@ fn is_narrow_single_test(words: &[&str]) -> bool {
             })
         }
         ["pytest", rest @ ..] => {
+            !rest
+                .iter()
+                .any(|w| matches!(*w, "-vv" | "-s" | "--capture=no"))
+                && rest
+                    .iter()
+                    .any(|w| !w.starts_with('-') && w.contains("::test_"))
+        }
+        [py, "-m", "pytest", rest @ ..] if router::is_python_binary(py) => {
+            !rest
+                .iter()
+                .any(|w| matches!(*w, "-vv" | "-s" | "--capture=no"))
+                && rest
+                    .iter()
+                    .any(|w| !w.starts_with('-') && w.contains("::test_"))
+        }
+        [py, "-u" | "-B", "-m", "pytest", rest @ ..] if router::is_python_binary(py) => {
             !rest
                 .iter()
                 .any(|w| matches!(*w, "-vv" | "-s" | "--capture=no"))
@@ -374,10 +399,27 @@ fn uses_cli_hook_flags(val: &Value, allow_windows_default: bool) -> bool {
 /// Rewrites `original` using cross-platform `--hook` flags for PowerShell/Windows shells,
 /// or POSIX `TOKRIM_HOOK=1` env prefixes elsewhere.
 fn rewrite_for_hook(original: &str, val: &Value, allow_windows_default: bool) -> Option<String> {
+    rewrite_for_hook_with_extra_flags(original, val, allow_windows_default, "")
+}
+
+/// Like [`rewrite_for_hook`], appending extra `tkr` CLI flags (such as `--max-bytes 9216`)
+/// right after `tkr` (cross-platform on both POSIX and Windows/PowerShell).
+fn rewrite_for_hook_with_extra_flags(
+    original: &str,
+    val: &Value,
+    allow_windows_default: bool,
+    extra_tkr_flags: &str,
+) -> Option<String> {
     if uses_cli_hook_flags(val, allow_windows_default) {
-        rewrite_command_with_tkr_flags(original, &hook_cli_flags(val))
+        let base = hook_cli_flags(val);
+        let flags = if extra_tkr_flags.is_empty() {
+            base
+        } else {
+            format!("{base} {extra_tkr_flags}")
+        };
+        rewrite_command_with_tkr_flags(original, &flags)
     } else {
-        rewrite_command_with_env(original, &hook_env_prefix(val))
+        rewrite_command_inner(original, &hook_env_prefix(val), extra_tkr_flags)
     }
 }
 
@@ -600,11 +642,11 @@ fn rewrite_single_command(trimmed: &str, tkr_flags: &str) -> Option<String> {
         }
     }
     let env_tokens = &tokens[..env_end];
-    // Strip harmless fd-merge tokens (`2>&1`, `1>&2`) before tool allowlist/bypass checks;
-    // the original text (including `2>&1`) is preserved verbatim in the rewritten command.
+    // Strip harmless fd-merge tokens (`2>&1`, `1>&2`) and stderr discard (`2>/dev/null`)
+    // before tool allowlist/bypass checks; the original text is preserved verbatim.
     let cmd_tokens: Vec<String> = tokens[env_end..]
         .iter()
-        .filter(|t| !matches!(t.as_str(), "2>&1" | "1>&2"))
+        .filter(|t| !matches!(t.as_str(), "2>&1" | "1>&2" | "2>/dev/null"))
         .cloned()
         .collect();
     let first = cmd_tokens.first()?.as_str();
@@ -627,21 +669,29 @@ fn rewrite_single_command(trimmed: &str, tkr_flags: &str) -> Option<String> {
     let tool = TargetTool::from_name(tool_str);
 
     if tool == TargetTool::Unknown {
-        let skip_flag = tool_args
-            .iter()
-            .any(|a| matches!(a.as_str(), "--help" | "-h" | "--version" | "-V"));
-        if skip_flag {
-            return None;
-        }
-        let cwd = std::env::current_dir().ok();
-        let active = crate::filters::load_active_filters(cwd.as_deref());
-        let cmd_line = if tool_args.is_empty() {
-            tool_str.to_string()
+        // Allow `python` / `python3 [-u|-B] -m <pytest|mypy|ruff|unittest>` without
+        // claiming generic `python` scripts in `PRIMARY_BINARIES`.
+        if let Some((py_mod, mod_args)) = router::python_module_invocation(tool_str, tool_args) {
+            if router::python_module_should_bypass(py_mod.module, mod_args) {
+                return None;
+            }
         } else {
-            format!("{tool_str} {}", tool_args.join(" "))
-        };
-        if !active.iter().any(|f| f.matches(&cmd_line)) {
-            return None;
+            let skip_flag = tool_args
+                .iter()
+                .any(|a| matches!(a.as_str(), "--help" | "-h" | "--version" | "-V"));
+            if skip_flag {
+                return None;
+            }
+            let cwd = std::env::current_dir().ok();
+            let active = crate::filters::load_active_filters(cwd.as_deref());
+            let cmd_line = if tool_args.is_empty() {
+                tool_str.to_string()
+            } else {
+                format!("{tool_str} {}", tool_args.join(" "))
+            };
+            if !active.iter().any(|f| f.matches(&cmd_line)) {
+                return None;
+            }
         }
     } else if router::should_bypass(tool, tool_args) {
         return None;
