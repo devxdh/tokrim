@@ -382,6 +382,91 @@ pub fn parse_invocation(argv: &[String]) -> Option<(TargetTool, Vec<String>)> {
     }
 }
 
+/// Recognized `python -m <module>` invocation (kept out of `PRIMARY_BINARIES` so `tkr`
+/// never claims generic `python`/`python3` scripts in completions or `rtk` coexistence).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PythonModule {
+    pub module: &'static str,
+    pub pipeline: Pipeline,
+    pub dual_stream: bool,
+}
+
+/// Returns `true` when `name` refers to a `python` or `python3` executable.
+pub fn is_python_binary(name: &str) -> bool {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let lower = base.to_ascii_lowercase();
+    let trimmed = lower
+        .strip_suffix(".exe")
+        .or_else(|| lower.strip_suffix(".cmd"))
+        .or_else(|| lower.strip_suffix(".bat"))
+        .unwrap_or(&lower);
+    matches!(trimmed, "python" | "python3")
+}
+
+/// Matches `python`/`python3 [-u|-B] -m <pytest|mypy|ruff|unittest> [args...]` and returns
+/// the routed module metadata plus the trailing module arguments.
+pub fn python_module_invocation<'a>(
+    tool_name: &str,
+    args: &'a [String],
+) -> Option<(PythonModule, &'a [String])> {
+    if !is_python_binary(tool_name) {
+        return None;
+    }
+    let mut idx = 0usize;
+    while let Some(arg) = args.get(idx) {
+        if matches!(arg.as_str(), "-u" | "-B") {
+            idx += 1;
+        } else {
+            break;
+        }
+    }
+    if args.get(idx).map(String::as_str) != Some("-m") {
+        return None;
+    }
+    let module = args.get(idx + 1).map(String::as_str)?;
+    let mod_args = &args[idx + 2..];
+    let info = match module {
+        "pytest" => PythonModule {
+            module: "pytest",
+            pipeline: Pipeline::Pytest,
+            dual_stream: true,
+        },
+        "mypy" => PythonModule {
+            module: "mypy",
+            pipeline: Pipeline::PyTool,
+            dual_stream: true,
+        },
+        "ruff" => PythonModule {
+            module: "ruff",
+            pipeline: Pipeline::PyTool,
+            dual_stream: true,
+        },
+        "unittest" => PythonModule {
+            module: "unittest",
+            pipeline: Pipeline::PyTool,
+            dual_stream: true,
+        },
+        _ => return None,
+    };
+    Some((info, mod_args))
+}
+
+/// Returns `true` when a `python -m <module>` invocation should pass through untouched.
+pub fn python_module_should_bypass(module: &str, mod_args: &[String]) -> bool {
+    if std::env::var_os("TOKRIM_BYPASS").is_some_and(|v| v == "1") {
+        return true;
+    }
+    match module {
+        "pytest" => pytest_should_bypass(mod_args),
+        "mypy" => mypy_should_bypass(mod_args),
+        "ruff" => ruff_should_bypass(mod_args),
+        "unittest" => mod_args
+            .iter()
+            .any(|a| matches!(a.as_str(), "-h" | "--help")),
+        _ => true,
+    }
+}
+
 /// Returns true when `tkr` should bypass compaction and pass through directly.
 /// Uses an allowlist for `gh` subcommands so auth/git/interactive commands are never touched.
 pub fn should_bypass(tool: TargetTool, args: &[String]) -> bool {

@@ -26,7 +26,9 @@
 use serde_json::{Value, json};
 
 use crate::dedup::{self, DedupConfig, DedupInput, DedupOutcome};
+use crate::edit_rescue;
 use crate::router::{self, JsonProfile, Pipeline};
+use crate::spill;
 use crate::stats;
 use crate::transformer;
 use crate::transformer::redact;
@@ -76,9 +78,10 @@ fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
             std::borrow::Cow::Borrowed(_) => None,
         });
 
+    let max_bytes = spill::default_max_output_bytes();
     let extracted = extract_claude_response(tool_name, tool_response);
     let updated_primary = extracted.as_ref().and_then(|(raw_text, _)| {
-        compact_post_payload(tool_name, cmd, raw_text, sid, cwd, record_stats)
+        compact_post_payload(tool_name, cmd, raw_text, sid, cwd, max_bytes, record_stats)
     });
 
     if updated_primary.is_none() && redacted_stderr.is_none() {
@@ -107,6 +110,50 @@ fn handle_claude_post_inner(val: &Value, record_stats: bool) -> Option<String> {
     )
 }
 
+/// Handles a Claude Code `PostToolUseFailure` payload strictly for `Edit`/`MultiEdit`
+/// target-mismatch failures (0 bytes on passing edits, `Read`, `Write`, or unrelated errors).
+pub fn handle_claude_post_failure(val: &Value) -> Option<String> {
+    if edit_rescue::is_rescue_disabled() {
+        return None;
+    }
+    let tool_name = val.get("tool_name").and_then(Value::as_str)?;
+    if !matches!(tool_name, "Edit" | "MultiEdit" | "edit" | "edit_file") {
+        return None;
+    }
+    let raw_output = val
+        .get("error")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            val.get("error_message")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
+        .or_else(|| {
+            val.get("tool_response")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or("");
+    if !edit_rescue::looks_like_edit_error(val, raw_output) {
+        return None;
+    }
+    let args = val.get("tool_input")?;
+    let path = edit_rescue::extract_edit_path(args, val.get("cwd").and_then(Value::as_str))?;
+    let targets = edit_rescue::extract_edit_targets(args);
+    let rescue =
+        edit_rescue::build_edit_rescue(&path, &targets, edit_rescue::DEFAULT_RESCUE_BUDGET)?;
+    Some(
+        json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUseFailure",
+                "additionalContext": rescue.trim_start(),
+            }
+        })
+        .to_string(),
+    )
+}
+
 /// Handles a GitHub Copilot CLI `postToolUse` payload (`modifiedResult.textResultForLlm`).
 pub fn handle_copilot_post(val: &Value, record_stats: bool) -> Option<String> {
     let tool_name = val
@@ -126,7 +173,15 @@ pub fn handle_copilot_post(val: &Value, record_stats: bool) -> Option<String> {
     let sid = extract_session_id(val);
     let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
 
-    let updated = compact_post_payload(tool_name, &cmd, &raw_text, sid, cwd, record_stats)?;
+    let updated = compact_post_payload(
+        tool_name,
+        &cmd,
+        &raw_text,
+        sid,
+        cwd,
+        spill::default_max_output_bytes(),
+        record_stats,
+    )?;
     Some(
         json!({
             "modifiedResult": {
@@ -156,7 +211,15 @@ pub fn handle_cursor_post(val: &Value, record_stats: bool) -> Option<String> {
     let sid = extract_session_id(val);
     let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
 
-    let updated = compact_post_payload(tool_name, "", &raw_text, sid, cwd, record_stats)?;
+    let updated = compact_post_payload(
+        tool_name,
+        "",
+        &raw_text,
+        sid,
+        cwd,
+        spill::default_max_output_bytes(),
+        record_stats,
+    )?;
     Some(
         json!({
             "updated_mcp_tool_output": updated,
@@ -183,7 +246,15 @@ pub fn handle_openclaw_post(val: &Value, record_stats: bool) -> Option<String> {
     let sid = extract_session_id(val);
     let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
 
-    let updated = compact_post_payload(tool_name, cmd, &raw_text, sid, cwd, record_stats)?;
+    let updated = compact_post_payload(
+        tool_name,
+        cmd,
+        &raw_text,
+        sid,
+        cwd,
+        spill::default_max_output_bytes(),
+        record_stats,
+    )?;
     Some(json!({ "result": updated }).to_string())
 }
 
@@ -205,7 +276,15 @@ pub fn handle_pi_post(val: &Value, record_stats: bool) -> Option<String> {
     let sid = extract_session_id(val);
     let cwd = val.get("cwd").and_then(Value::as_str).unwrap_or(".");
 
-    let updated = compact_post_payload(tool_name, cmd, &raw_text, sid, cwd, record_stats)?;
+    let updated = compact_post_payload(
+        tool_name,
+        cmd,
+        &raw_text,
+        sid,
+        cwd,
+        spill::default_max_output_bytes(),
+        record_stats,
+    )?;
     Some(json!({ "text": updated }).to_string())
 }
 
@@ -245,7 +324,11 @@ pub fn handle_antigravity_post(val: &Value, record_stats: bool) -> Option<String
     // Antigravity wraps `run_command` stdout with `"Command exited with code N.\n\nCommand output:\n"`.
     // Split and re-attach the preamble so format sniffers see the real output start (JSON/HTML/Diff).
     let (preamble, body) = split_antigravity_cmd_preamble(effective_raw);
-    let updated_body = compact_post_payload(tool_name, cmd, body, sid, cwd, record_stats)?;
+    let agy_max_bytes = spill::with_max_output_bytes(spill::AGY_MAX_OUTPUT_BYTES, || {
+        spill::default_max_output_bytes()
+    });
+    let updated_body =
+        compact_post_payload(tool_name, cmd, body, sid, cwd, agy_max_bytes, record_stats)?;
     let final_text = if preamble.is_empty() {
         updated_body
     } else {
@@ -256,11 +339,40 @@ pub fn handle_antigravity_post(val: &Value, record_stats: bool) -> Option<String
 
 /// Invalidates cached session shell dedup snapshots when Antigravity runs `edit_file`
 /// or `write_file`, ensuring post-edit checks always emit fresh output.
-pub fn handle_antigravity_invalidate(val: &Value) -> usize {
+///
+/// On `edit_file` target-not-found **failures**, also returns an `overwriteResult`
+/// containing verbatim ±15 lines around the closest match on disk (`edit_rescue`).
+/// Passing edits and `write_file` always return `None` (0 extra bytes).
+pub fn handle_antigravity_invalidate(val: &Value) -> Option<String> {
     if let Some(sid) = extract_session_id(val) {
-        return dedup::invalidate_session(sid);
+        let _ = dedup::invalidate_session(sid);
     }
-    0
+    if edit_rescue::is_rescue_disabled() {
+        return None;
+    }
+    let tc = val.get("toolCall")?;
+    let tool_name = tc.get("name").and_then(Value::as_str)?;
+    if !matches!(tool_name, "edit_file" | "Edit" | "MultiEdit") {
+        return None;
+    }
+    let raw_output = val
+        .get("result")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            val.get("error")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })?;
+    if !edit_rescue::looks_like_edit_error(val, raw_output) {
+        return None;
+    }
+    let args = tc.get("args")?;
+    let path = edit_rescue::extract_edit_path(args, val.get("cwd").and_then(Value::as_str))?;
+    let targets = edit_rescue::extract_edit_targets(args);
+    let rescue =
+        edit_rescue::build_edit_rescue(&path, &targets, edit_rescue::DEFAULT_RESCUE_BUDGET)?;
+    Some(json!({ "overwriteResult": format!("{raw_output}{rescue}") }).to_string())
 }
 
 fn load_antigravity_truncated_output(raw: &str) -> Option<String> {
@@ -343,6 +455,7 @@ fn compact_post_payload(
     raw_text: &str,
     session_id: Option<&str>,
     cwd: &str,
+    max_bytes: usize,
     record_stats: bool,
 ) -> Option<String> {
     // Hard safety invariant: never mutate file read/edit/write tools.
@@ -362,7 +475,7 @@ fn compact_post_payload(
             | "run_command"
     );
     if is_shell {
-        return handle_post_bash(cmd, raw_text, session_id, cwd, record_stats);
+        return handle_post_bash(cmd, raw_text, session_id, cwd, max_bytes, record_stats);
     }
 
     let pipeline = select_post_pipeline_for_text(tool_name, raw_text)?;
@@ -378,12 +491,14 @@ fn compact_post_payload(
     } else {
         "post_webfetch"
     };
-    let out = transformer::apply_pipeline_with_pointer(
-        pipeline,
-        safe_tool,
-        &[],
-        redacted.as_bytes().to_vec(),
-    );
+    let out = spill::with_max_output_bytes(max_bytes, || {
+        transformer::apply_pipeline_with_pointer(
+            pipeline,
+            safe_tool,
+            &[],
+            redacted.as_bytes().to_vec(),
+        )
+    });
     let mut final_text = String::from_utf8(out.bytes).ok()?;
     if let Some(ptr) = out.stderr_pointer {
         if !final_text.ends_with('\n') {
@@ -416,6 +531,7 @@ fn handle_post_bash(
     raw_text: &str,
     session_id: Option<&str>,
     cwd: &str,
+    max_bytes: usize,
     record_stats: bool,
 ) -> Option<String> {
     let redacted = redact::redact_secrets(raw_text);
@@ -425,11 +541,11 @@ fn handle_post_bash(
     if raw_text.len() < MIN_POST_BASH_BYTES {
         return did_redact.then(|| redacted.into_owned());
     }
-    // Tier-B confidence guard: under 16 KB, never disturb commands that carry explicit
-    // user/agent output filters (`|`, `--jq`, `--format`, `--template`, `jsonpath`) or
-    // multi-line compound scripts (`\n`), where heuristic compaction can drop one subcommand's
-    // snippet and force an extra turn.
-    if raw_text.len() < 16_384 && is_filtered_or_compound_cmd(cmd) {
+    // Tier-B confidence guard: under the host budget (`9_216` on Antigravity, `16_384`
+    // default), never disturb commands that carry explicit user/agent output filters
+    // (`|`, `--jq`, `--format`, `--template`, `jsonpath`) or multi-line compound scripts
+    // (`\n`), where heuristic compaction can drop one subcommand's snippet and force an extra turn.
+    if raw_text.len() < max_bytes && is_filtered_or_compound_cmd(cmd) {
         return did_redact.then(|| redacted.into_owned());
     }
     // Never double-compact commands already wrapped by `tkr` or containing a `tkr` pointer.
@@ -477,12 +593,14 @@ fn handle_post_bash(
     let Some(pipeline) = sniff_post_bash_pipeline(working) else {
         return did_redact.then(|| redacted.into_owned());
     };
-    let out = transformer::apply_pipeline_with_pointer(
-        pipeline,
-        "post_bash",
-        &[],
-        working.as_bytes().to_vec(),
-    );
+    let out = spill::with_max_output_bytes(max_bytes, || {
+        transformer::apply_pipeline_with_pointer(
+            pipeline,
+            "post_bash",
+            &[],
+            working.as_bytes().to_vec(),
+        )
+    });
     let mut final_text = String::from_utf8(out.bytes).ok()?;
     if let Some(ptr) = out.stderr_pointer {
         if !final_text.ends_with('\n') {
@@ -493,15 +611,15 @@ fn handle_post_bash(
 
     let saved = raw_text.len().saturating_sub(final_text.len());
     let pct = (saved * 100).checked_div(raw_text.len()).unwrap_or(0);
-    // Confidence-tiered minimum-ROI gate: for heuristic Logs compaction under 16 KB,
-    // require strong noise reduction (>= 50% and >= 4 KB saved) so heterogeneous outputs
-    // stay verbatim unless compaction genuinely pays off.
-    let min_saved = if matches!(pipeline, Pipeline::Logs) && raw_text.len() < 16_384 {
+    // Confidence-tiered minimum-ROI gate: for heuristic Logs compaction under the host
+    // budget, require strong noise reduction (>= 50% and >= 4 KB saved) so heterogeneous
+    // outputs stay verbatim unless compaction genuinely pays off.
+    let min_saved = if matches!(pipeline, Pipeline::Logs) && raw_text.len() < max_bytes {
         4_096
     } else {
         MIN_POST_BASH_SAVED_BYTES
     };
-    let min_pct = if matches!(pipeline, Pipeline::Logs) && raw_text.len() < 16_384 {
+    let min_pct = if matches!(pipeline, Pipeline::Logs) && raw_text.len() < max_bytes {
         50
     } else {
         MIN_POST_BASH_SAVED_PCT

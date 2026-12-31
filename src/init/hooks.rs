@@ -156,10 +156,18 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
             let path = home.join(".claude").join("settings.json");
             let pre = remove_hook_from_array(&path, &["hooks", "PreToolUse"], "claude", dry_run)?;
             let post = remove_hook_from_array(&path, &["hooks", "PostToolUse"], "post", dry_run)?;
+            let post_fail = remove_hook_from_array(
+                &path,
+                &["hooks", "PostToolUseFailure"],
+                "post-failure",
+                dry_run,
+            )?;
             if matches!(pre, InitOutcome::Removed(_) | InitOutcome::WouldModify(_)) {
                 Ok(pre)
-            } else {
+            } else if matches!(post, InitOutcome::Removed(_) | InitOutcome::WouldModify(_)) {
                 Ok(post)
+            } else {
+                Ok(post_fail)
             }
         }
         AgentTarget::Cursor => {
@@ -519,8 +527,25 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
                         .is_some_and(|hooks| hooks.iter().any(|h| is_exec_form_tkr_hook(h, "post")))
             })
         });
+    let has_post_failure_current = root
+        .get("hooks")
+        .and_then(|h| h.get("PostToolUseFailure"))
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter().any(|entry| {
+                entry.get("matcher").and_then(Value::as_str) == Some("Edit|MultiEdit")
+                    && entry
+                        .get("hooks")
+                        .and_then(Value::as_array)
+                        .is_some_and(|hooks| {
+                            hooks
+                                .iter()
+                                .any(|h| is_exec_form_tkr_hook(h, "post-failure"))
+                        })
+            })
+        });
 
-    if has_pre_current && has_post_current {
+    if has_pre_current && has_post_current && has_post_failure_current {
         return Ok(InitOutcome::AlreadyPresent(settings_path));
     }
     if dry_run {
@@ -618,6 +643,50 @@ fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
         if !upgraded {
             post_arr.push(json!({
                 "matcher": "Bash|PowerShell|mcp__.*|WebFetch",
+                "hooks": [exec_handler]
+            }));
+        }
+    }
+
+    if !has_post_failure_current {
+        let fail_arr = hooks_obj
+            .entry("PostToolUseFailure")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "PostToolUseFailure must be an array",
+                )
+            })?;
+        let tkr_bin = resolve_tkr_binary_path();
+        let exec_handler = json!({
+            "type": "command",
+            "command": tkr_bin,
+            "args": ["hook", "post-failure"]
+        });
+        let mut upgraded = false;
+        for entry in fail_arr.iter_mut() {
+            if entry_has_hook_command(entry, "post-failure")
+                && let Some(obj) = entry.as_object_mut()
+            {
+                obj.insert(
+                    "matcher".to_string(),
+                    Value::String("Edit|MultiEdit".to_string()),
+                );
+                if let Some(inner) = obj.get_mut("hooks").and_then(Value::as_array_mut) {
+                    for h in inner.iter_mut() {
+                        if entry_has_hook_command(h, "post-failure") {
+                            *h = exec_handler.clone();
+                        }
+                    }
+                }
+                upgraded = true;
+            }
+        }
+        if !upgraded {
+            fail_arr.push(json!({
+                "matcher": "Edit|MultiEdit",
                 "hooks": [exec_handler]
             }));
         }
