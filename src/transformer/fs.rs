@@ -74,11 +74,7 @@ impl Transformer for FsTransformer {
             };
         }
 
-        let text: Cow<'_, str> = if raw_text.as_bytes().contains(&b'\x1b') {
-            Cow::Owned(strip_ansi(raw_text))
-        } else {
-            Cow::Borrowed(raw_text)
-        };
+        let text = strip_ansi(raw_text);
 
         let out = match ctx.tool {
             "find" => compact_find(&text, ctx.args),

@@ -116,7 +116,8 @@ fn spill_pointer_reports_dropped_lines_and_unshown_errors_for_text_only() {
         cap_utf8_on_overflow: true,
     };
 
-    // Two distinct error clusters separated by noise: Tier-2 keeps the first, drops the second.
+    // Two distinct error clusters separated by noise: with inter-cluster separators counted
+    // inside the 200B error budget, Tier-2 keeps the first cluster and drops the second pair.
     let mut log = String::new();
     for i in 0..40 {
         log.push_str(&format!("info step {i}\n"));
@@ -1535,4 +1536,53 @@ export default TokrimPlugin;
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spill_tier2_preserves_multiple_distinct_error_clusters() {
+    use tokrim::spill::error_focused_cap_utf8;
+
+    let mut log = String::new();
+    for i in 0..80 {
+        log.push_str(&format!("step {i}: compiling module ok\n"));
+    }
+    log.push_str("error[E0001]: first failure in parser\n");
+    for i in 80..200 {
+        log.push_str(&format!("step {i}: running unrelated task\n"));
+    }
+    log.push_str("fatal: second failure in linker\n");
+    for i in 200..280 {
+        log.push_str(&format!("step {i}: cleanup complete ok\n"));
+    }
+
+    let capped = error_focused_cap_utf8(log.as_bytes(), 2048);
+    let out = String::from_utf8(capped).unwrap();
+    assert!(
+        out.contains("error[E0001]: first failure in parser"),
+        "missing first cluster:\n{out}"
+    );
+    assert!(
+        out.contains("fatal: second failure in linker"),
+        "missing second cluster:\n{out}"
+    );
+    assert!(
+        out.contains("skipped L"),
+        "expected skipped line-range marker between clusters:\n{out}"
+    );
+
+    // Many tiny error clusters must still stay bounded near max_bytes because inter-cluster
+    // separator lines are accounted for inside `err_budget`.
+    let mut many = String::new();
+    for c in 0..40 {
+        for i in 0..20 {
+            many.push_str(&format!("info noise {c}-{i}\n"));
+        }
+        many.push_str(&format!("error: cluster {c}\n"));
+    }
+    let many_cap = error_focused_cap_utf8(many.as_bytes(), 1024);
+    assert!(
+        many_cap.len() <= 1024 + 256,
+        "multi-cluster separators blew past budget: len={}",
+        many_cap.len()
+    );
 }

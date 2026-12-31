@@ -4,6 +4,8 @@
 //! codes and RFC3339 timestamps, groups `<job>\t<step>\t` prefixes into `=== job / step ===`
 //! headers, and collapses consecutive duplicate lines into `(xN)` counts.
 
+use std::borrow::Cow;
+
 use crate::transformer::{TransformContext, TransformResult, Transformer};
 
 /// Compacts CI logs (e.g., `gh run view --log` / `--log-failed`) by removing
@@ -35,7 +37,7 @@ impl Transformer for LogsTransformer {
             if no_ansi.len() >= super::base64::MIN_RUN
                 && let std::borrow::Cow::Owned(elided) = super::base64::elide(&no_ansi)
             {
-                no_ansi = elided;
+                no_ansi = Cow::Owned(elided);
             }
 
             // `gh run view --log` prepends `<job>\t<step>\t` to every single line.
@@ -43,7 +45,7 @@ impl Transformer for LogsTransformer {
             let (scope, rest) = if ctx.tool == "gh" || looks_like_gh_log_line(&no_ansi) {
                 split_gh_log_prefix(&no_ansi)
             } else {
-                (None, no_ansi.as_str())
+                (None, no_ansi.as_ref())
             };
             let rest = rest.trim_start_matches('\u{feff}');
             let no_ts = strip_iso_timestamp(rest);
@@ -337,10 +339,15 @@ fn flush_line(out: &mut String, line: &str, repeat_count: usize) {
 }
 
 /// Strips ANSI CSI (`\x1b[...`) and OSC (`\x1b]...\x07` / `\x1b]...\x1b\\`) escape sequences.
-pub(crate) fn strip_ansi(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
+/// Returns `Cow::Borrowed` without allocating when no ESC byte is present.
+pub(crate) fn strip_ansi(input: &str) -> Cow<'_, str> {
     let bytes = input.as_bytes();
-    let mut i = 0;
+    let Some(first_esc) = memchr::memchr(0x1b, bytes) else {
+        return Cow::Borrowed(input);
+    };
+    let mut out = String::with_capacity(input.len());
+    out.push_str(&input[..first_esc]);
+    let mut i = first_esc;
     while i < bytes.len() {
         if bytes[i] == 0x1b && i + 1 < bytes.len() {
             if bytes[i + 1] == b'[' {
@@ -377,7 +384,7 @@ pub(crate) fn strip_ansi(input: &str) -> String {
         out.push(ch);
         i += ch.len_utf8();
     }
-    out
+    Cow::Owned(out)
 }
 
 /// Returns true when `line` begins with an RFC3339 timestamp (`YYYY-MM-DDTHH:MM:SS...`).

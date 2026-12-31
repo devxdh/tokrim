@@ -52,12 +52,8 @@ impl Transformer for SearchTransformer {
             };
         }
 
-        // Fast path: avoid allocating a stripped copy when there are no ANSI escapes.
-        let text: Cow<'_, str> = if raw_text.as_bytes().contains(&b'\x1b') {
-            Cow::Owned(strip_ansi(raw_text))
-        } else {
-            Cow::Borrowed(raw_text)
-        };
+        // Fast path: `strip_ansi` borrows without allocating when there are no ANSI escapes.
+        let text = strip_ansi(raw_text);
 
         let out = compact_search(&text);
         if out.len() >= input.len() {

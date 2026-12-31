@@ -122,7 +122,7 @@ impl CompiledFilter {
         let normalized = if self.def.strip_ansi {
             strip_ansi(input)
         } else {
-            input.to_string()
+            std::borrow::Cow::Borrowed(input)
         };
 
         for (re, msg) in &self.short_circuits {
