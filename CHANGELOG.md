@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.35.0](https://github.com/devxdh/tokrim/compare/v1.34.1...v1.35.0) (2026-12-31)
+
+
+### Features
+
+* track true .raw recalls, skip tiny agy noops, and add json schema sketch ([#200](https://github.com/devxdh/tokrim/issues/200)) ([bb48fcc](https://github.com/devxdh/tokrim/commit/bb48fcca06b360cfeec6a9fda898b4f16064af7d))
+
 ## [1.34.1](https://github.com/devxdh/tokrim/compare/v1.34.0...v1.34.1) (2026-12-31)
 
 
