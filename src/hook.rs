@@ -183,8 +183,86 @@ fn is_tiny_antigravity_noop(cmd: &str) -> bool {
         ["ls"] | ["ls", "-F" | "-1" | "-a" | "-A"] => true,
         ["ls", path] if !path.starts_with('-') => true,
         ["ls", "-F" | "-1" | "-a" | "-A", path] if !path.starts_with('-') => true,
-        _ => false,
+        _ => is_tiny_git_log(&words) || is_tiny_gh_json_view(&words),
     }
+}
+
+/// Matches bounded `git log` calls returning at most 5 commits without patches (e.g. `git log -n 3`).
+fn is_tiny_git_log(words: &[&str]) -> bool {
+    let Some(("git", "log", rest)) = (match words {
+        ["git", "log", rest @ ..] => Some(("git", "log", rest)),
+        _ => None,
+    }) else {
+        return false;
+    };
+    if rest
+        .iter()
+        .any(|w| matches!(*w, "-p" | "--patch" | "-u" | "--stat" | "--numstat"))
+    {
+        return false;
+    }
+    for (idx, &w) in rest.iter().enumerate() {
+        if w == "-n"
+            && let Some(num) = rest.get(idx + 1).and_then(|v| v.parse::<usize>().ok())
+        {
+            return (1..=5).contains(&num);
+        }
+        if let Some(num) = w.strip_prefix("-n").and_then(|v| v.parse::<usize>().ok()) {
+            return (1..=5).contains(&num);
+        }
+        if w.starts_with('-')
+            && !w.starts_with("--")
+            && w.len() >= 2
+            && w[1..].bytes().all(|b| b.is_ascii_digit())
+            && let Ok(num) = w[1..].parse::<usize>()
+        {
+            return (1..=5).contains(&num);
+        }
+    }
+    false
+}
+
+/// Matches narrow `gh <pr|issue|repo> view ... --json f1[,f2]` queries that request at most
+/// 2 scalar fields (no heavy `body`/`comments`/`files`/`commits`/`statusCheckRollup`).
+fn is_tiny_gh_json_view(words: &[&str]) -> bool {
+    let rest = match words {
+        ["gh", "pr" | "issue" | "repo", "view", rest @ ..] => rest,
+        _ => return false,
+    };
+    let json_fields = rest.iter().enumerate().find_map(|(idx, &w)| {
+        if w == "--json" {
+            rest.get(idx + 1).copied()
+        } else {
+            w.strip_prefix("--json=")
+        }
+    });
+    let Some(fields_str) = json_fields else {
+        return false;
+    };
+    let fields: Vec<&str> = fields_str
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if fields.is_empty() || fields.len() > 2 {
+        return false;
+    }
+    !fields.iter().any(|f| {
+        matches!(
+            *f,
+            "body"
+                | "comments"
+                | "files"
+                | "commits"
+                | "statusCheckRollup"
+                | "reviews"
+                | "reviewThreads"
+                | "labels"
+                | "assignees"
+                | "description"
+                | "latestRelease"
+        )
+    })
 }
 
 /// Returns true for narrow single-test commands whose output is normally <500 B

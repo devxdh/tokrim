@@ -349,6 +349,45 @@ fn antigravity_hook_binds_conversation_id_and_skips_tiny_noops() {
     assert_eq!(val_py["decision"], "allow");
     assert!(val_py.get("overwrite").is_none());
 
+    // Bounded short `git log -n 1..5` and narrow `gh pr view --json` skip overwrite on Antigravity.
+    for tiny_cmd in [
+        "git log -n 3",
+        "git log -1",
+        "gh pr view 42 --json state,title",
+        "gh issue view 7 --json url",
+    ] {
+        let payload = format!(
+            r#"{{"conversationId":"conv-42","toolCall":{{"name":"run_command","args":{{"CommandLine":"{tiny_cmd}"}}}}}}"#
+        );
+        let (c, out) = run_hook_bin("antigravity", &payload);
+        assert_eq!(c, 0);
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["decision"], "allow");
+        assert!(
+            v.get("overwrite").is_none(),
+            "expected noop skip for {tiny_cmd}, got {v}"
+        );
+    }
+
+    // Larger `git log -n 20`, patch logs, and heavy `gh pr view --json body` MUST still rewrite.
+    for rewrite_cmd in [
+        "git log -n 20",
+        "git log -n 3 -p",
+        "gh pr view 42 --json body",
+        "gh pr view 42 --json state,title,url",
+    ] {
+        let payload = format!(
+            r#"{{"conversationId":"conv-42","toolCall":{{"name":"run_command","args":{{"CommandLine":"{rewrite_cmd}"}}}}}}"#
+        );
+        let (c, out) = run_hook_bin("antigravity", &payload);
+        assert_eq!(c, 0);
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert!(
+            v.get("overwrite").is_some(),
+            "expected rewrite for {rewrite_cmd}, got {v}"
+        );
+    }
+
     // Ultra-short low-yield commands skip overwrite so Antigravity's ~18-token notice isn't added.
     let (code2, stdout2) = run_hook_bin(
         "antigravity",

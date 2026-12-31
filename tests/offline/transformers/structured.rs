@@ -852,3 +852,42 @@ fn json_two_regime_cap_keeps_statistical_outliers_and_bounds_truncated_size() {
     assert_eq!(pr_parsed["number"], 2391);
     assert!(pr_parsed["body"].as_str().unwrap().contains("[tkr:"));
 }
+
+#[test]
+fn json_large_object_emits_one_line_schema_sketch_with_original_lengths() {
+    use serde_json::{Value, json};
+    let items: Vec<Value> = (0..120)
+        .map(|i| json!({ "id": i, "label": format!("item-{i}"), "note": "x".repeat(40) }))
+        .collect();
+    let big = serde_json::to_vec(&json!({
+        "id": 99,
+        "title": "big payload",
+        "meta": { "page": 1, "total": 120, "has_next": true },
+        "items": items
+    }))
+    .unwrap();
+    assert!(big.len() > 4_096);
+
+    let ctx = TransformContext {
+        tool: "curl",
+        args: &[],
+    };
+    let (res, note) = JsonTransformer {
+        profile: JsonProfile::Generic,
+    }
+    .transform_with_report(&big, &ctx);
+    let parsed: Value = serde_json::from_slice(&res.output).expect("stdout must remain valid JSON");
+    assert!(parsed.is_object());
+    let note_str = note.expect("large JSON object must emit schema sketch note");
+    assert!(note_str.contains("schema: {"), "{note_str}");
+    assert!(note_str.contains("items[120]"), "{note_str}");
+    assert!(note_str.contains("meta{3}"), "{note_str}");
+
+    // Tiny JSON (< 4 KB) emits no schema sketch note.
+    let small = serde_json::to_vec(&json!({ "a": 1, "b": [1, 2] })).unwrap();
+    let (_, small_note) = JsonTransformer {
+        profile: JsonProfile::Generic,
+    }
+    .transform_with_report(&small, &ctx);
+    assert!(small_note.is_none(), "unexpected note: {small_note:?}");
+}
