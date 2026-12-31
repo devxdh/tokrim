@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.33.5](https://github.com/devxdh/tokrim/compare/v1.33.4...v1.33.5) (2026-12-31)
+
+
+### Bug Fixes
+
+* prevent transformer panics and harden redaction, fences, and dedup ([#160](https://github.com/devxdh/tokrim/issues/160)) ([768e276](https://github.com/devxdh/tokrim/commit/768e27612dbfb214f2faa9b0e9c74d02e1491d8d))
+
+
+### Performance Improvements
+
+* **spill,logs:** keep multiple error clusters on tier-2 cap and borrow clean lines ([#107](https://github.com/devxdh/tokrim/issues/107)) ([42e8d8a](https://github.com/devxdh/tokrim/commit/42e8d8ae920b2b7607a84c10a16ca73776500a20))
+
 ## [1.33.4](https://github.com/devxdh/tokrim/compare/v1.33.3...v1.33.4) (2026-12-27)
 
 
