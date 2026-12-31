@@ -203,12 +203,11 @@ fn compact_make_ninja(input: &str) -> String {
     let mut out = String::with_capacity(input.len() / 2);
     let mut warns: Vec<CompilerWarn> = Vec::new();
     let mut steps = 0usize;
+    let mut cargo_steps = 0usize;
     let mut passed_subtests = 0usize;
+    let mut skipped_subtests = 0usize;
     let mut skip_snippet = false;
-    let has_test_failure = input.contains("FAILED")
-        || input.contains("ERROR")
-        || input.contains("failures:")
-        || input.contains("panicked at");
+    let mut pending_compile: Option<String> = None;
 
     for raw in input.lines() {
         let line = raw
@@ -224,13 +223,24 @@ fn compact_make_ninja(input: &str) -> String {
             continue;
         }
 
-        // Inside `make check` / `make test` wrappers, collapse nested passing test lines
-        // when no failure marker appears anywhere in the output.
-        if !has_test_failure
-            && ((trimmed.starts_with("test ") && trimmed.ends_with(" ... ok"))
-                || (trimmed.starts_with("test_") && trimmed.ends_with(" ... ok")))
+        // Collapse nested passing/ignored/skipped subtests even when other tests fail;
+        // failure blocks, `FAILED`, `ERROR`, `panicked at`, and summaries are always preserved.
+        if (trimmed.starts_with("test ") || trimmed.starts_with("test_"))
+            && trimmed.ends_with(" ... ok")
         {
             passed_subtests += 1;
+            continue;
+        }
+        if (trimmed.starts_with("test ")
+            && (trimmed.ends_with(" ... ignored") || trimmed.contains(" ... ignored, ")))
+            || (trimmed.starts_with("test_") && trimmed.contains(" ... skipped"))
+        {
+            skipped_subtests += 1;
+            continue;
+        }
+        // Drop empty `test result: ok. 0 passed; 0 failed; 0 ignored;` cargo suite noise.
+        if trimmed.starts_with("test result: ok. 0 passed; 0 failed; 0 ignored;") {
+            cargo_steps += 1;
             continue;
         }
 
@@ -246,12 +256,24 @@ fn compact_make_ninja(input: &str) -> String {
             continue;
         }
 
-        // Drop `Entering/Leaving directory` noise.
-        if trimmed.starts_with("ninja: Entering directory")
-            || trimmed.starts_with("ninja: Leaving directory")
-            || trimmed.contains("Entering directory '")
-            || trimmed.contains("Leaving directory '")
+        // Drop `Entering/Leaving directory` and `Nothing to be done` boilerplate (incl. `make[N]:`).
+        let unprefixed = strip_make_prefix(trimmed);
+        if unprefixed.starts_with("ninja: Entering directory")
+            || unprefixed.starts_with("ninja: Leaving directory")
+            || unprefixed.contains("Entering directory '")
+            || unprefixed.contains("Leaving directory '")
+            || unprefixed.starts_with("Nothing to be done for '")
+            || unprefixed.ends_with(" is up to date.")
         {
+            if let Some(_cmd) = pending_compile.take() {
+                steps += 1;
+            }
+            continue;
+        }
+
+        // Collapse nested `cargo` progress lines inside `make build` / `make test` / `make check`.
+        if is_cargo_progress_line(trimmed) {
+            cargo_steps += 1;
             continue;
         }
 
@@ -260,9 +282,23 @@ fn compact_make_ninja(input: &str) -> String {
             continue;
         }
 
+        // Buffer C/C++ compile/link commands: count as collapsed on success, or flush verbatim
+        // right before an error/failure so the agent keeps exact failing compiler flags.
+        if is_cc_compile_cmd(trimmed) {
+            if pending_compile.is_some() {
+                steps += 1;
+            }
+            pending_compile = Some(line.to_string());
+            continue;
+        }
+
         // Group repeated compiler warnings (`file.c:2:34: warning: msg`).
         if let Some((file, line_no, msg)) = parse_cc_warning(trimmed) {
             skip_snippet = true;
+            if pending_compile.is_some() {
+                pending_compile = None;
+                steps += 1;
+            }
             if let Some(w) = warns.iter_mut().find(|w| w.file == file && w.msg == msg) {
                 w.lines.push(line_no.to_string());
             } else {
@@ -276,9 +312,22 @@ fn compact_make_ninja(input: &str) -> String {
             continue;
         }
 
-        // Always keep errors, linker failures, and unexpected lines verbatim.
+        if let Some(cmd_line) = pending_compile.take() {
+            if is_build_error_line(trimmed) {
+                out.push_str(&cmd_line);
+                out.push('\n');
+            } else {
+                steps += 1;
+            }
+        }
+
+        // Always keep errors, linker failures, summaries, and unexpected lines verbatim.
         out.push_str(line);
         out.push('\n');
+    }
+
+    if pending_compile.is_some() {
+        steps += 1;
     }
 
     for w in &warns {
@@ -300,11 +349,18 @@ fn compact_make_ninja(input: &str) -> String {
         }
     }
 
-    if passed_subtests > 0 {
-        out.push_str(&format!("({passed_subtests} passing tests hidden)\n"));
+    if passed_subtests > 0 || skipped_subtests > 0 {
+        if skipped_subtests > 0 {
+            out.push_str(&format!(
+                "({passed_subtests} passing, {skipped_subtests} skipped tests hidden)\n"
+            ));
+        } else {
+            out.push_str(&format!("({passed_subtests} passing tests hidden)\n"));
+        }
     }
-    if steps > 0 {
-        out.push_str(&format!("({steps} build steps)\n"));
+    let total_steps = steps + cargo_steps;
+    if total_steps > 0 {
+        out.push_str(&format!("({total_steps} build steps)\n"));
     }
 
     let collapsed = collapse_blank_lines(&out);
@@ -313,6 +369,72 @@ fn compact_make_ninja(input: &str) -> String {
     } else {
         collapsed
     }
+}
+
+/// Strips a leading `make: ` or `make[N]: ` prefix when checking directory/noop messages.
+fn strip_make_prefix(trimmed: &str) -> &str {
+    let Some(rest) = trimmed.strip_prefix("make") else {
+        return trimmed;
+    };
+    if let Some(after) = rest.strip_prefix(": ") {
+        return after;
+    }
+    if let Some(inner) = rest.strip_prefix('[')
+        && let Some((num, after)) = inner.split_once("]: ")
+        && !num.is_empty()
+        && num.bytes().all(|b| b.is_ascii_digit())
+    {
+        return after;
+    }
+    trimmed
+}
+
+fn is_cargo_progress_line(trimmed: &str) -> bool {
+    trimmed.starts_with("Compiling ")
+        || trimmed.starts_with("Checking ")
+        || trimmed.starts_with("Fresh ")
+        || trimmed.starts_with("Downloading ")
+        || trimmed.starts_with("Downloaded ")
+        || trimmed.starts_with("Updating ")
+        || trimmed.starts_with("Locking ")
+        || trimmed.starts_with("Documenting ")
+        || trimmed.starts_with("Fetching ")
+        || trimmed.starts_with("Blocking waiting for file lock")
+        || (trimmed.starts_with("Running ") && trimmed.contains("target/"))
+        || (trimmed.starts_with("running ") && trimmed.ends_with(" tests"))
+        || trimmed == "running 1 test"
+}
+
+fn is_cc_compile_cmd(trimmed: &str) -> bool {
+    if trimmed.starts_with("libtool: compile:") || trimmed.starts_with("libtool: link:") {
+        return true;
+    }
+    let mut parts = trimmed.split_whitespace();
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    let bin = first.rsplit('/').next().unwrap_or(first);
+    if matches!(
+        bin,
+        "gcc" | "cc" | "g++" | "c++" | "clang" | "clang++" | "ccache"
+    ) {
+        return trimmed.contains(" -c ") || trimmed.contains(" -o ");
+    }
+    if bin == "ar" {
+        return parts.next().is_some_and(|f| f.contains('r'));
+    }
+    false
+}
+
+fn is_build_error_line(trimmed: &str) -> bool {
+    let low = trimmed.to_ascii_lowercase();
+    low.contains("error:")
+        || low.contains("fatal error:")
+        || low.contains("undefined reference")
+        || low.contains("ld returned")
+        || low.contains("collect2: error")
+        || trimmed.contains(": *** [")
+        || trimmed.contains(": *** ")
 }
 
 fn is_ninja_progress(trimmed: &str) -> bool {

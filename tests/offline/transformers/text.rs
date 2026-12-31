@@ -1790,3 +1790,172 @@ fn diff_transformer_hard_converges_massive_multi_file_commit_under_15kb() {
         &out[..out.len().min(300)]
     );
 }
+
+#[test]
+fn make_compacts_cc_cargo_and_mixed_failures_while_keeping_failing_cmd() {
+    use tokrim::transformer::build::BuildTransformer;
+
+    let raw = "\
+make[1]: Entering directory '/repo/sub'\n\
+make[1]: Nothing to be done for 'headers'.\n\
+gcc -Wall -O2 -Iinclude -c ok1.c -o ok1.o\n\
+gcc -Wall -O2 -Iinclude -c ok2.c -o ok2.o\n\
+ar rcs libok.a ok1.o ok2.o\n\
+gcc -Wall -O2 -Imissing -c bad.c -o bad.o\n\
+bad.c:12:5: error: 'nope' undeclared (first use in this function)\n\
+make[1]: *** [Makefile:42: bad.o] Error 1\n\
+make[1]: Leaving directory '/repo/sub'\n\
+   Compiling serde v1.0.210\n\
+    Checking tokrim v1.33.4\n\
+     Fresh memchr v2.7.4\n\
+     Running unittests src/lib.rs (target/debug/deps/tokrim-abc123)\n\
+running 22 tests\n\
+test a ... ok\n\
+test b ... ok\n\
+test c ... ignored\n\
+test d ... FAILED\n\
+failures:\n\
+    d\n\
+test result: FAILED. 2 passed; 1 failed; 1 ignored\n";
+
+    let res = BuildTransformer.transform(
+        raw.as_bytes(),
+        &TransformContext {
+            tool: "make",
+            args: &s(&["check"]),
+        },
+    );
+    let out = String::from_utf8(res.output).unwrap();
+    assert!(res.compacted);
+    assert!(out.len() < raw.len());
+    // Noise dropped
+    assert!(!out.contains("Entering directory"), "{out}");
+    assert!(!out.contains("Leaving directory"), "{out}");
+    assert!(!out.contains("Nothing to be done"), "{out}");
+    assert!(!out.contains("ok1.c -o ok1.o"), "{out}");
+    assert!(!out.contains("Compiling serde"), "{out}");
+    assert!(!out.contains("Checking tokrim"), "{out}");
+    assert!(!out.contains("Fresh memchr"), "{out}");
+    assert!(!out.contains("test a ... ok"), "{out}");
+    assert!(!out.contains("test c ... ignored"), "{out}");
+    // Decision-critical lines preserved verbatim
+    assert!(
+        out.contains("gcc -Wall -O2 -Imissing -c bad.c -o bad.o"),
+        "failing compiler command must be preserved:\n{out}"
+    );
+    assert!(
+        out.contains("bad.c:12:5: error: 'nope' undeclared"),
+        "{out}"
+    );
+    assert!(
+        out.contains("make[1]: *** [Makefile:42: bad.o] Error 1"),
+        "{out}"
+    );
+    assert!(out.contains("test d ... FAILED"), "{out}");
+    assert!(out.contains("test result: FAILED."), "{out}");
+    assert!(out.contains("2 passing, 1 skipped tests hidden"), "{out}");
+    assert!(out.contains("build steps"), "{out}");
+}
+
+#[test]
+fn glab_list_and_view_compact_headers_timestamps_and_uniform_state() {
+    use tokrim::transformer::list::ListTransformer;
+    use tokrim::transformer::markdown::MarkdownTransformer;
+
+    // 1. Uniform `opened` column dropped, numeric timezone ISO timestamps shortened, space-padded table handled.
+    let list_raw = "\
+!10\torg/app!10\topened\tfix auth\t2026-12-28T10:15:30+00:00\n\
+!11\torg/app!11\topened\tadd metrics\t2026-12-29T11:20:00-05:30\n\
+!12\torg/app!12\topened\tclean logs\t2026-12-30T12:00:00Z\n";
+    let list_out = String::from_utf8(
+        ListTransformer
+            .transform(
+                list_raw.as_bytes(),
+                &TransformContext {
+                    tool: "glab",
+                    args: &s(&["mr", "list"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(list_out.contains("(org/app!)\n"), "{list_out}");
+    assert!(!list_out.contains("\topened\t"), "{list_out}");
+    assert!(list_out.contains("2026-12-28"), "{list_out}");
+    assert!(list_out.contains("2026-12-29"), "{list_out}");
+    assert!(list_out.contains("2026-12-30"), "{list_out}");
+    assert!(!list_out.contains("T10:15:30"), "{list_out}");
+
+    // 2. Mixed states (`opened` + `merged`) MUST keep the state column verbatim.
+    let mixed_raw = "\
+!1\torg/app!1\topened\ta\n\
+!2\torg/app!2\tmerged\tb\n\
+!3\torg/app!3\topened\tc\n";
+    let mixed_out = String::from_utf8(
+        ListTransformer
+            .transform(
+                mixed_raw.as_bytes(),
+                &TransformContext {
+                    tool: "glab",
+                    args: &s(&["mr", "list"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(mixed_out.contains("opened"), "{mixed_out}");
+    assert!(mixed_out.contains("merged"), "{mixed_out}");
+
+    // 3. Free-form `glab ci list` parenthesized age shortening.
+    let ci_raw = "(success) • 3m12s • #99 • main (created 2 days ago)\n";
+    let ci_out = String::from_utf8(
+        ListTransformer
+            .transform(
+                ci_raw.as_bytes(),
+                &TransformContext {
+                    tool: "glab",
+                    args: &s(&["ci", "list"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(ci_out.contains("(2d ago)"), "{ci_out}");
+
+    // 4. `glab mr view` header compaction preserves fenced code blocks untouched.
+    let view_raw = "\
+title:\tFix refresh\n\
+state:\topen\n\
+assignees:\t\n\
+milestone:\t\n\
+draft:\tfalse\n\
+locked:\tfalse\n\
+confidential:\tfalse\n\
+created_at:\t2026-12-28T09:00:00Z\n\
+updated_at:\t2026-12-30T11:30:00+05:30\n\
+--\n\
+```text\n\
+draft:\tfalse\n\
+```\n";
+    let view_out = String::from_utf8(
+        MarkdownTransformer
+            .transform(
+                view_raw.as_bytes(),
+                &TransformContext {
+                    tool: "glab",
+                    args: &s(&["mr", "view", "10"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(!view_out.contains("assignees:"), "{view_out}");
+    assert!(!view_out.contains("milestone:"), "{view_out}");
+    assert!(!view_out.contains("locked:"), "{view_out}");
+    assert!(view_out.contains("created_at:\t2026-12-28\n"), "{view_out}");
+    assert!(view_out.contains("updated_at:\t2026-12-30\n"), "{view_out}");
+    assert!(
+        view_out.contains("```text\ndraft:\tfalse\n```"),
+        "code block must remain untouched:\n{view_out}"
+    );
+}

@@ -184,7 +184,7 @@ pub(super) fn is_gh_allowlisted(args: &[String]) -> bool {
 }
 
 /// Extracts the first two positional subcommands from `glab` arguments.
-pub(super) fn glab_positional_subcommands(args: &[String]) -> (&str, &str) {
+pub(crate) fn glab_positional_subcommands(args: &[String]) -> (&str, &str) {
     two_positional_subcommands(args, glab_flag_takes_value)
 }
 

@@ -161,20 +161,39 @@ fn compact_table(text: &str) -> String {
 /// shortening relative ages (`2 days ago` -> `2d ago`). Uses `\t` delimiters so
 /// rows never grow wider than upstream output.
 fn compact_glab_table(text: &str) -> String {
+    let raw_lines: Vec<&str> = text
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| {
+            let t = l.trim();
+            !t.is_empty() && !(t.starts_with("Showing ") && t.contains(" on "))
+        })
+        .collect();
+    let has_tabs = raw_lines.iter().any(|l| l.contains('\t'));
+
     let mut rows: Vec<Vec<String>> = Vec::new();
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || (trimmed.starts_with("Showing ") && trimmed.contains(" on ")) {
-            continue;
-        }
-        let mut cols: Vec<String> = line
-            .split('\t')
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-            .map(|c| c.strip_prefix("about ").unwrap_or(c))
-            .map(compact_list_cell)
-            .map(shorten_relative_age)
-            .collect();
+    for line in &raw_lines {
+        let mut cols: Vec<String> = if has_tabs {
+            line.split('\t')
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(|c| c.strip_prefix("about ").unwrap_or(c))
+                .map(compact_list_cell)
+                .map(shorten_relative_age)
+                .collect()
+        } else {
+            let parts = split_multi_space(line.trim());
+            if parts.len() >= 2 {
+                parts
+                    .into_iter()
+                    .map(|c| c.strip_prefix("about ").unwrap_or(c))
+                    .map(compact_list_cell)
+                    .map(shorten_relative_age)
+                    .collect()
+            } else {
+                vec![shorten_paren_age(line.trim())]
+            }
+        };
         if cols.len() >= 2 && (cols[0] == cols[1] || cols[1].ends_with(&cols[0])) {
             cols.remove(0);
         }
@@ -207,11 +226,54 @@ fn compact_glab_table(text: &str) -> String {
         }
     }
 
+    // Drop a uniform `open` / `opened` state column across >= 3 rows (note it once in header).
+    let drop_open_col = if rows.len() >= 3 {
+        let width = rows[0].len();
+        (width >= 3).then_some(()).and_then(|()| {
+            (0..width).find(|&idx| {
+                rows.iter().all(|r| {
+                    r.get(idx)
+                        .is_some_and(|c| matches!(c.as_str(), "open" | "opened"))
+                })
+            })
+        })
+    } else {
+        None
+    };
+
     for cols in rows {
-        out.push_str(&cols.join("\t"));
+        let kept: Vec<&str> = cols
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, c)| (drop_open_col != Some(idx)).then_some(c.as_str()))
+            .collect();
+        out.push_str(&kept.join("\t"));
         out.push('\n');
     }
     out
+}
+
+/// Shortens `(about 2 days ago)` / `(created 2 days ago)` inside free-form `glab ci list` lines.
+fn shorten_paren_age(line: &str) -> String {
+    let Some(open) = line.rfind('(') else {
+        return line.to_string();
+    };
+    let Some(rel_close) = line[open + 1..].find(')') else {
+        return line.to_string();
+    };
+    let close = open + 1 + rel_close;
+    let inner = line[open + 1..close].trim();
+    let stripped = inner
+        .strip_prefix("created ")
+        .or_else(|| inner.strip_prefix("updated "))
+        .unwrap_or(inner);
+    let stripped = stripped.strip_prefix("about ").unwrap_or(stripped);
+    let short = shorten_relative_age(stripped);
+    if short == inner {
+        line.to_string()
+    } else {
+        format!("{}({short}){}", &line[..open], &line[close + 1..])
+    }
 }
 
 fn shorten_relative_age(cell: &str) -> String {
@@ -549,18 +611,25 @@ fn compact_git_branches(text: &str) -> String {
 /// so list tables stay compact without dropping any column.
 fn compact_list_cell(cell: &str) -> &str {
     let b = cell.as_bytes();
-    if b.len() >= 20
+    let has_iso_date = b.len() >= 20
         && b[4] == b'-'
         && b[7] == b'-'
         && b[10] == b'T'
         && b[13] == b':'
         && b[16] == b':'
-        && b.ends_with(b"Z")
         && b[0..4].iter().all(u8::is_ascii_digit)
         && b[5..7].iter().all(u8::is_ascii_digit)
-        && b[8..10].iter().all(u8::is_ascii_digit)
-    {
-        return &cell[..10];
+        && b[8..10].iter().all(u8::is_ascii_digit);
+    if has_iso_date {
+        let has_tz = b.ends_with(b"Z")
+            || (b.len() >= 25
+                && matches!(b[b.len() - 6], b'+' | b'-')
+                && b[b.len() - 3] == b':'
+                && b[b.len() - 5..b.len() - 3].iter().all(u8::is_ascii_digit)
+                && b[b.len() - 2..].iter().all(u8::is_ascii_digit));
+        if has_tz {
+            return &cell[..10];
+        }
     }
     cell
 }

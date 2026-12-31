@@ -337,6 +337,68 @@ fn json_gitlab_compacts_description_and_strips_boilerplate() {
 }
 
 #[test]
+fn json_gitlab_slims_reviewer_arrays_and_keeps_true_flags() {
+    use serde_json::json;
+
+    let raw = serde_json::to_vec(&json!({
+        "id": 77,
+        "name": "tokrim-gl",
+        "issues_access_level": "enabled",
+        "wiki_access_level": "disabled",
+        "container_registry_access_level": "enabled",
+        "readme_url": "https://gitlab.com/org/proj/-/blob/main/README.md",
+        "archived": true,
+        "allow_failure": true,
+        "should_remove_source_branch": false,
+        "force_remove_source_branch": false,
+        "system": false,
+        "resolved": false,
+        "confidential": false,
+        "reviewers": [
+            { "id": 1, "username": "alice", "name": "Alice", "avatar_url": "https://x/a.png", "state": "active", "web_url": "https://x/alice" }
+        ],
+        "approved_by": [
+            { "user": { "id": 2, "username": "bob", "name": "Bob", "avatar_url": "https://x/b.png", "web_url": "https://x/bob" } }
+        ]
+    }))
+    .unwrap();
+
+    let ctx = TransformContext {
+        tool: "glab",
+        args: &s(&["api", "projects/77"]),
+    };
+    let res = JsonTransformer {
+        profile: JsonProfile::GitLab,
+    }
+    .transform(&raw, &ctx);
+    assert!(res.compacted);
+
+    let parsed: serde_json::Value = serde_json::from_slice(&res.output).unwrap();
+    // Noise keys and default-false boilerplate stripped
+    assert!(parsed.get("issues_access_level").is_none());
+    assert!(parsed.get("wiki_access_level").is_none());
+    assert!(parsed.get("container_registry_access_level").is_none());
+    assert!(parsed.get("readme_url").is_none());
+    assert!(parsed.get("should_remove_source_branch").is_none());
+    assert!(parsed.get("force_remove_source_branch").is_none());
+    assert!(parsed.get("system").is_none());
+    assert!(parsed.get("resolved").is_none());
+    assert!(parsed.get("confidential").is_none());
+    // Meaningful `true` flags preserved!
+    assert_eq!(parsed["archived"], true);
+    assert_eq!(parsed["allow_failure"], true);
+    // Reviewer and nested approved_by user objects slimmed cleanly
+    assert_eq!(
+        parsed["reviewers"],
+        json!([{ "username": "alice", "name": "Alice" }])
+    );
+    assert_eq!(
+        parsed["approved_by"],
+        json!([{ "user": { "username": "bob", "name": "Bob" } }])
+    );
+}
+
+#[test]
 fn json_kubernetes_strips_managed_fields_and_last_applied_annotation() {
     use serde_json::json;
 
