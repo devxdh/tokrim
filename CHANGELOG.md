@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.34.1](https://github.com/devxdh/tokrim/compare/v1.34.0...v1.34.1) (2026-12-31)
+
+
+### Performance Improvements
+
+* deepen make and glab compaction while keeping failing cmds and flags ([#197](https://github.com/devxdh/tokrim/issues/197)) ([aedd5fd](https://github.com/devxdh/tokrim/commit/aedd5fd0707a4bc6fc4ebbfe8d556f18c61e7128))
+
 ## [1.34.0](https://github.com/devxdh/tokrim/compare/v1.33.5...v1.34.0) (2026-12-31)
 
 
