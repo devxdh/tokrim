@@ -110,11 +110,19 @@ impl JsonTransformer {
         };
 
         compact_value(&mut val, self.profile);
+        let schema_sketch = (input.len() >= 4_096)
+            .then(|| top_level_schema_sketch(&val))
+            .flatten();
 
         let max_bytes = crate::spill::default_max_output_bytes();
         match cap_json_value_with_report(&mut val, max_bytes) {
             Ok(report) => {
-                let summary = report.format_summary();
+                let summary = match (schema_sketch, report.format_summary()) {
+                    (Some(sk), Some(tr)) => Some(format!("{sk} | {tr}")),
+                    (Some(sk), None) => Some(sk),
+                    (None, Some(tr)) => Some(tr),
+                    (None, None) => None,
+                };
                 let compacted = report.output.len() != input.len() || report.output != input;
                 (
                     TransformResult {
@@ -133,6 +141,39 @@ impl JsonTransformer {
             ),
         }
     }
+}
+
+/// Builds a concise 1-line top-level schema sketch (keys + array lengths / object counts)
+/// for spilled JSON objects so agents can target exact `jq` paths without probing turns.
+fn top_level_schema_sketch(val: &Value) -> Option<String> {
+    let Value::Object(map) = val else {
+        return None;
+    };
+    if map.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::with_capacity(map.len().min(10));
+    let mut used = 8usize; // "schema: "
+    for (k, v) in map.iter().take(10) {
+        let entry = match v {
+            Value::Array(arr) => format!("{k}[{}]", arr.len()),
+            Value::Object(sub) => format!("{k}{{{}}}", sub.len()),
+            _ => k.clone(),
+        };
+        if !parts.is_empty() && used + entry.len() + 2 > 120 {
+            break;
+        }
+        used += entry.len() + 2;
+        parts.push(entry);
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let omitted = map.len().saturating_sub(parts.len());
+    if omitted > 0 {
+        parts.push(format!("+{omitted} more"));
+    }
+    Some(format!("schema: {{{}}}", parts.join(", ")))
 }
 
 impl Transformer for JsonTransformer {

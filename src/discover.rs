@@ -61,6 +61,11 @@ pub struct ReplaySummary {
     pub top_large_reads: Vec<(String, usize)>,
     /// Count of results where `tkr` output was larger than raw (target: 0).
     pub grew_count: usize,
+    /// True count of tool calls referencing a spilled `tokrim/*.raw` recovery file
+    /// (captures `read_file`, `rg`, `grep`, `cat`, `head`, `tail`, and `tkr recall`).
+    pub raw_recalls: usize,
+    /// Breakdown of `.raw` recalls by upstream tool (`(tool, count)`), sorted descending.
+    pub raw_recalls_by_tool: Vec<(String, usize)>,
 }
 
 /// CLI entrypoint for `tkr discover [--days <N>] [--replay] [--json] [--no-color]`.
@@ -193,6 +198,12 @@ pub fn run_discover(args: &[String]) -> i32 {
                     .map(|(path, bytes)| json!({ "path": path, "bytes": bytes }))
                     .collect::<Vec<_>>(),
                 "grew_count": rp.grew_count,
+                "raw_recalls": rp.raw_recalls,
+                "raw_recalls_by_tool": rp
+                    .raw_recalls_by_tool
+                    .iter()
+                    .map(|(tool, count)| json!({ "tool": tool, "count": count }))
+                    .collect::<Vec<_>>(),
             });
         }
         println!("{}", serde_json::to_string_pretty(&payload).unwrap());
@@ -259,7 +270,7 @@ pub fn run_discover(args: &[String]) -> i32 {
             p.bold, p.reset
         );
         println!(
-            "  Replayed tool results:      {} ({} compacted by tkr)\n  Delivered chars (24KB cap): {} -> {} ({}{pct}% saved{})\n  Resend-weighted chars:      {} -> {} ({}{w_pct}% saved{})\n  >24KB truncations avoided:  {}{}{} (already truncated in logs: {})\n  Large Reads (>=12KB):       {} (try `tkr outline` before full reads)\n  Outputs grown:              {}",
+            "  Replayed tool results:      {} ({} compacted by tkr)\n  Delivered chars (24KB cap): {} -> {} ({}{pct}% saved{})\n  Resend-weighted chars:      {} -> {} ({}{w_pct}% saved{})\n  >24KB truncations avoided:  {}{}{} (already truncated in logs: {})\n  Large Reads (>=12KB):       {} (try `tkr outline` before full reads)\n  True .raw recalls:          {}\n  Outputs grown:              {}",
             rp.replayed_results,
             rp.touched_results,
             rp.delivered_raw_chars,
@@ -275,8 +286,18 @@ pub fn run_discover(args: &[String]) -> i32 {
             p.reset,
             rp.harness_truncated_in_log,
             rp.large_read_results,
+            rp.raw_recalls,
             rp.grew_count
         );
+        if !rp.raw_recalls_by_tool.is_empty() {
+            let parts: Vec<String> = rp
+                .raw_recalls_by_tool
+                .iter()
+                .take(6)
+                .map(|(t, c)| format!("{t}:{c}"))
+                .collect();
+            println!("  .raw recalls by tool:       {}", parts.join(", "));
+        }
         if !rp.top_large_reads.is_empty() {
             println!("  Largest full reads (try `tkr outline <file>`):");
             for (path, bytes) in &rp.top_large_reads {
@@ -411,6 +432,7 @@ pub fn scan_session_files(files: &[PathBuf], top_n: usize) -> DiscoverReport {
 pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
     let mut summary = ReplaySummary::default();
     let mut large_read_files: BTreeMap<String, usize> = BTreeMap::new();
+    let mut recall_counts: BTreeMap<String, usize> = BTreeMap::new();
     let cap = DELIVERED_CAP_BYTES as usize;
 
     for path in files {
@@ -447,6 +469,7 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
                             })
                             .map(unquote_arg)
                             .unwrap_or_default();
+                        record_raw_recalls(&cmd, &mut recall_counts, &mut summary.raw_recalls);
                         agy_pending.push_back((name.to_string(), cmd));
                     }
                 }
@@ -467,6 +490,12 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
                 continue;
             }
             collect_replay_pairs(&val, &mut uses, &mut results);
+        }
+        // Count Claude Code `tool_use` raw recalls (skipping Antigravity `agy-*` entries already counted above).
+        for (id, (_, cmd)) in &uses {
+            if !id.starts_with("agy-") {
+                record_raw_recalls(cmd, &mut recall_counts, &mut summary.raw_recalls);
+            }
         }
         let total_in_session = results.len();
         for (idx, (use_id, raw_out)) in results.into_iter().enumerate() {
@@ -514,7 +543,44 @@ pub fn replay_session_files(files: &[PathBuf]) -> ReplaySummary {
     top_reads.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     top_reads.truncate(3);
     summary.top_large_reads = top_reads;
+
+    let mut recalls_sorted: Vec<(String, usize)> = recall_counts.into_iter().collect();
+    recalls_sorted.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    summary.raw_recalls_by_tool = recalls_sorted;
     summary
+}
+
+/// Counts unique `.../tokrim/<tool>-<16hex>.raw` references inside a single tool call's
+/// command or file path (captures `read_file`, `rg`, `grep`, `cat`, `head`, `tail`, and `tkr recall`).
+fn record_raw_recalls(text: &str, by_tool: &mut BTreeMap<String, usize>, total: &mut usize) {
+    let mut seen_in_call: Vec<String> = Vec::new();
+    for marker in ["/tokrim/", "\\tokrim\\"] {
+        let mut rest = text;
+        while let Some(pos) = rest.find(marker) {
+            let after = &rest[pos + marker.len()..];
+            let end = after
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '\'' | '/' | '\\' | ')' | ']' | ',')
+                })
+                .unwrap_or(after.len());
+            let fname = &after[..end];
+            if let Some(stem) = fname.strip_suffix(".raw")
+                && let Some((tool, hash)) = stem.rsplit_once('-')
+                && !tool.is_empty()
+                && tool
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                && hash.len() == 16
+                && hash.bytes().all(|b| b.is_ascii_hexdigit())
+                && !seen_in_call.iter().any(|f| f == fname)
+            {
+                seen_in_call.push(fname.to_string());
+                *by_tool.entry(tool.to_string()).or_insert(0) += 1;
+                *total += 1;
+            }
+            rest = &after[end..];
+        }
+    }
 }
 
 fn simulate_offline_compaction(tool_name: &str, cmd: &str, raw_out: &str) -> usize {
