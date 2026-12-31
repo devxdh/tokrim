@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.34.0](https://github.com/devxdh/tokrim/compare/v1.33.5...v1.34.0) (2026-12-31)
+
+
+### Features
+
+* add host budgets, chain rules, python -m, edit rescue, and bounded reads ([#196](https://github.com/devxdh/tokrim/issues/196)) ([8771c67](https://github.com/devxdh/tokrim/commit/8771c677f23d6b30691fc40791f426854872892a))
+
 ## [1.33.5](https://github.com/devxdh/tokrim/compare/v1.33.4...v1.33.5) (2026-12-31)
 
 
