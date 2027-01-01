@@ -21,6 +21,7 @@ pub mod mcp;
 pub mod outline;
 pub mod posthook;
 pub mod recall;
+pub mod review;
 pub mod router;
 pub mod runner;
 pub mod sessions;
