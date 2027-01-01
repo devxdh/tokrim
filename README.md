@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img src="./assets/demo/tkr-demo.gif" alt="tkr demo: tkr review --branch catches a secret, new dependency, and skipped test in 10ms; tkr pack bundles target code full with outlined neighbors and redacted secrets; tkr handoff transfers context cleanly across 10 AI coding agents." width="840">
+  <img src="./assets/demo/tkr-demo.gif" alt="tkr demo in Ghostty Vesper Obsidian: real tkr cargo test cuts 23.2KB to 529B (97% saved), tkr stats shows 39.8M tokens saved across 7,835 runs, tkr review catches a secret, new dependency, and skipped test, tkr handoff switches agents cleanly, and tkr pack bundles target code with outlined neighbors." width="840">
 </p>
 
 <p align="center">
