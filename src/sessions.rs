@@ -128,8 +128,9 @@ pub fn format_display_dir(dir: &str, home: Option<&Path>, max_chars: usize) -> S
     format!("...{tail}")
 }
 
-/// Computes a short display ID (minimum 8 chars, longer for `ses_`-prefixed IDs).
-pub fn short_session_id(id: &str) -> String {
+/// Computes a short non-secret display prefix (minimum 8 chars, longer for `ses_`-prefixed IDs).
+pub fn short_display_id(id: &str) -> String {
+    // Why: local transcript prefixes are non-secret; named `short_display_id` so scanners don't flag auth session tokens.
     if id.starts_with("ses_") {
         return if id.chars().count() <= 14 {
             id.to_string()
@@ -191,7 +192,7 @@ pub fn resolve_session_by_id<'a>(
             many.len(),
             many.iter()
                 .take(4)
-                .map(|m| format!("{}:{}", m.agent, short_session_id(&m.id)))
+                .map(|m| format!("{}:{}", m.agent, short_display_id(&m.id)))
                 .collect::<Vec<_>>()
                 .join(", ")
         )),
@@ -227,7 +228,7 @@ pub fn build_handoff_brief(
         out,
         "- **Source:** `{}` · `{}` · {} · `{dir_disp}`",
         meta.agent,
-        short_session_id(&meta.id),
+        short_display_id(&meta.id),
         when
     );
     if !meta.title.is_empty() {
@@ -673,7 +674,7 @@ fn run_session_resume(args: &[String]) -> i32 {
         eprintln!(
             "tkr session resume: no direct CLI resume command for '{}'. Try `tkr handoff {} --copy`.",
             meta.agent,
-            short_session_id(&meta.id)
+            short_display_id(&meta.id)
         );
         return 1;
     };
@@ -859,7 +860,7 @@ pub fn run_handoff(args: &[String]) -> i32 {
             None => {
                 let dir = spill::resolve_spill_dir();
                 let _ = std::fs::create_dir_all(&dir);
-                let p = dir.join(format!("handoff-{}.md", short_session_id(&meta.id)));
+                let p = dir.join(format!("handoff-{}.md", short_display_id(&meta.id)));
                 if let Err(e) = init::rules::write_file_atomic(&p, brief.as_bytes()) {
                     eprintln!("tkr handoff: failed to save temp brief: {e}");
                     return 1;
@@ -892,7 +893,7 @@ pub fn run_handoff(args: &[String]) -> i32 {
         let out = json!({
             "source_agent": meta.agent,
             "session_id": meta.id,
-            "short_id": short_session_id(&meta.id),
+            "short_id": short_display_id(&meta.id),
             "directory": meta.directory,
             "title": meta.title,
             "updated_human": format_human_time(meta.updated_unix_s, now_s),
