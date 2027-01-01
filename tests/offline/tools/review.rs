@@ -476,3 +476,102 @@ diff --git \"a/my dir/caf\u{00e9}.rs\" \"b/my dir/caf\u{00e9}.rs\"
     assert!(!plain.contains("\x1b["), "{plain:?}");
     assert!(plain.contains("▲ WARN"), "{plain}");
 }
+
+#[test]
+fn cli_review_last_n_and_branch_shortcut_work_on_real_git_repo() {
+    let dir = crate::common::temp_dir("review-git");
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?} failed");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.email", "t@example.com"]);
+    git(&["config", "user.name", "Tester"]);
+    std::fs::write(dir.join("a.rs"), "pub fn base() {}\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "initial"]);
+
+    // Create feature branch with 2 commits: commit 1 adds eval(), commit 2 adds dbg!().
+    git(&["checkout", "-q", "-b", "feat/demo"]);
+    std::fs::write(dir.join("b.js"), "eval(user);\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "commit 1"]);
+    std::fs::write(dir.join("c.rs"), "fn f() { dbg!(1); }\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "commit 2"]);
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    // `--last 2` catches findings from both commits
+    let last2 = Command::new(bin)
+        .args(["review", "--last", "2", "--json"])
+        .current_dir(&dir)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(last2.status.success(), "{last2:?}");
+    let v2: Value = serde_json::from_slice(&last2.stdout).unwrap();
+    assert_eq!(v2["source"], "last 2 commits");
+    let files2: Vec<&str> = v2["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["file"].as_str())
+        .collect();
+    assert!(
+        files2.contains(&"b.js") && files2.contains(&"c.rs"),
+        "{v2:#?}"
+    );
+
+    // `--last 10` clamps cleanly to total repo commits instead of crashing on HEAD~10
+    let last10 = Command::new(bin)
+        .args(["review", "--last", "10", "--json"])
+        .current_dir(&dir)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(last10.status.success(), "{last10:?}");
+    let v10: Value = serde_json::from_slice(&last10.stdout).unwrap();
+    assert_eq!(v10["source"], "last 3 commit(s)");
+
+    // `--last 0` fails cleanly with exit 2
+    let bad = Command::new(bin)
+        .args(["review", "--last", "0"])
+        .current_dir(&dir)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+
+    // `--branch` auto-detects `main` and reviews both feature commits
+    let br = Command::new(bin)
+        .args(["review", "--branch", "--json"])
+        .current_dir(&dir)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(br.status.success(), "{br:?}");
+    let vb: Value = serde_json::from_slice(&br.stdout).unwrap();
+    assert_eq!(vb["source"], "main...HEAD");
+    assert_eq!(vb["verdict"], "HIGH");
+
+    // On `main` itself, `--branch` exits 0 with a friendly hint
+    git(&["checkout", "-q", "main"]);
+    let on_main = Command::new(bin)
+        .args(["review", "--branch"])
+        .current_dir(&dir)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(on_main.status.success(), "{on_main:?}");
+    assert!(
+        String::from_utf8_lossy(&on_main.stdout).contains("--last"),
+        "{on_main:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

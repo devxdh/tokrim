@@ -56,8 +56,7 @@ const SESSION_RESUME_FLAGS: &str = "--exec -x --help";
 const HANDOFF_FLAGS: &str =
     "--agent -a --to -t --budget -b --copy -c --write -o --launch --last --json --help";
 const XRAY_FLAGS: &str = "--days --agent -a --svg --out -o --json --no-color --help";
-const REVIEW_FLAGS: &str =
-    "--staged --cached --last --base --strict --fail-on --max-findings --json --no-color --help";
+const REVIEW_FLAGS: &str = "--staged --cached --last --branch --base --strict --fail-on --max-findings --json --no-color --help";
 const AUDIT_FLAGS: &str = "--checks --with-tests --online --sample --share --out --file --rate --timeout --json --no-color --help";
 const DISCOVER_FLAGS: &str = "--replay --since --limit --json --help";
 const OUTLINE_FLAGS: &str = "--max-lines --help";

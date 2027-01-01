@@ -299,8 +299,9 @@ tkr handoff <id-prefix> --to claude --launch   # save brief and launch the targe
 tkr xray --days 7                              # show large reads, truncations, edit retries, secrets, and .raw recalls
 tkr xray --days 7 --svg --out tkr-xray.svg     # export a shareable dark-mode SVG summary card
 
-tkr review                                     # zero-LLM pre-commit diff check (staged -> working tree -> stdin)
-tkr review --base main --strict                # exit 1 on high/critical findings (secrets, new deps, skipped tests)
+tkr review                                     # zero-LLM pre-commit diff check (stdin -> staged -> working tree)
+tkr review --last 3                            # review the last 3 commits combined (default: 1)
+tkr review --branch --strict                   # review all commits ahead of default branch (exit 1 on high/critical)
 git diff HEAD~1 | tkr review --json            # machine-readable report for CI or agent self-checks
 ```
 

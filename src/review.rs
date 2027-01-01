@@ -122,7 +122,8 @@ impl ReviewReport {
 /// CLI entrypoint for `tkr review [options] [ref-or-range]`.
 pub fn run_review(args: &[String]) -> i32 {
     let mut staged = false;
-    let mut last = false;
+    let mut last_n: Option<usize> = None;
+    let mut branch = false;
     let mut base: Option<String> = None;
     let mut git_ref: Option<String> = None;
     let mut fail_on: Option<Severity> = None;
@@ -138,7 +139,26 @@ pub fn run_review(args: &[String]) -> i32 {
                 return 0;
             }
             "--staged" | "--cached" => staged = true,
-            "--last" => last = true,
+            "--branch" => branch = true,
+            "--last" => {
+                if let Some(next) = args.get(i + 1)
+                    && !next.starts_with('-')
+                    && next.bytes().all(|b| b.is_ascii_digit())
+                {
+                    match next.parse::<usize>() {
+                        Ok(n) if n >= 1 => {
+                            last_n = Some(n);
+                            i += 1;
+                        }
+                        _ => {
+                            eprintln!("tkr review: invalid --last count '{next}' (expected >= 1)");
+                            return 2;
+                        }
+                    }
+                } else {
+                    last_n = Some(1);
+                }
+            }
             "--strict" => fail_on = Some(Severity::High),
             "--base" => {
                 let Some(v) = args.get(i + 1) else {
@@ -189,6 +209,7 @@ pub fn run_review(args: &[String]) -> i32 {
                     "--staged",
                     "--cached",
                     "--last",
+                    "--branch",
                     "--base",
                     "--strict",
                     "--fail-on",
@@ -216,15 +237,24 @@ pub fn run_review(args: &[String]) -> i32 {
     }
 
     let mode_count = usize::from(staged)
-        + usize::from(last)
+        + usize::from(last_n.is_some())
+        + usize::from(branch)
         + usize::from(base.is_some())
         + usize::from(git_ref.is_some());
     if mode_count > 1 {
-        eprintln!("tkr review: combine at most one of --staged, --last, --base, or <ref-range>");
+        eprintln!(
+            "tkr review: combine at most one of --staged, --last, --branch, --base, or <ref-range>"
+        );
         return 2;
     }
 
-    let (diff_text, source) = match load_diff(staged, last, base.as_deref(), git_ref.as_deref()) {
+    let (diff_text, source) = match load_diff(
+        staged,
+        last_n,
+        branch,
+        base.as_deref(),
+        git_ref.as_deref(),
+    ) {
         Ok(Some(pair)) => pair,
         Ok(None) => {
             let untracked = count_untracked_files();
@@ -239,10 +269,15 @@ pub fn run_review(args: &[String]) -> i32 {
                     "No staged or unstaged diff found ({untracked} untracked file(s) not yet staged).\n\
                      Tip: run `git add -N .` to preview untracked files, `tkr review --last` for HEAD, or `tkr review <ref>`."
                 );
+            } else if branch {
+                println!(
+                    "Nothing ahead of the default branch to review.\n\
+                     Tip: run `tkr review --last` or `tkr review --last 3` to review recent commits."
+                );
             } else {
                 println!(
                     "Nothing to review — working tree and staging area are clean.\n\
-                     Tip: run `tkr review --last` for HEAD or `tkr review <ref>` (e.g. `main...HEAD`)."
+                     Tip: run `tkr review --last`, `tkr review --last 3`, or `tkr review --branch`."
                 );
             }
             return 0;
@@ -284,7 +319,8 @@ fn print_help() {
          swallowed errors, debug leftovers, and diff size.\n\n\
          Input modes (auto-selects stdin -> staged -> unstaged when omitted):\n  \
            --staged, --cached    Review staged index changes\n  \
-           --last                Review HEAD commit (`git show HEAD`)\n  \
+           --last [N]            Review last N commit(s) combined (default: 1, i.e. HEAD)\n  \
+           --branch              Review all commits ahead of default branch (origin/main, main, master)\n  \
            --base <ref>          Review `<ref>...HEAD` merge-base diff\n  \
            <ref-or-range>        Review explicit git diff target (e.g. `main...HEAD`)\n\n\
          Options:\n  \
@@ -299,11 +335,12 @@ fn print_help() {
 
 fn load_diff(
     staged: bool,
-    last: bool,
+    last_n: Option<usize>,
+    branch: bool,
     base: Option<&str>,
     git_ref: Option<&str>,
 ) -> Result<Option<(String, String)>, String> {
-    let explicit_git = staged || last || base.is_some() || git_ref.is_some();
+    let explicit_git = staged || last_n.is_some() || branch || base.is_some() || git_ref.is_some();
     if !explicit_git && !io::stdin().is_terminal() {
         let mut buf = Vec::new();
         io::stdin()
@@ -324,9 +361,43 @@ fn load_diff(
         let out = run_git_diff(&["diff", "--staged", "--no-color", "--no-ext-diff"])?;
         return Ok((!out.trim().is_empty()).then_some((out, "staged".to_string())));
     }
-    if last {
-        let out = run_git_diff(&["show", "--no-color", "--no-ext-diff", "--format=", "HEAD"])?;
-        return Ok((!out.trim().is_empty()).then_some((out, "HEAD".to_string())));
+    if let Some(n) = last_n {
+        if n == 1 {
+            let out = run_git_diff(&["show", "--no-color", "--no-ext-diff", "--format=", "HEAD"])?;
+            return Ok((!out.trim().is_empty()).then_some((out, "HEAD".to_string())));
+        }
+        let count_out = run_git_diff(&["rev-list", "--count", "HEAD"])?;
+        let total: usize = count_out.trim().parse().unwrap_or(0);
+        if total == 0 {
+            return Ok(None);
+        }
+        let (range, label) = if total <= n {
+            (
+                "4b825dc642cb6eb9a060e54bf8d69288fbee4904..HEAD".to_string(),
+                format!("last {total} commit(s)"),
+            )
+        } else {
+            (format!("HEAD~{n}..HEAD"), format!("last {n} commits"))
+        };
+        let out = run_git_diff(&["diff", "--no-color", "--no-ext-diff", &range])?;
+        return Ok((!out.trim().is_empty()).then_some((out, label)));
+    }
+    if branch {
+        let Some(base_ref) = detect_default_branch() else {
+            return Err(
+                "could not detect default branch (pass `--base <ref>`, e.g. `--base main`)"
+                    .to_string(),
+            );
+        };
+        let cur = run_git_diff(&["branch", "--show-current"])
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        if cur == base_ref {
+            return Ok(None);
+        }
+        let range = format!("{base_ref}...HEAD");
+        let out = run_git_diff(&["diff", "--no-color", "--no-ext-diff", &range])?;
+        return Ok((!out.trim().is_empty()).then_some((out, range)));
     }
     if let Some(b) = base {
         let range = format!("{b}...HEAD");
@@ -348,6 +419,29 @@ fn load_diff(
         return Ok(Some((work_out, "working-tree".to_string())));
     }
     Ok(None)
+}
+
+fn detect_default_branch() -> Option<String> {
+    if let Ok(sym) = run_git_diff(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) {
+        let name = sym.trim();
+        if !name.is_empty() {
+            return Some(name.to_string());
+        }
+    }
+    for cand in ["origin/main", "main", "origin/master", "master"] {
+        if Command::new("git")
+            .arg("--no-optional-locks")
+            .args(["rev-parse", "--verify", "--quiet", cand])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+        {
+            return Some(cand.to_string());
+        }
+    }
+    None
 }
 
 fn count_untracked_files() -> usize {
