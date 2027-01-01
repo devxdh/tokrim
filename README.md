@@ -3,7 +3,7 @@
 <p align="center">
   <strong>Local DevTools for AI coding.</strong>
   <br>
-  One tiny, offline Rust binary to <strong>review AI diffs</strong>, <strong>switch agents without losing context</strong>, <strong>pack code safely</strong>, <strong>see where tokens go</strong>, and <strong>cut noisy terminal output</strong>.
+  One tiny, offline Rust binary to <strong>cut noisy terminal output</strong>, <strong>review AI diffs</strong>, <strong>switch agents without losing context</strong>, <strong>pack code safely</strong>, and <strong>see where tokens go</strong>.
 </p>
 
 <p align="center">
@@ -39,12 +39,12 @@ You don't need to install hooks or change how you work to get value from `tkr`. 
 
 | If you... | Run | What happens |
 | :--- | :--- | :--- |
+| **Burn tokens on noisy test, git, CI, or `gh` output** | `tkr init --hook` | Automatically trims clutter before your AI agent reads it (keeping errors, line numbers, code, and valid JSON). |
 | **Trust AI diffs too much** (or skim 500-line PRs) | `tkr review --branch` | In ~11 ms, flags leaked secrets, new deps, skipped/deleted tests, risky code, swallowed errors, and public API changes. |
 | **Hit a 5-hour rate limit mid-task** | `tkr handoff --copy` | Copies a short, secret-redacted, git-anchored brief so you can continue in Claude Code, Codex, OpenCode, Antigravity, or web chat in 3 seconds. |
 | **Paste code into Claude / ChatGPT / Gemini web** | `tkr pack src --budget 8k --copy` | Bundles target files in full + neighbor outlines (never chops functions in half), skips `.env`/keys, and scrubs secrets. |
 | **Want to stop leaking secrets from pipes** | `git diff \| tkr redact --stats` | Strips API keys, GitHub/Slack/AWS tokens, PEM keys, and Bearer headers (add `--check` to fail CI). |
 | **Wonder where your tokens & retries actually go** | `tkr xray --days 7` | Scans local logs read-only across 10 agents to show large reads, truncations, edit-mismatch loops, and redacted secrets. |
-| **Burn tokens on noisy test, git, CI, or `gh` output** | `tkr init --hook` | Automatically trims clutter before your AI agent reads it (keeping errors, line numbers, code, and valid JSON). |
 
 Run `tkr` with no arguments anytime for the full cheat sheet split into **For You (Humans)**, **For Both**, and **For AI Agents**.
 
