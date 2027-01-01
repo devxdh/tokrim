@@ -93,7 +93,20 @@ pub fn run_xray(args: &[String]) -> i32 {
             "--json" => as_json = true,
             "--no-color" => no_color = true,
             other => {
-                eprintln!("tkr xray: unknown option '{other}'");
+                let flags = [
+                    "--days",
+                    "--agent",
+                    "--svg",
+                    "--out",
+                    "--json",
+                    "--no-color",
+                    "--help",
+                ];
+                if let Some(sug) = ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr xray: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr xray: unknown option '{other}'");
+                }
                 return 2;
             }
         }

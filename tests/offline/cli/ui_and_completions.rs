@@ -190,6 +190,7 @@ fn user_facing_commands_reject_unknown_flags_with_suggestions() {
         (&["session", "hndoff"], "handoff"),
         (&["session", "list", "--notmp"], "--no-tmp"),
         (&["handoff", "--cpy"], "--copy"),
+        (&["xray", "--dys", "7"], "--days"),
     ];
 
     for (args, expected_hint) in cases {

@@ -44,12 +44,14 @@ src/
   mcp/tools.rs              # Hardened MCP tools (`run_compact`, `recall_raw`, `stats`)
   mcp/init.rs               # Capability-based `tkr mcp init` installer (Tier 2 default)
   sessions.rs               # Cross-harness `tkr session list|resume` and redacted git-anchored `tkr handoff`
-  sessions/providers.rs     # Read-only session discovery & transcript loaders (10 harnesses)
+  sessions/providers.rs     # Public discovery/loader dispatch & shared transcript helpers (10 harnesses)
+  sessions/providers/       # Split loaders: `primary.rs` (`agy`/`claude`/`codex`/`opencode`), `secondary.rs` (6 others)
   sessions/sqlite.rs        # Zero-dep WAL-safe read-only SQLite JSON query helper (`sqlite3` / `python3`)
   xray.rs                   # Read-only `tkr xray` waste/truncation/retry/secret report and SVG card
   review.rs                 # Zero-LLM pre-commit `tkr review` diff risk, supply-chain, test & API analyzer
   review/rules.rs           # Deterministic diff parsing, manifest, secret, test & risk rules
   review/render.rs          # Terminal and JSON report renderers for `tkr review`
+  pack.rs                   # Symbol-aware budgeted `tkr pack` and standalone `tkr redact`
   completions.rs            # Shell completion scripts (bash, zsh, fish, powershell) generated from `PRIMARY_BINARIES`
   transformer.rs            # `Transformer` trait, `TransformContext`, `TransformResult`, shared helpers
   transformer/

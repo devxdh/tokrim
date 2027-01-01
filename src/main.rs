@@ -20,6 +20,7 @@ use tokrim::hook;
 use tokrim::init;
 use tokrim::mcp;
 use tokrim::outline;
+use tokrim::pack;
 use tokrim::recall;
 use tokrim::review;
 use tokrim::router::{self, Pipeline, TargetTool};
@@ -87,9 +88,14 @@ fn main() {
     }
     argv.extend_from_slice(&raw_argv[arg_idx..]);
 
+    if argv.len() == 1 {
+        print_help();
+        exit(0);
+    }
+
     if let Some(first_arg) = argv.get(1).map(String::as_str) {
         match first_arg {
-            "--version" | "-V" => {
+            "--version" | "-V" | "-v" => {
                 println!("tkr {}", env!("CARGO_PKG_VERSION"));
                 exit(0);
             }
@@ -107,6 +113,8 @@ fn main() {
             "handoff" => exit(sessions::run_handoff(&argv[2..])),
             "outline" => exit(outline::run_outline(&argv[2..])),
             "map" => exit(outline::run_map(&argv[2..])),
+            "pack" => exit(pack::run_pack(&argv[2..])),
+            "redact" => exit(pack::run_redact(&argv[2..])),
             "filter" => exit(filters::run_filter_cmd(&argv[2..])),
             "trust" => exit(filters::run_trust_cmd(&argv[2..])),
             "doctor" => {
@@ -185,6 +193,8 @@ fn main() {
                 "handoff",
                 "outline",
                 "map",
+                "pack",
+                "redact",
                 "filter",
                 "trust",
                 "pipe",
@@ -687,7 +697,7 @@ fn run_update(args: &[String]) -> i32 {
             "--no-init" => no_init = true,
             "--help" | "-h" => {
                 println!(
-                    "Usage: tkr update [--dry-run] [--no-init]\n\n\
+                    "Usage: tkr update [--dry-run|--check] [--no-init]\n\n\
                      Detects how tkr was installed (Homebrew, Cargo, or installer script),\n\
                      runs the matching upgrade command, and refreshes already-configured\n\
                      tokrim agent rules using the newly installed binary."
@@ -843,55 +853,65 @@ fn run_update(args: &[String]) -> i32 {
     code
 }
 
-/// Prints top-level `tkr --help` usage text.
+/// Prints top-level `tkr` / `tkr -h` / `tkr --help` usage text, explicitly split
+/// into human-facing, shared, and AI-agent wrapper commands.
 fn print_help() {
+    let p = ui::Palette::for_stdout(false);
+    let b = p.bold;
+    let d = p.dim;
+    let c = p.cyan;
+    let r = p.reset;
     println!(
-        "tkr {} — trim noisy gh, glab, kubectl, docker, git, pytest, cargo, curl, and wget output for AI coding agents\n\n\
-         Usage:\n  \
+        "{b}tkr {ver}{r} {d}— Local DevTools for AI coding (offline, zero-LLM, zero telemetry){r}\n\n\
+         {b}Usage:{r}\n  \
            tkr <gh|glab|kubectl|docker|git|pytest|cargo|curl|wget> [args...]\n  \
-           tkr <COMMAND>\n\n\
-         Commands:\n  \
-           gh           Wrap GitHub CLI (pr/issue/run/workflow/api/diff/list/checks)\n  \
-           glab         Wrap GitLab CLI (mr/issue/ci/api/release/repo)\n  \
-           kubectl      Wrap Kubernetes CLI (get/describe/logs/events/top/explain/rollout)\n  \
-           docker       Wrap Docker CLI (ps/images/logs/inspect/compose/info/stats)\n  \
-           git          Wrap Git CLI (diff/show/log/status/branch/stash)\n  \
-           pytest       Wrap pytest (collapse passes/warnings, keep all failures/errors)\n  \
-           cargo        Wrap cargo (test/build/check/clippy/doc/bench/fmt --check)\n  \
-           go           Wrap go (test/build/vet/doc, dual-stream)\n  \
-           vitest/jest  Wrap JS/TS test runners & `playwright test` (keep failures)\n  \
-           bun/node     Wrap `bun test`, `bunx`, and `node --test` (dual-stream)\n  \
-           tsc/eslint   Wrap `tsc`, `eslint`, `oxlint`, `biome`, `prettier`/`oxfmt --check`\n  \
-           npm/pnpm     Wrap scripts, `install`, `audit`, `outdated`, `npx`, `yarn`\n  \
-           vite/esbuild Wrap `vite build`, `esbuild`, and `next build/lint/info`\n  \
-           curl         Wrap curl HTTP requests (HTML/JSON)\n  \
-           wget         Wrap wget stdout requests (-O- / -qO-)\n  \
-           rg/grep      Wrap ripgrep and grep (file-grouped, caps minified lines)\n  \
-           find/ls/tree Wrap find, ls -l, and tree (hides noise dirs, compacts rows)\n  \
-           pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
-           outline      Extract symbol declarations with line numbers for targeted reads\n  \
-           map          Print a bounded, noise-pruned repository symbol map\n  \
-           recall       Search or slice spilled .raw recovery files\n  \
-           session      List or resume local sessions across all coding agents\n  \
-           handoff      Build/copy a compact, redacted, git-anchored handoff brief\n  \
-           xray         Show where tokens, truncations, and retry turns go (+ --svg)\n  \
-           review       Zero-LLM pre-commit diff review (secrets, deps, tests, API, risks)\n  \
-           discover     Scan local session logs & replay 24 KB-capped savings ($0)\n  \
-           filter       Inspect and test built-in or project TOML filters\n  \
-           trust        Trust or revoke a repo's .tokrim/filters.toml\n  \
-           init         Add tkr rules & hooks for AI coding agents\n  \
-           mcp          Run stdio MCP server or `tkr mcp init` for hook-less clients\n  \
-           audit        Test tkr on your local repo with safe read-only commands\n  \
-           doctor       Verify upstream binaries, rtk coexistence, and agent configs\n  \
-           update       Update tkr via Homebrew, Cargo, or the official installer\n  \
-           stats        Show cumulative bytes and tokens saved\n  \
-           completions  Generate shell completion scripts\n\n\
-         Options:\n  \
-           --hook           Bypass regular-file stdout check (for non-POSIX hooks like PowerShell)\n  \
-           --session <id>   Bind session ID for repeat-run dedup\n  \
-           --max-bytes <n>  Override inline output byte budget (default 16384; env TOKRIM_MAX_BYTES wins)\n  \
-           -h, --help       Print help\n  \
-           -V, --version    Print version",
-        env!("CARGO_PKG_VERSION")
+           tkr <command> [options]\n\n\
+         {b}For You (Humans — standalone daily commands):{r}\n  \
+           {c}review{r}       Zero-LLM pre-commit diff check (secrets, deps, tests, API, risks)\n  \
+           {c}handoff{r}      Build/copy a redacted, git-anchored brief to switch agents\n  \
+           {c}session{r}      List, resume, or hand off local sessions across 10 agents\n  \
+           {c}xray{r}         Audit where tokens, truncations, retries, and secrets go\n  \
+           {c}pack{r}         Pack code into a budgeted, secret-redacted context bundle\n  \
+           {c}redact{r}       Scrub secrets/API keys/PEM blocks from stdin or files\n  \
+           {c}audit{r}        Test tkr on your local repo with safe read-only commands\n  \
+           {c}stats{r}        Show cumulative bytes/tokens saved (+ --card/--svg/--png)\n  \
+           {c}discover{r}     Replay local session logs to estimate missed savings ($0)\n  \
+           {c}init{r}         Set up tkr rules, hooks, and shell completions\n  \
+           {c}doctor{r}       Check upstream tools, hooks, rtk coexistence, and configs\n  \
+           {c}completions{r}  Generate or install dynamic Tab completions (bash/zsh/fish/pwsh)\n  \
+           {c}update{r}       Update tkr and refresh rules & completions\n\n\
+         {b}For Both (Humans & AI Agents):{r}\n  \
+           {c}outline{r}      List symbol declarations with line numbers for targeted reads\n  \
+           {c}map{r}          Print a compact, noise-pruned repository symbol map\n  \
+           {c}recall{r}       Search or slice spilled .raw recovery files\n  \
+           {c}pipe{r}         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
+           {c}filter{r}       Inspect and test built-in or project TOML filters\n  \
+           {c}trust{r}        Trust or revoke a repo's .tokrim/filters.toml\n  \
+           {c}mcp{r}          Run stdio MCP server or `tkr mcp init` for hook-less clients\n\n\
+         {b}For AI Agents (CLI compaction wrappers — run automatically via hooks):{r}\n  \
+           {d}GitHub/GitLab:{r}  gh, glab\n  \
+           {d}Git & Search:{r}   git, rg, grep, find, ls, tree\n  \
+           {d}Web & APIs:{r}     curl, wget (-O-)\n  \
+           {d}Rust/Go/Py:{r}     cargo, go, golangci-lint, pytest, ruff, mypy, pip, pip3, uv\n  \
+           {d}JS / TS:{r}        vitest, jest, playwright, bun, bunx, node, tsc, eslint,\n                  \
+                            oxlint, biome, prettier, oxfmt, npm, npx, pnpm, yarn, vite, esbuild, next\n  \
+           {d}Infra/JVM/C++:{r}  kubectl, docker, terraform, tofu, aws, gcloud, az,\n                  \
+                            mvn, gradle, ctest, make, ninja\n  \
+           {d}Hook internals:{r} hook, rewrite\n\n\
+         {b}Global Options:{r}\n  \
+           --hook              Bypass regular-file stdout check (non-POSIX hooks)\n  \
+           --session <id>      Bind session ID for repeat-run dedup\n  \
+           --max-bytes <n>     Override inline byte cap (default 16384; TOKRIM_MAX_BYTES wins)\n  \
+           -h, --help          Print this help\n  \
+           -v, -V, --version   Print version\n\n\
+         {b}Quick Start:{r}\n  \
+           {d}$ tkr init --hook{r}                    connect tkr to your AI agents + completions\n  \
+           {d}$ tkr review --branch{r}                check your branch before opening a PR\n  \
+           {d}$ tkr handoff --copy{r}                 switch agents without losing context\n  \
+           {d}$ tkr pack src --budget 8k --copy{r}    pack context safely for any web chat\n  \
+           {d}$ tkr xray --days 7{r}                  see where tokens and retries go\n  \
+           {d}$ tkr stats{r}                          check cumulative savings\n\n\
+         {d}Tip: run `tkr <command> --help` for flags and examples.{r}",
+        ver = env!("CARGO_PKG_VERSION"),
     );
 }

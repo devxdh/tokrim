@@ -1,9 +1,9 @@
 <h1 align="center">tokrim (<code>tkr</code>)</h1>
 
 <p align="center">
-  <strong>Cut the noise before your coding agent reads it.</strong>
+  <strong>Local DevTools for AI coding.</strong>
   <br>
-  A small local tool that trims long terminal output before your agent reads it — meaningful cuts on shell-heavy work, roughly flat on file-reading sessions.
+  One tiny, offline Rust binary to <strong>save tokens on noisy output</strong>, <strong>review AI diffs</strong>, <strong>switch agents without losing context</strong>, <strong>pack code safely</strong>, and <strong>see where your tokens go</strong>.
 </p>
 
 <p align="center">
@@ -15,21 +15,59 @@
 </p>
 
 <p align="center">
+  <a href="#is-tkr-for-you">Is it for you?</a> &bull;
   <a href="#install">Install</a> &bull;
+  <a href="#standalone-tools">Tools</a> &bull;
   <a href="#benchmarks">Benchmarks</a> &bull;
-  <a href="#supported-tools">Tools</a> &bull;
+  <a href="#supported-tools">Supported</a> &bull;
   <a href="#questions">FAQ</a> &bull;
-  <a href="./REPORT.md">Reports</a> &bull;
   <a href="https://devxdh.github.io/cli-token-savers/">Writeup</a>
 </p>
 
 <p align="center">
-  <img src="./assets/demo/tkr-demo.gif" alt="tkr init --hook sets up AI agents, Claude Code runs cargo test, git log, and gh api through tkr automatically, and tkr stats shows 91% output cut across 1,995 real runs." width="820">
+  <img src="./assets/demo/tkr-demo.gif" alt="tkr demo in Ghostty Vesper Obsidian: real tkr cargo test trims noisy logs while keeping pass counts and the .raw backup path, tkr stats shows real lifetime savings, tkr review catches a secret, new dependency, and skipped test, tkr handoff switches agents cleanly, and tkr pack bundles target code with outlined neighbors." width="840">
 </p>
 
-Coding agents waste your token limit on passing tests, repeated compiler errors, bot comments, and raw web pages. **tokrim** (`tkr`) sits in front of 49 common tools, strips the clutter on your machine, and keeps what your agent actually needs: errors, line numbers, code, diffs, and valid JSON.
+<p align="center">
+  Works for devs, solo builders, and vibe coders. Runs 100% locally — no account, no cloud proxy, no extra AI calls, and no telemetry. MIT licensed.
+</p>
 
-Runs locally on your machine. No account, no proxy server, no extra AI calls, and no telemetry. MIT licensed.
+---
+
+## Is `tkr` for you?
+
+You don't need to configure everything at once. Start with the one problem that annoys you most:
+
+| If you... | Run | What happens |
+| :--- | :--- | :--- |
+| **Burn tokens on noisy test, git, CI, or `gh` output** | `tkr init --hook` | Automatically trims clutter before your AI agent reads it (keeping errors, line numbers, code, and valid JSON). |
+| **Trust AI diffs too much** (or skim 500-line PRs) | `tkr review --branch` | In ~11 ms, flags leaked secrets, new deps, skipped/deleted tests, risky code, swallowed errors, and public API changes. |
+| **Hit a 5-hour rate limit mid-task** | `tkr handoff --copy` | Copies a short, secret-redacted, git-anchored brief so you can continue in Claude Code, Codex, OpenCode, Antigravity, or web chat in 3 seconds. |
+| **Paste code into Claude / ChatGPT / Gemini web** | `tkr pack src --budget 8k --copy` | Bundles target files in full + neighbor outlines (never chops functions in half), skips `.env`/keys, and scrubs secrets. |
+| **Want to stop leaking secrets from pipes** | `git diff \| tkr redact --stats` | Strips API keys, GitHub/Slack/AWS tokens, PEM keys, and Bearer headers (add `--check` to fail CI). |
+| **Wonder where your tokens & retries actually go** | `tkr xray --days 7` | Scans local logs read-only across 10 agents to show large reads, truncations, edit-mismatch loops, and redacted secrets. |
+
+Run `tkr` with no arguments anytime for the full cheat sheet split into **For You (Humans)**, **For Both**, and **For AI Agents**.
+
+---
+
+## What to actually expect
+
+Most token-saving tools headline giant "90% smaller output" numbers. **We don't think that's honest.** Prompt caching already discounts repeated text, and agents spending most of their time reading/editing files barely trigger shell hooks.
+
+<p align="center">
+  <img src="./assets/images/what-to-expect.png" alt="Honest expectation card: Shell-heavy work saves roughly 11-20% est. USD in live runs with 36/36 pass and zero extra turns; file-editing work stays roughly flat within variance; context and accuracy hit 20/20 same-action match with 0 cut-offs vs 13 raw." width="840">
+</p>
+
+<p align="center">
+  <img src="./assets/images/cost_change_chart.png" alt="Measured task cost change vs. baseline: Quesma rtk DeepSeek V4 Pro (+17.0%), JetBrains rtk low (+7.6%), PointFive (+6.8%), Quesma rtk Fable 5.0 (+1.0%), JetBrains rtk high (+0.1%), tokrim Shell-Heavy Low (-11.1%), tokrim Shell-Heavy High (-20.3%)." width="840">
+</p>
+
+*How to read the chart honestly:* the top five bars are **independent third-party reports** (Quesma, JetBrains, PointFive across mixed workloads); the bottom two bars are `tokrim`'s **Shell-Heavy** live bucket (`n = 3` tasks/bucket, directional with `p > 0.05` — **not** an apples-to-apples run on identical tasks). On mixed file-reading work, `tokrim` stayed roughly flat inside baseline variance (`+1.6%` to `+2.6%`).
+
+Want the full breakdown, methodology, and raw numbers? Read the writeup: **[devxdh.github.io/cli-token-savers](https://devxdh.github.io/cli-token-savers/)**.
+
+Not sure which camp your workflow falls into? Run `tkr discover --replay` on your own past sessions — offline, read-only, and free.
 
 ---
 
@@ -53,9 +91,9 @@ We tested `tkr` against bare commands (`raw`) and telling the agent to filter ou
 <!-- END:TKR_README_BENCH_SUMMARY -->
 
 **How to read these numbers:**
-- **Byte cuts are not API bills.** A `95.4%` command output cut shrinks terminal text before host truncation (`~10 KB` in Antigravity, `~24–30 KB` in Claude Code) and prompt caching already discount much of the cost.
-- **API evals are small single runs (`runs = 1`).** On `gemini-3.1-flash-lite-preview`, `tkr` beat `prompt_only` on **7/12** tasks and lost on **5** (`p = 0.1698`).
-- **Live sessions depend on workload.** In paired Antigravity runs (`agy 1.6.4`, `k = 3`, `n = 3` tasks/bucket, directional since total USD stayed above `p = 0.05`), **shell-heavy** tasks cut est. USD **11.1–20.3%** (Gem ref) with zero extra turns (`36/36`), while **mixed file-reading** tasks sat inside baseline variance (details in [`reports/agents/`](./reports/agents/README.md)). Full writeup and limits: [devxdh.github.io/cli-token-savers](https://devxdh.github.io/cli-token-savers/).
+- **API cost is what matters, not raw byte cuts.** Trimming noise helps most by keeping terminal output below host truncation cliffs (`~10 KB` in Antigravity, `~24–30 KB` in Claude Code) so your agent doesn't lose errors and waste an extra retry turn.
+- **Small single runs (`runs = 1`):** On `gemini-3.1-flash-lite-preview`, `tkr` beat `prompt_only` on **7/12** tasks and lost on **5** (`p = 0.1698`).
+- **Live sessions depend on workload:** In paired Antigravity runs (`agy 1.6.4`, `k = 3`, `n = 3` tasks/bucket, directional since total USD stayed above `p = 0.05`), **shell-heavy** tasks cut est. USD **11.1–20.3%** (Gem ref) with zero extra turns (`36/36`), while **mixed file-reading** tasks sat inside baseline variance. Full writeup and limits: [devxdh.github.io/cli-token-savers](https://devxdh.github.io/cli-token-savers/).
 
 ---
 
@@ -78,6 +116,8 @@ curl -fsSL https://raw.githubusercontent.com/devxdh/tokrim/main/install.sh | bas
 # Windows (PowerShell)
 irm https://raw.githubusercontent.com/devxdh/tokrim/main/install.ps1 | iex
 ```
+
+`install.sh`, `install.ps1`, `tkr init`, and `tkr update` automatically install **dynamic Tab completions** (Bash, Zsh, Fish, PowerShell) — including live session IDs, pricing presets, and native `git`/`gh`/`ls`/`cargo` delegation (`tkr git checkout <TAB>` works just like `git checkout <TAB>`).
 
 <details>
 <summary>Build from source</summary>
@@ -127,8 +167,8 @@ tkr init --dry-run           # preview changes without writing files
 tkr init --code-mode         # add rules for smaller, batched reads
 tkr init --exclude-rtk       # tell rtk to skip tools that tkr already handles
 tkr init --upgrade-existing  # refresh only the agents you already configured
-tkr init --remove            # cleanly remove tkr rules
-tkr completions --install    # turn on Tab completion (bash, zsh, fish, PowerShell)
+tkr init --remove            # cleanly remove tkr rules, hooks, and completions
+tkr completions --install    # turn on dynamic Tab completion (bash, zsh, fish, PowerShell)
 tkr doctor                   # check PATH, hooks, completions, and high recall-rate warnings
 tkr doctor --fix             # repair stale rules, rtk exclusions, and completions
 tkr discover --replay        # check what tkr would have saved on your past sessions (offline, free)
@@ -158,15 +198,63 @@ tkr mcp init --remove             # remove only the `tokrim` MCP entry
 
 ---
 
-## What changes
+## Standalone tools
 
-Here is a real `cargo test --locked` run on this repo. Raw output is **8.5 KB (162 lines)**. With `tkr`, your agent reads **227 bytes** and still knows the full pass count and where the raw log lives:
+No hooks or agent setup required. Every tool below works right in your terminal:
+
+### Review AI diffs before committing (`tkr review`)
+
+```bash
+tkr review                    # auto: stdin -> staged -> working tree
+tkr review --last 3           # review the last 3 commits combined
+tkr review --branch --strict  # check everything ahead of main (exit 1 on High/Critical)
+```
 
 <p align="center">
-  <img src="./assets/demo/before-after.png" alt="Side by side comparison of cargo test --locked raw output (8.5 KB, 162 lines) versus tkr output (227 B, 97.3% smaller) with raw backup path preserved." width="860">
+  <img src="./assets/images/review-preview.png" alt="tkr review --branch catching a hardcoded GitHub token (redacted), a new dependency mystery-crate, and a skipped #[ignore] test with a Blast Radius summary." width="840">
 </p>
 
-And here is a real `tsc --noEmit` run with 40 repeated TypeScript errors (**8,396 bytes down to 648 bytes, 92% smaller**):
+### Switch coding agents without losing context (`tkr session` & `tkr handoff`)
+
+Works read-only across **Antigravity (`agy`), Claude Code, Codex CLI, OpenCode, Copilot CLI, Gemini CLI, Pi, Cursor, OpenClaw, and Cline**:
+
+```bash
+tkr session list --no-tmp                # browse recent sessions (agent, updated, id, dir, title)
+tkr session resume <id>                  # print (or --exec) the native resume command
+tkr handoff --to codex --copy            # copy a redacted, git-anchored brief to your clipboard
+tkr handoff <id> --to claude --launch    # save brief and launch Claude in that session's directory
+```
+
+### See where tokens and retry turns go (`tkr xray`)
+
+```bash
+tkr xray --days 7                        # terminal report (zero cloud, zero hooks needed)
+tkr xray --days 7 --svg --out xray.svg   # export a shareable dark-mode SVG card
+```
+
+<p align="center">
+  <img src="./assets/images/xray-card.png" alt="tkr xray card showing 691 local sessions across agy and opencode, 538 large reads, 1791 host truncations, 37 edit mismatch loops, 52% shell slice cut, 38 secret lines redacted, and 11 true .raw recalls." width="760">
+</p>
+
+### Pack code & scrub secrets (`tkr pack` & `tkr redact`)
+
+```bash
+tkr pack src/auth.rs src --budget 8k --copy   # target files full, neighbors outlined, secrets redacted
+git diff | tkr redact --stats                 # scrub secrets from any pipe or file
+git diff | tkr redact --check                 # exit 1 if any secret is detected (great for CI)
+```
+
+---
+
+## What changes when hooks run
+
+Here is a real `cargo test --locked` run on this repo — the clutter disappears, while pass counts and the `.raw` backup path stay intact:
+
+<p align="center">
+  <img src="./assets/demo/before-after.png" alt="Side by side comparison of cargo test --locked raw output versus compact tkr output with raw backup path preserved." width="840">
+</p>
+
+And here is a real `tsc --noEmit` run with 40 repeated TypeScript errors collapsed into the unique error, root cause, line numbers, and backup path:
 
 ```text
 # Without tkr: repeats the full multi-line error 40 times
@@ -185,7 +273,7 @@ tsc: 40 error(s) [TS2345 x40]
 **Three simple rules `tkr` follows:**
 1. **Errors and code stay intact.** Failing tests, stack traces, captured `print()` lines, code blocks, and plain-English descriptions are preserved.
 2. **Valid JSON stays valid JSON.** When compacting API responses, `stdout` stays parseable JSON and the backup pointer goes to `stderr`.
-3. **Shortened outputs are saved locally.** Trims within the 32 MB capture cap write a plain `0600` `.raw` file (deleted after 24 hours). If your agent needs a missing line, it reads that file directly instead of running the command again.
+3. **Nothing is lost.** Trims within the 32 MB capture cap write a plain `0600` `.raw` file locally (auto-deleted after 24 hours). If your agent needs a missing line, it reads that file directly instead of running the command again.
 
 ---
 
@@ -205,7 +293,7 @@ tkr audit --file build.log # score a saved log, JSON, or HTML file without runni
 tkr audit -- cargo test    # test-drive any single command side-by-side
 ```
 
-It prints raw bytes vs `tkr` bytes, estimated tokens (`bytes / 4`), rough cost savings per 100 passes (use `--rate sonnet`, etc.), a short note on what stayed intact, and any tools it skipped or detected. Default mode does not write `.raw` files, create caches, or touch your `tkr stats` history.
+It prints raw vs `tkr` size, estimated tokens (`bytes / 4`), rough cost per 100 passes (use `--rate sonnet`, etc.), what stayed intact, and any skipped tools. Default mode does not write `.raw` files, create caches, or touch your `tkr stats` history.
 
 ---
 
@@ -214,10 +302,10 @@ It prints raw bytes vs `tkr` bytes, estimated tokens (`bytes / 4`), rough cost s
 Run `tkr stats` anytime to see real numbers from your own machine:
 
 <p align="center">
-  <img src="./assets/images/stats-card.png" alt="tkr stats card showing 23.1M tokens saved (~$46.23 est. at sonnet $2.00/1M), 90.1% average output reduction (97.8 MB to 9.7 MB across 2,663 commands), 274 .raw safety backups, and top savers (pipe, curl, find, gh, wget, cargo)." width="820">
+  <img src="./assets/images/stats-card.png" alt="tkr stats card showing 39.8M tokens saved (~$79.54 est. at sonnet $2.00/1M), 173.7 MB to 22.0 MB across 7,806 commands, and 1,216 .raw safety backups." width="760">
 </p>
 
-Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` by default (override with `--rate <preset|$/1M>`, e.g. `sonnet`, `helium`, `opus`, `haiku`). These track **raw output reduction before prompt caching, host truncation caps, or model turn choices** — treat them as a compression meter, not your API bill. Supports `--tool <name>`, `--since <window>`, `--rate <preset|$/1M>`, `--share`, `--json`, `--no-color`, and `--reset`.
+Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` by default (override with `--rate <preset|$/1M>`, e.g. `sonnet`, `helium`, `opus`, `haiku`). Treat `tkr stats` as a **compression meter** before prompt caching and host truncation caps — not your exact API bill. Supports `--tool <name>`, `--since <window>`, `--rate <preset|$/1M>`, `--share`, `--json`, `--no-color`, and `--reset`.
 
 Export a shareable PNG or SVG card anytime (PNG is default and saves to `tkr-stats.png`, auto-numbering if it already exists; uses local `rsvg-convert`, `magick`, `inkscape`, or `convert`):
 
@@ -235,8 +323,6 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 - **Single MIT binary, no telemetry:** everything stays local on your machine; nothing is sent anywhere.
 - **Filesystem `.raw` recovery:** shortened outputs write plain `0600` `.raw` files that any tool (`rg`, `head`, `read_file`) can inspect directly without an extra wrapper hop, while keeping failing `pytest` `print()` output visible.
 - **Focused shell scope:** `tkr` covers 49 common tools (52 commands). If you run both, `tkr init --exclude-rtk` keeps them from wrapping the same commands twice.
-
-*How to read these numbers:* Cutting command output by 90% does not cut your whole AI bill by 90%. In sessions spent mostly reading and editing files via built-in tools, shell hooks rarely fire—so `tkr` leaves small outputs untouched and session cost stays roughly flat. Run `tkr discover --replay` to check what it would have saved on your own past sessions, offline and free.
 
 <!-- BEGIN:TKR_README_AGENT_EVAL -->
 | Mode (14 coding tasks, Gemini API) | Total Tokens | Output Cut | Cut-offs | Repeated Calls | Accuracy |
@@ -283,32 +369,6 @@ Every report records the exact `tkr`/`rtk` version measured. You can reproduce t
 
 ---
 
-## Sessions, handoff & xray
-
-Browse local coding-agent sessions across **Antigravity (`agy`), Claude Code, Codex CLI, OpenCode, Copilot CLI, Gemini CLI, Pi, Cursor, OpenClaw, and Cline**, hand off any session cleanly to another agent, or inspect where tokens and retry turns went — all read-only and offline:
-
-```bash
-tkr session list -n 20                         # list recent sessions (agent, updated, id, dir, title)
-tkr session list --agent claude --here         # filter by harness or current directory
-tkr session resume <id-prefix> [--exec]        # print (or exec) the native resume command
-
-tkr handoff <id-prefix> --to codex --copy      # copy a compact, secret-redacted, git-anchored brief
-tkr handoff --agent claude --budget 4k --write HANDOFF.md
-tkr handoff <id-prefix> --to claude --launch   # save brief and launch the target agent in that dir
-
-tkr xray --days 7                              # show large reads, truncations, edit retries, secrets, and .raw recalls
-tkr xray --days 7 --svg --out tkr-xray.svg     # export a shareable dark-mode SVG summary card
-
-tkr review                                     # zero-LLM pre-commit diff check (stdin -> staged -> working tree)
-tkr review --last 3                            # review the last 3 commits combined (default: 1)
-tkr review --branch --strict                   # review all commits ahead of default branch (exit 1 on high/critical)
-git diff HEAD~1 | tkr review --json            # machine-readable report for CI or agent self-checks
-```
-
-All handoff briefs pass through `tkr`'s secret redactor before printing, copying, or writing to disk, and include live `git status` when the session directory still exists. SQLite stores are queried read-only (`sqlite3 -readonly -json` or `python3` stdlib `sqlite3` `mode=ro`).
-
----
-
 ## Supported tools
 
 You can run `tkr` automatically via `tkr init`, or put `tkr` in front of any command below:
@@ -339,8 +399,11 @@ It is built not to. Error messages, failing tests, stack traces, and captured `p
 **When does `tkr` *not* save money?**  
 In sessions spent mostly reading and editing files with built-in `Read`/`Edit`/`Grep` tools, shell hooks rarely fire, so total cost stays roughly flat (within normal model variance). Run `tkr discover --replay` on your local transcripts first to see whether your workflow is shell-heavy enough to benefit.
 
+**Does `tkr` catch hidden telemetry or spyware inside closed-source AI apps?**  
+No — `tkr` scans local diffs, files, and session logs, not closed-source binaries or live TLS traffic. For OS-level isolation or egress blocking, use `bubblewrap`, `sandbox-exec`, `OpenSnitch`, or `Little Snitch`.
+
 **Does it slow anything down?**  
-Minimal overhead — a single compiled Rust binary (~2.2 ms hook cold start on Linux) with no network calls or background processes. Linux release binaries are statically linked (`musl`) so they work in Alpine and older containers without glibc issues.
+Minimal overhead — a single compiled Rust binary (~2.2 ms hook cold start on Linux, ~11 ms for `tkr review`) with no network calls or background processes. Linux release binaries are statically linked (`musl`) so they work in Alpine and older containers without glibc issues.
 
 **What about JavaScript-heavy websites?**  
 `curl` only fetches initial HTML. If a page renders exclusively in JavaScript, `tkr` falls back to its title and meta description.
@@ -360,7 +423,7 @@ Prefix a command with `TOKRIM_BYPASS=1` or run the bare command directly.
 | `TOKRIM_MIN_BYTES` | `1536` (in hook mode) | Minimum output size in bytes before trimming triggers (e.g. `4096` or `0`). |
 | `TOKRIM_MAX_BYTES` | `20480` | Soft limit (20 KB) before large outputs are shortened and backed up. |
 | `TOKRIM_SPILL_DIR` | system temp dir | Custom folder for `.raw` backup files. |
-| `TOKRIM_REDACT` | on | Set to `0` to turn off automatic secret and private-key redaction. |
+| `TOKRIM_REDACT` | on | Set to `0` to turn off automatic secret and private-key redaction in proxy mode. |
 | `TOKRIM_STRIP_BOT_FOOTERS` | off | Set to `1` to strip repeated promo footers from bots like CodeRabbit and Dosu. |
 | `TOKRIM_NO_UPDATE_CHECK` | off | Set to `1` (or `NO_UPDATE_NOTIFIER=1` / `CI=true`) to silence update notices. |
 

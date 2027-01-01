@@ -35,6 +35,8 @@ const BUILTINS: &[(&str, &str)] = &[
     ),
     ("outline", "Extract symbol declarations with line numbers"),
     ("map", "Print a compact repo symbol map"),
+    ("pack", "Pack code into a budgeted, secret-redacted bundle"),
+    ("redact", "Scrub secrets/API keys from stdin or files"),
     ("filter", "Inspect and test TOML filters"),
     ("trust", "Trust or revoke repo-local .tokrim/filters.toml"),
     ("pipe", "Auto-compact stdin from scripts"),
@@ -61,6 +63,9 @@ const AUDIT_FLAGS: &str = "--checks --with-tests --online --sample --share --out
 const DISCOVER_FLAGS: &str = "--replay --since --limit --json --help";
 const OUTLINE_FLAGS: &str = "--max-lines --help";
 const MAP_FLAGS: &str = "--max-bytes --help";
+const PACK_FLAGS: &str =
+    "--budget -b --full --ext --exclude --no-redact --copy -c --write -o --json --help";
+const REDACT_FLAGS: &str = "--check --stats --json --help";
 const FILTER_FLAGS: &str = "list test --help";
 const TRUST_FLAGS: &str = "--revoke --list --help";
 const INIT_FLAGS: &str = "--all --agy --antigravity --claude --codex --opencode --cursor --windsurf --pi --project --hook --code-mode --remove --exclude-rtk --upgrade-existing --yes --dry-run --help";
@@ -391,6 +396,20 @@ pub fn run_complete(args: &[String]) -> i32 {
                     },
                     cur,
                 );
+            } else {
+                println!("__FILES__");
+            }
+        }
+        "pack" => {
+            if cur.starts_with('-') {
+                complete_flag_list(PACK_FLAGS, cur);
+            } else {
+                println!("__FILES__");
+            }
+        }
+        "redact" => {
+            if cur.starts_with('-') {
+                complete_flag_list(REDACT_FLAGS, cur);
             } else {
                 println!("__FILES__");
             }

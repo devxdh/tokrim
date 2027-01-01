@@ -371,24 +371,7 @@ pub(super) fn is_catch_open_line(trimmed: &str) -> bool {
 }
 
 pub(super) fn is_sensitive_filename(path: &str) -> bool {
-    let name = file_basename(path).to_ascii_lowercase();
-    if matches!(
-        name.as_str(),
-        ".env.example" | ".env.sample" | ".env.template" | ".env.dist"
-    ) {
-        return false;
-    }
-    name == ".env"
-        || name.starts_with(".env.")
-        || matches!(
-            name.as_str(),
-            "id_rsa" | "id_ed25519" | "id_ecdsa" | "credentials.json" | ".npmrc" | ".pypirc"
-        )
-        || name.ends_with(".pem")
-        || name.ends_with(".key")
-        || name.ends_with(".p12")
-        || name.ends_with(".pfx")
-        || name.ends_with(".jks")
+    redact::is_sensitive_filename(path)
 }
 
 pub(super) fn is_test_path(path: &str) -> bool {

@@ -214,12 +214,32 @@ fn cli_supports_version_help_and_completions() {
     assert!(ver.status.success());
     assert!(String::from_utf8_lossy(&ver.stdout).contains(env!("CARGO_PKG_VERSION")));
 
+    let ver_short = Command::new(tkr_bin).arg("-v").output().unwrap();
+    assert!(ver_short.status.success());
+    assert_eq!(ver_short.stdout, ver.stdout);
+
+    let bare = Command::new(tkr_bin).output().unwrap();
+    assert!(
+        bare.status.success(),
+        "bare `tkr` should print help and exit 0"
+    );
+
     let help = Command::new(tkr_bin).arg("--help").output().unwrap();
     assert!(help.status.success());
+    assert_eq!(bare.stdout, help.stdout);
     let help_out = String::from_utf8_lossy(&help.stdout);
     assert!(
         help_out.contains("Usage:")
             && help_out.contains("tkr <gh|glab|kubectl|docker|git|pytest|cargo|curl|wget>")
+            && help_out.contains("For You (Humans")
+            && help_out.contains("For Both (Humans & AI Agents)")
+            && help_out.contains("For AI Agents (CLI compaction wrappers")
+            && help_out.contains("review")
+            && help_out.contains("handoff")
+            && help_out.contains("pack")
+            && help_out.contains("redact")
+            && !help_out.contains("\x1b["),
+        "{help_out}"
     );
 
     let comp = Command::new(tkr_bin)
