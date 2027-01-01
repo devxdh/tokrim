@@ -616,7 +616,7 @@ pub fn detect_shell() -> Option<&'static str> {
     }
     #[cfg(windows)]
     {
-        return Some("powershell");
+        Some("powershell")
     }
     #[cfg(not(windows))]
     {
