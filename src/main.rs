@@ -134,6 +134,7 @@ fn main() {
                 exit(code);
             }
             "completions" => exit(completions::run_completions(&argv[2..])),
+            "__complete" => exit(completions::run_complete(&argv[2..])),
             "update" | "upgrade" => exit(run_update(&argv[2..])),
             "__check-update" => exit(update::run_background_check()),
             _ => {}

@@ -176,7 +176,7 @@ pub fn run_xray(args: &[String]) -> i32 {
         .unwrap_or(0);
     println!("\n{}Top Context & Turn Waste Signals:{}", p.bold, p.reset);
     println!(
-        "  Large full reads >=12KB: {}{}{}\n  Host truncations seen:   {}{}{}\n  Edit mismatch retries:   {} ({} followed by read_file)\n  Back-to-back repeats:    {}\n  Secret hits redacted:    {}\n  True .raw recalls:       {}",
+        "  Large reads (>=12KB/300L): {}{}{}\n  Host truncations seen:     {}{}{}\n  Edit mismatch retries:     {} ({} followed by read_file)\n  Back-to-back repeats:      {}\n  Secret hits redacted:      {}\n  True .raw recalls:         {}",
         p.yellow,
         report.large_reads,
         p.reset,

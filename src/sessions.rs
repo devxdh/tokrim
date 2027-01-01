@@ -603,7 +603,7 @@ pub fn copy_to_clipboard(text: &str) -> Result<&'static str, String> {
 // CLI Entrypoints: `tkr session ...` and `tkr handoff ...`
 // ============================================================================
 
-/// CLI entrypoint for `tkr session <list|resume>`.
+/// CLI entrypoint for `tkr session <list|resume|handoff>`.
 pub fn run_session(args: &[String]) -> i32 {
     if args.is_empty() || args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
         print_session_help();
@@ -612,8 +612,15 @@ pub fn run_session(args: &[String]) -> i32 {
     match args[0].as_str() {
         "list" | "ls" => run_session_list(&args[1..]),
         "resume" => run_session_resume(&args[1..]),
+        "handoff" => run_handoff(&args[1..]),
         other => {
-            eprintln!("tkr session: unknown subcommand '{other}' (expected list or resume)");
+            if let Some(sug) = ui::did_you_mean(other, &["list", "ls", "resume", "handoff"]) {
+                eprintln!("tkr session: unknown subcommand '{other}'. Did you mean '{sug}'?");
+            } else {
+                eprintln!(
+                    "tkr session: unknown subcommand '{other}' (expected list, resume, or handoff)"
+                );
+            }
             2
         }
     }
@@ -621,23 +628,44 @@ pub fn run_session(args: &[String]) -> i32 {
 
 fn print_session_help() {
     println!(
-        "Usage: tkr session <list|resume> [options]\n\n\
+        "Usage: tkr session <list|resume|handoff> [options]\n\n\
          Subcommands:\n  \
            list     List local coding-agent sessions across all supported harnesses\n  \
-           resume   Print (or --exec) the native resume command for a session ID\n\n\
+           resume   Print (or --exec) the native resume command for a session ID\n  \
+           handoff  Alias for `tkr handoff` (build/copy a redacted handoff brief)\n\n\
          List options:\n  \
            --agent <name>   Filter by agent (agy, claude, codex, opencode, copilot, gemini, pi, cursor, openclaw, cline)\n  \
            --here           Only show sessions from the current directory\n  \
+           --no-tmp         Hide scratch/benchmark sessions under /tmp or OS temp dir\n  \
            --search <q>     Filter by title, directory, or id\n  \
            -n <count>       Max sessions to display (default: 20)\n  \
+           --all            Show all matching sessions\n  \
            --json           Emit machine-readable JSON\n  \
            --no-color       Disable ANSI colors"
     );
 }
 
+fn is_temp_session_dir(dir: &str) -> bool {
+    if dir.is_empty() {
+        return false;
+    }
+    let norm = dir.replace('\\', "/");
+    let low = norm.to_ascii_lowercase();
+    if low.starts_with("/tmp/") || low == "/tmp" || low.starts_with("/var/tmp/") {
+        return true;
+    }
+    let td = std::env::temp_dir()
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    !td.is_empty() && (low == td || low.starts_with(&format!("{td}/")))
+}
+
 fn run_session_list(args: &[String]) -> i32 {
     let mut agent_filter: Option<String> = None;
     let mut only_here = false;
+    let mut no_tmp = false;
     let mut search: Option<String> = None;
     let mut limit = 20usize;
     let mut as_json = false;
@@ -655,6 +683,7 @@ fn run_session_list(args: &[String]) -> i32 {
                 i += 1;
             }
             "--here" => only_here = true,
+            "--no-tmp" => no_tmp = true,
             "--search" | "-s" => {
                 let Some(v) = args.get(i + 1) else {
                     eprintln!("tkr session list: missing value for --search");
@@ -685,7 +714,22 @@ fn run_session_list(args: &[String]) -> i32 {
                 return 0;
             }
             other => {
-                eprintln!("tkr session list: unknown option '{other}'");
+                let flags = [
+                    "--agent",
+                    "--here",
+                    "--no-tmp",
+                    "--search",
+                    "--limit",
+                    "--all",
+                    "--json",
+                    "--no-color",
+                    "--help",
+                ];
+                if let Some(sug) = ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr session list: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr session list: unknown option '{other}'");
+                }
                 return 2;
             }
         }
@@ -708,6 +752,9 @@ fn run_session_list(args: &[String]) -> i32 {
         .map(|p| p.to_string_lossy().into_owned());
 
     let mut sessions = discover_all_sessions(&home, agent_filter.as_deref());
+    if no_tmp {
+        sessions.retain(|s| !is_temp_session_dir(&s.directory));
+    }
     if only_here && let Some(ref cwd) = cwd_str {
         sessions.retain(|s| s.directory == *cwd || s.directory.starts_with(&format!("{cwd}/")));
     }
@@ -927,7 +974,15 @@ pub fn run_handoff(args: &[String]) -> i32 {
             "--launch" => do_launch = true,
             "--json" => as_json = true,
             other if other.starts_with('-') => {
-                eprintln!("tkr handoff: unknown option '{other}'");
+                let flags = [
+                    "--agent", "--to", "--budget", "--copy", "--write", "--launch", "--json",
+                    "--last", "--help",
+                ];
+                if let Some(sug) = ui::did_you_mean(other, &flags) {
+                    eprintln!("tkr handoff: unknown option '{other}'. Did you mean '{sug}'?");
+                } else {
+                    eprintln!("tkr handoff: unknown option '{other}'");
+                }
                 return 2;
             }
             other => id_query = Some(other.to_string()),

@@ -8,29 +8,55 @@ use std::path::{Path, PathBuf};
 
 use crate::init;
 use crate::router::PRIMARY_BINARIES;
+use crate::sessions;
+use crate::spill;
+use crate::stats;
+use crate::transformer::redact;
 
-const BUILTINS: &[&str] = &[
-    "audit",
-    "discover",
-    "outline",
-    "map",
-    "trust",
-    "pipe",
-    "recall",
-    "init",
-    "mcp",
-    "doctor",
-    "stats",
-    "hook",
-    "rewrite",
-    "update",
-    "completions",
+const BUILTINS: &[(&str, &str)] = &[
+    ("session", "List, resume, or hand off local agent sessions"),
+    ("sessions", "Alias for session"),
+    (
+        "handoff",
+        "Build/copy a redacted git-anchored handoff brief",
+    ),
+    (
+        "xray",
+        "Show token, truncation, retry, and secret waste signals",
+    ),
+    ("audit", "Test tkr on your local repo"),
+    (
+        "discover",
+        "Scan and replay agent transcripts for missed savings",
+    ),
+    ("outline", "Extract symbol declarations with line numbers"),
+    ("map", "Print a compact repo symbol map"),
+    ("filter", "Inspect and test TOML filters"),
+    ("trust", "Trust or revoke repo-local .tokrim/filters.toml"),
+    ("pipe", "Auto-compact stdin from scripts"),
+    ("recall", "Search or slice spilled .raw recovery files"),
+    ("init", "Configure AI agent rules and hooks"),
+    ("mcp", "Run MCP server or configure hook-less clients"),
+    ("doctor", "Check upstream binaries, hooks, and agent setup"),
+    ("stats", "Show cumulative bytes and tokens saved"),
+    ("hook", "PreToolUse command rewrite hook"),
+    ("rewrite", "Print rewritten tkr command"),
+    ("update", "Update tkr to the latest release"),
+    ("upgrade", "Alias for update"),
+    ("completions", "Generate or install shell completions"),
 ];
 
+const SESSION_LIST_FLAGS: &str =
+    "--agent -a --here --no-tmp --search -s -n --limit --all --json --no-color --help";
+const SESSION_RESUME_FLAGS: &str = "--exec -x --help";
+const HANDOFF_FLAGS: &str =
+    "--agent -a --to -t --budget -b --copy -c --write -o --launch --last --json --help";
+const XRAY_FLAGS: &str = "--days --agent -a --svg --out -o --json --no-color --help";
 const AUDIT_FLAGS: &str = "--checks --with-tests --online --sample --share --out --file --rate --timeout --json --no-color --help";
 const DISCOVER_FLAGS: &str = "--replay --since --limit --json --help";
 const OUTLINE_FLAGS: &str = "--max-lines --help";
 const MAP_FLAGS: &str = "--max-bytes --help";
+const FILTER_FLAGS: &str = "list test --help";
 const TRUST_FLAGS: &str = "--revoke --list --help";
 const INIT_FLAGS: &str = "--all --agy --antigravity --claude --codex --opencode --cursor --windsurf --pi --project --hook --code-mode --remove --exclude-rtk --upgrade-existing --yes --dry-run --help";
 const STATS_FLAGS: &str = "--tool --since --rate --share --markdown --card --svg --png --out --json --no-color --reset --help";
@@ -41,120 +67,463 @@ const PIPE_FLAGS: &str = "--json --html --md --markdown --log --diff --list --he
 const RECALL_FLAGS: &str = "--help";
 const COMPLETIONS_ARGS: &str = "bash zsh fish powershell --install --remove --dry-run --help";
 
-fn all_subcommands() -> Vec<&'static str> {
-    let mut out = Vec::with_capacity(PRIMARY_BINARIES.len() + BUILTINS.len());
-    out.extend_from_slice(PRIMARY_BINARIES);
-    out.extend_from_slice(BUILTINS);
-    out
+const GIT_SUBCOMMANDS: &[&str] = &[
+    "status",
+    "diff",
+    "show",
+    "log",
+    "branch",
+    "switch",
+    "checkout",
+    "merge",
+    "rebase",
+    "stash",
+    "add",
+    "commit",
+    "push",
+    "pull",
+    "fetch",
+    "restore",
+    "reset",
+    "cherry-pick",
+    "tag",
+    "worktree",
+];
+
+fn is_builtin(word: &str) -> bool {
+    BUILTINS.iter().any(|(name, _)| *name == word)
 }
 
-/// Generates a shell completion script for `bash`, `zsh`, `fish`, or `powershell`.
+fn is_wrapped_tool(word: &str) -> bool {
+    PRIMARY_BINARIES.contains(&word)
+}
+
+fn emit_filtered(candidates: Vec<(String, String)>, cur: &str) {
+    let cur_low = cur.to_ascii_lowercase();
+    let mut exact = Vec::new();
+    let mut ci = Vec::new();
+    for (val, desc) in candidates {
+        if val.starts_with(cur) {
+            exact.push((val, desc));
+        } else if !cur.is_empty() && val.to_ascii_lowercase().starts_with(&cur_low) {
+            ci.push((val, desc));
+        }
+    }
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    for (val, desc) in exact.into_iter().chain(ci) {
+        let res = if desc.is_empty() {
+            writeln!(out, "{val}")
+        } else {
+            writeln!(out, "{val}\t{desc}")
+        };
+        if res.is_err() {
+            break;
+        }
+    }
+}
+
+fn complete_flag_list(flags: &str, cur: &str) {
+    let items = flags
+        .split_whitespace()
+        .map(|f| (f.to_string(), String::new()))
+        .collect();
+    emit_filtered(items, cur);
+}
+
+fn complete_session_ids(cur: &str) {
+    let Some(home) = init::home_dir() else {
+        return;
+    };
+    let mut all = sessions::discover_all_sessions(&home, None);
+    // Prioritize real project directories over `/tmp` scratch runs when completing.
+    let tmp_dir = std::env::temp_dir().to_string_lossy().to_ascii_lowercase();
+    all.sort_by_key(|s| {
+        let low = s.directory.to_ascii_lowercase();
+        let is_tmp = low.starts_with("/tmp/")
+            || low.starts_with("/var/tmp/")
+            || (!tmp_dir.is_empty() && low.starts_with(&tmp_dir));
+        (is_tmp, std::cmp::Reverse(s.updated_unix_s))
+    });
+    all.truncate(30);
+    let ids = sessions::unique_short_ids(&all);
+    let now_s = sessions::now_unix_s();
+    let items: Vec<(String, String)> = all
+        .iter()
+        .zip(ids.iter())
+        .map(|(s, sid)| {
+            let when = sessions::format_human_time(s.updated_unix_s, now_s);
+            let title = redact::redact_secrets(&s.title);
+            let short_title = title
+                .chars()
+                .take(48)
+                .collect::<String>()
+                .replace(['\t', '\n', '\r'], " ");
+            let desc = if short_title.is_empty() {
+                format!("{} · {}", s.agent, when)
+            } else {
+                format!("{} · {} · {}", s.agent, when, short_title)
+            };
+            (sid.clone(), desc)
+        })
+        .collect();
+    emit_filtered(items, cur);
+}
+
+fn complete_git_args(sub: &str, cur: &str) {
+    if cur.starts_with('-') {
+        return;
+    }
+    if sub.is_empty() {
+        let items = GIT_SUBCOMMANDS
+            .iter()
+            .map(|c| ((*c).to_string(), "git subcommand".to_string()))
+            .collect();
+        emit_filtered(items, cur);
+        return;
+    }
+    let mut items: Vec<(String, String)> = Vec::new();
+    if let Ok(out) = std::process::Command::new("git")
+        .args([
+            "--no-optional-locks",
+            "for-each-ref",
+            "--format=%(refname:short)\t%(refname:lstrip=1)",
+            "refs/heads",
+            "refs/tags",
+            "refs/remotes",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        && out.status.success()
+    {
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            if let Some((name, kind)) = line.split_once('\t') {
+                let label = if kind.starts_with("heads/") {
+                    "branch"
+                } else if kind.starts_with("tags/") {
+                    "tag"
+                } else {
+                    "remote"
+                };
+                items.push((name.to_string(), label.to_string()));
+            }
+        }
+    }
+    emit_filtered(items, cur);
+}
+
+fn complete_recall_files(cur: &str) {
+    let dir = spill::resolve_spill_dir();
+    let mut items: Vec<(String, String)> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&dir) {
+        let mut files: Vec<_> = entries
+            .flatten()
+            .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("raw"))
+            .collect();
+        files.sort_by_key(|e| std::cmp::Reverse(e.metadata().and_then(|m| m.modified()).ok()));
+        for e in files.into_iter().take(25) {
+            if let Some(name) = e.file_name().to_str() {
+                items.push((name.to_string(), ".raw backup".to_string()));
+            }
+        }
+    }
+    if items.is_empty() {
+        println!("__FILES__");
+    } else {
+        emit_filtered(items, cur);
+    }
+}
+
+/// Hidden dynamic completion engine invoked by Bash, Zsh, Fish, and PowerShell scripts.
+/// Outputs `value\tdescription` lines (or `__FILES__` when native path completion should run).
+pub fn run_complete(args: &[String]) -> i32 {
+    let words: Vec<&str> = args
+        .iter()
+        .skip_while(|a| a.as_str() == "--")
+        .map(String::as_str)
+        .collect();
+    if words.is_empty() || words.len() == 1 {
+        let cur = words.first().copied().unwrap_or("");
+        let mut items: Vec<(String, String)> =
+            Vec::with_capacity(PRIMARY_BINARIES.len() + BUILTINS.len() + 2);
+        for &(name, desc) in BUILTINS {
+            items.push((name.to_string(), desc.to_string()));
+        }
+        for &bin in PRIMARY_BINARIES {
+            items.push((bin.to_string(), format!("Wrap {bin} output")));
+        }
+        items.push(("--help".to_string(), "Print help".to_string()));
+        items.push(("--version".to_string(), "Print version".to_string()));
+        emit_filtered(items, cur);
+        return 0;
+    }
+
+    let cmd = words[0];
+    let cur = *words.last().unwrap_or(&"");
+    let prev = words.get(words.len() - 2).copied().unwrap_or("");
+
+    // Value completion for common flags across subcommands.
+    match prev {
+        "--agent" | "-a" | "--to" | "-t" => {
+            let items = sessions::SUPPORTED_SESSION_AGENTS
+                .iter()
+                .map(|a| ((*a).to_string(), "coding agent".to_string()))
+                .collect();
+            emit_filtered(items, cur);
+            return 0;
+        }
+        "--rate" => {
+            let items = stats::MODEL_RATES
+                .iter()
+                .map(|(name, price)| ((*name).to_string(), format!("${price:.2}/1M input")))
+                .collect();
+            emit_filtered(items, cur);
+            return 0;
+        }
+        "--tool" => {
+            let mut items: Vec<(String, String)> = PRIMARY_BINARIES
+                .iter()
+                .map(|b| ((*b).to_string(), "wrapped tool".to_string()))
+                .collect();
+            items.push(("pipe".to_string(), "stdin pipe".to_string()));
+            emit_filtered(items, cur);
+            return 0;
+        }
+        "--budget" | "-b" => {
+            let items = ["2k", "4k", "8k", "16k"]
+                .iter()
+                .map(|b| ((*b).to_string(), "approx tokens".to_string()))
+                .collect();
+            emit_filtered(items, cur);
+            return 0;
+        }
+        "--since" => {
+            let items = ["1h", "24h", "7d", "30d"]
+                .iter()
+                .map(|v| ((*v).to_string(), "time window".to_string()))
+                .collect();
+            emit_filtered(items, cur);
+            return 0;
+        }
+        "--days" => {
+            let items = ["1", "7", "14", "30"]
+                .iter()
+                .map(|v| ((*v).to_string(), "days".to_string()))
+                .collect();
+            emit_filtered(items, cur);
+            return 0;
+        }
+        "--write" | "-o" | "--out" | "--file" => {
+            println!("__FILES__");
+            return 0;
+        }
+        _ => {}
+    }
+
+    match cmd {
+        "session" | "sessions" => {
+            if words.len() == 2 {
+                emit_filtered(
+                    vec![
+                        ("list".to_string(), "List local agent sessions".to_string()),
+                        ("ls".to_string(), "Alias for list".to_string()),
+                        (
+                            "resume".to_string(),
+                            "Resume session in native CLI".to_string(),
+                        ),
+                        (
+                            "handoff".to_string(),
+                            "Build/copy redacted handoff brief".to_string(),
+                        ),
+                    ],
+                    cur,
+                );
+            } else {
+                match words[1] {
+                    "list" | "ls" => complete_flag_list(SESSION_LIST_FLAGS, cur),
+                    "resume" if cur.starts_with('-') => {
+                        complete_flag_list(SESSION_RESUME_FLAGS, cur)
+                    }
+                    "resume" => complete_session_ids(cur),
+                    "handoff" if cur.starts_with('-') => complete_flag_list(HANDOFF_FLAGS, cur),
+                    "handoff" => complete_session_ids(cur),
+                    _ => {}
+                }
+            }
+        }
+        "handoff" => {
+            if cur.starts_with('-') {
+                complete_flag_list(HANDOFF_FLAGS, cur);
+            } else {
+                complete_session_ids(cur);
+            }
+        }
+        "xray" => complete_flag_list(XRAY_FLAGS, cur),
+        "audit" => complete_flag_list(AUDIT_FLAGS, cur),
+        "discover" => complete_flag_list(DISCOVER_FLAGS, cur),
+        "outline" | "map" => {
+            if cur.starts_with('-') {
+                complete_flag_list(
+                    if cmd == "outline" {
+                        OUTLINE_FLAGS
+                    } else {
+                        MAP_FLAGS
+                    },
+                    cur,
+                );
+            } else {
+                println!("__FILES__");
+            }
+        }
+        "filter" => complete_flag_list(FILTER_FLAGS, cur),
+        "trust" => complete_flag_list(TRUST_FLAGS, cur),
+        "pipe" => complete_flag_list(PIPE_FLAGS, cur),
+        "init" => complete_flag_list(INIT_FLAGS, cur),
+        "stats" => complete_flag_list(STATS_FLAGS, cur),
+        "doctor" => complete_flag_list(DOCTOR_FLAGS, cur),
+        "update" | "upgrade" => complete_flag_list(UPDATE_FLAGS, cur),
+        "mcp" => complete_flag_list(MCP_FLAGS, cur),
+        "recall" if cur.starts_with('-') => complete_flag_list(RECALL_FLAGS, cur),
+        "recall" => complete_recall_files(cur),
+        "completions" => complete_flag_list(COMPLETIONS_ARGS, cur),
+        "git" => complete_git_args(if words.len() >= 3 { words[1] } else { "" }, cur),
+        other if is_wrapped_tool(other) && !is_builtin(other) => {
+            println!("__FILES__");
+        }
+        _ => {}
+    }
+    0
+}
+
+/// Generates a dynamic shell completion script for `bash`, `zsh`, `fish`, or `powershell`.
+/// Delegates wrapped CLI tools (`git`, `gh`, `cargo`, `ls`, etc.) directly to each shell's
+/// native completer so `tkr git checkout f<TAB>` works identically to `git checkout f<TAB>`.
 pub fn generate(shell: &str) -> Option<String> {
-    let cmds = all_subcommands();
+    let wrapped = PRIMARY_BINARIES.join(" ");
     match shell.to_ascii_lowercase().as_str() {
-        "bash" => {
-            let mut words = cmds.join(" ");
-            words.push_str(" --help --version");
-            Some(format!(
-                r#"_tkr_completions() {{
+        "bash" => Some(format!(
+            r#"_tkr_completions() {{
     local cur="${{COMP_WORDS[COMP_CWORD]}}"
     if [[ ${{COMP_CWORD}} -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "{words}" -- "${{cur}}") )
-    else
-        case "${{COMP_WORDS[1]}}" in
-            audit)       COMPREPLY=( $(compgen -W "{AUDIT_FLAGS}" -- "${{cur}}") ) ;;
-            discover)    COMPREPLY=( $(compgen -W "{DISCOVER_FLAGS}" -- "${{cur}}") ) ;;
-            outline)     COMPREPLY=( $(compgen -W "{OUTLINE_FLAGS}" -- "${{cur}}") ) ;;
-            map)         COMPREPLY=( $(compgen -W "{MAP_FLAGS}" -- "${{cur}}") ) ;;
-            trust)       COMPREPLY=( $(compgen -W "{TRUST_FLAGS}" -- "${{cur}}") ) ;;
-            pipe)        COMPREPLY=( $(compgen -W "{PIPE_FLAGS}" -- "${{cur}}") ) ;;
-            init)        COMPREPLY=( $(compgen -W "{INIT_FLAGS}" -- "${{cur}}") ) ;;
-            stats)       COMPREPLY=( $(compgen -W "{STATS_FLAGS}" -- "${{cur}}") ) ;;
-            doctor)      COMPREPLY=( $(compgen -W "{DOCTOR_FLAGS}" -- "${{cur}}") ) ;;
-            update)      COMPREPLY=( $(compgen -W "{UPDATE_FLAGS}" -- "${{cur}}") ) ;;
-            mcp)         COMPREPLY=( $(compgen -W "{MCP_FLAGS}" -- "${{cur}}") ) ;;
-            recall)      COMPREPLY=( $(compgen -W "{RECALL_FLAGS}" -- "${{cur}}") ) ;;
-            completions) COMPREPLY=( $(compgen -W "{COMPLETIONS_ARGS}" -- "${{cur}}") ) ;;
-        esac
+        local out
+        out="$(tkr __complete -- "${{cur}}" 2>/dev/null | cut -f1)"
+        COMPREPLY=( $(compgen -W "${{out}}" -- "${{cur}}") )
+        return
     fi
+    local first="${{COMP_WORDS[1]}}"
+    case " {wrapped} " in
+        *" ${{first}} "*)
+            if declare -F _command_offset >/dev/null 2>&1; then
+                _command_offset 1
+                return
+            fi
+            ;;
+    esac
+    local out
+    out="$(tkr __complete -- "${{COMP_WORDS[@]:1}}" 2>/dev/null)"
+    if [[ "${{out}}" == "__FILES__" ]]; then
+        compopt -o default 2>/dev/null
+        COMPREPLY=()
+        return
+    fi
+    local vals
+    vals="$(printf '%s\n' "${{out}}" | cut -f1)"
+    COMPREPLY=( $(compgen -W "${{vals}}" -- "${{cur}}") )
 }}
-complete -F _tkr_completions tkr
+complete -o default -F _tkr_completions tkr
 "#
-            ))
-        }
-        "zsh" => {
-            let mut lines = String::new();
-            for c in PRIMARY_BINARIES {
-                lines.push_str(&format!("    '{c}:Wrap {c} output'\n"));
-            }
-            lines.push_str(
-                "    'audit:Test tkr on your local repo'\n\
-                 'discover:Scan and replay agent transcripts for missed savings'\n\
-                 'outline:Extract structural symbol signatures from a source file'\n\
-                 'map:Print a compact repo symbol map'\n\
-                 'trust:Trust or revoke repo-local .tokrim/filters.toml'\n\
-                 'pipe:Auto-compact stdin from scripts'\n\
-                 'recall:Search or slice spilled .raw recovery files'\n\
-                 'init:Configure AI agent rules and hooks'\n\
-                 'mcp:Run MCP server or configure hook-less clients'\n\
-                 'doctor:Check upstream binaries, hooks, and agent setup'\n\
-                 'stats:Show cumulative bytes and tokens saved'\n\
-                 'hook:PreToolUse command rewrite hook'\n\
-                 'rewrite:Print rewritten tkr command'\n\
-                 'update:Update tkr to the latest release'\n\
-                 'completions:Generate or install shell completions'\n",
-            );
-            Some(format!(
-                "#compdef tkr\n_tkr() {{\n  local -a subcommands\n  subcommands=(\n{lines}  )\n  if (( CURRENT == 2 )); then\n    _describe 'command' subcommands\n    return\n  fi\n  case $words[2] in\n    audit) _arguments '*:option:({AUDIT_FLAGS})' ;;\n    pipe) _arguments '*:option:({PIPE_FLAGS})' ;;\n    init) _arguments '*:option:({INIT_FLAGS})' ;;\n    stats) _arguments '*:option:({STATS_FLAGS})' ;;\n    doctor) _arguments '*:option:({DOCTOR_FLAGS})' ;;\n    update) _arguments '*:option:({UPDATE_FLAGS})' ;;\n    mcp) _arguments '*:option:({MCP_FLAGS})' ;;\n    completions) _arguments '*:option:({COMPLETIONS_ARGS})' ;;\n  esac\n}}\ncompdef _tkr tkr\n"
-            ))
-        }
-        "fish" => {
-            let words = cmds.join(" ");
-            let fish_flags = |sub: &str, flags: &str| -> String {
-                let mut line = format!("complete -c tkr -n '__fish_seen_subcommand_from {sub}'");
-                for f in flags.split_whitespace() {
-                    if let Some(long) = f.strip_prefix("--") {
-                        line.push_str(&format!(" -l {long}"));
-                    } else if let Some(short) = f.strip_prefix('-') {
-                        line.push_str(&format!(" -s {short}"));
-                    } else {
-                        line.push_str(&format!(" -a '{f}'"));
-                    }
-                }
-                line.push('\n');
-                line
-            };
-            let mut out = format!(
-                "complete -c tkr -f\ncomplete -c tkr -n '__fish_use_subcommand' -a '{words}'\n"
-            );
-            out.push_str(&fish_flags("audit", AUDIT_FLAGS));
-            out.push_str(&fish_flags("discover", DISCOVER_FLAGS));
-            out.push_str(&fish_flags("outline", OUTLINE_FLAGS));
-            out.push_str(&fish_flags("map", MAP_FLAGS));
-            out.push_str(&fish_flags("trust", TRUST_FLAGS));
-            out.push_str(&fish_flags("pipe", PIPE_FLAGS));
-            out.push_str(&fish_flags("init", INIT_FLAGS));
-            out.push_str(&fish_flags("stats", STATS_FLAGS));
-            out.push_str(&fish_flags("doctor", DOCTOR_FLAGS));
-            out.push_str(&fish_flags("update", UPDATE_FLAGS));
-            out.push_str(&fish_flags("mcp", MCP_FLAGS));
-            out.push_str(&fish_flags("completions", COMPLETIONS_ARGS));
-            Some(out)
-        }
-        "powershell" | "pwsh" => {
-            let mut quoted: Vec<String> = cmds.iter().map(|c| format!("'{c}'")).collect();
-            quoted.push("'--help'".to_string());
-            quoted.push("'--version'".to_string());
-            Some(format!(
-                "Register-ArgumentCompleter -Native -CommandName tkr -ScriptBlock {{\n\
-                     param($wordToComplete, $commandAst, $cursorPosition)\n\
-                     @({}) |\n\
-                         Where-Object {{ $_ -like \"$wordToComplete*\" }} |\n\
-                         ForEach-Object {{ [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }}\n\
-                 }}\n",
-                quoted.join(", ")
-            ))
-        }
+        )),
+        "zsh" => Some(format!(
+            r#"#compdef tkr
+_tkr() {{
+  if (( CURRENT == 2 )); then
+    local -a items
+    local line val desc
+    while IFS=$'\t' read -r val desc; do
+      [[ -z "$val" ]] && continue
+      items+=("${{val}}:${{desc//:/\\:}}")
+    done < <(tkr __complete -- "${{words[2]}}" 2>/dev/null)
+    _describe -t commands 'tkr command' items
+    return
+  fi
+  local first="${{words[2]}}"
+  case " {wrapped} " in
+    *" ${{first}} "*)
+      shift words
+      (( CURRENT-- ))
+      _normal -P
+      return
+      ;;
+  esac
+  local -a args items
+  args=("${{words[@]:1}}")
+  local out line val desc
+  out="$(tkr __complete -- "${{args[@]}}" 2>/dev/null)"
+  if [[ "$out" == "__FILES__" ]]; then
+    _files
+    return
+  fi
+  while IFS=$'\t' read -r val desc; do
+    [[ -z "$val" ]] && continue
+    if [[ -n "$desc" ]]; then
+      items+=("${{val}}:${{desc//:/\\:}}")
+    else
+      items+=("${{val}}")
+    fi
+  done <<< "$out"
+  _describe -t values 'option' items
+}}
+compdef _tkr tkr
+"#
+        )),
+        "fish" => Some(format!(
+            r#"complete -c tkr -e
+function __tkr_wrapped_cmd
+    set -l tokens (commandline -opc)
+    test (count $tokens) -ge 2; or return 1
+    contains -- $tokens[2] {wrapped}
+end
+function __tkr_complete_dynamic
+    set -l tokens (commandline -opc)
+    set -e tokens[1]
+    set -l cur (commandline -ct)
+    set -l out (tkr __complete -- $tokens $cur 2>/dev/null)
+    if contains -- "__FILES__" $out
+        __fish_complete_path $cur
+        return
+    end
+    printf '%s\n' $out
+end
+function __tkr_delegate_wrapped
+    set -l tokens (commandline -opc)
+    set -e tokens[1]
+    set -l cur (commandline -ct)
+    complete -C (string join ' ' -- $tokens $cur)
+end
+complete -c tkr -f -n 'not __tkr_wrapped_cmd' -a '(__tkr_complete_dynamic)'
+complete -c tkr -f -n '__tkr_wrapped_cmd' -a '(__tkr_delegate_wrapped)'
+"#
+        )),
+        "powershell" | "pwsh" => Some(
+            r#"Register-ArgumentCompleter -Native -CommandName tkr -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+    $tokens = @($commandAst.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.Extent.Text })
+    if ([string]::IsNullOrEmpty($wordToComplete)) {
+        $tokens += ''
+    }
+    $lines = & tkr __complete -- @tokens 2>$null
+    foreach ($line in $lines) {
+        if (-not $line -or $line -eq '__FILES__') { continue }
+        $parts = $line -split "`t", 2
+        $val = $parts[0]
+        $desc = if ($parts.Length -gt 1 -and $parts[1]) { $parts[1] } else { $val }
+        [System.Management.Automation.CompletionResult]::new($val, $val, 'ParameterValue', $desc)
+    }
+}
+"#
+            .to_string(),
+        ),
         _ => None,
     }
 }
@@ -387,7 +756,7 @@ pub fn install_for_shell_detailed(
         .unwrap_or(false);
     let zsh_ready = !shell.eq_ignore_ascii_case("zsh")
         || fs::read_to_string(home.join(".zshrc"))
-            .map(|c| c.contains(ZSH_BLOCK_START))
+            .map(|c| c.contains(ZSH_BLOCK_START) || c.contains(".zfunc"))
             .unwrap_or(false);
     if script_matches && zsh_ready {
         return Ok(CompletionInstallOutcome::AlreadyUpToDate(path));
