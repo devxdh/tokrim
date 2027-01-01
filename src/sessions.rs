@@ -1,0 +1,935 @@
+//! Cross-harness session browser (`tkr session list|resume`) and compact, redacted,
+//! git-anchored session handoff builder (`tkr handoff`).
+//!
+//! Unifies local sessions across `agy`, `claude`, `codex`, `opencode`, `copilot`, `gemini`,
+//! `pi`, `cursor`, `openclaw`, and `cline` with zero network calls and zero extra AI cost.
+
+use std::fmt::Write as _;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::json;
+
+use crate::init;
+use crate::spill;
+use crate::transformer::logs::LogsTransformer;
+use crate::transformer::{TransformContext, Transformer, redact};
+use crate::ui;
+
+mod providers;
+mod sqlite;
+
+pub use providers::{
+    SUPPORTED_SESSION_AGENTS, SessionMeta, SessionTranscript, SessionTurn, discover_all_sessions,
+    load_session_transcript, native_resume_command, normalize_agent_name, now_unix_s,
+    parse_timestamp_to_unix, target_launch_command,
+};
+
+const DEFAULT_HANDOFF_BUDGET_BYTES: usize = 16_000; // ~4k tokens
+
+/// Formats a Unix timestamp as a concise, one-glance human-readable string
+/// (`just now`, `2m ago`, `3h ago`, `yesterday`, `3d ago`, `Dec 29`, or `2025-11-12`).
+pub fn format_human_time(ts_s: i64, now_s: i64) -> String {
+    if ts_s <= 0 {
+        return "unknown".to_string();
+    }
+    let delta = now_s.saturating_sub(ts_s);
+    if delta < 0 {
+        return "just now".to_string();
+    }
+    if delta < 60 {
+        return "just now".to_string();
+    }
+    if delta < 3_600 {
+        return format!("{}m ago", delta / 60);
+    }
+    if delta < 86_400 {
+        return format!("{}h ago", delta / 3_600);
+    }
+    if delta < 2 * 86_400 {
+        return "yesterday".to_string();
+    }
+    if delta < 7 * 86_400 {
+        return format!("{}d ago", delta / 86_400);
+    }
+    let (ty, tm, td) = civil_from_days(ts_s.div_euclid(86_400));
+    let (ny, _, _) = civil_from_days(now_s.div_euclid(86_400));
+    if ty == ny {
+        let mon = match tm {
+            1 => "Jan",
+            2 => "Feb",
+            3 => "Mar",
+            4 => "Apr",
+            5 => "May",
+            6 => "Jun",
+            7 => "Jul",
+            8 => "Aug",
+            9 => "Sep",
+            10 => "Oct",
+            11 => "Nov",
+            12 => "Dec",
+            _ => "???",
+        };
+        format!("{mon} {td:02}")
+    } else {
+        format!("{ty:04}-{tm:02}-{td:02}")
+    }
+}
+
+/// Howard Hinnant's inverse civil date formula (UTC calendar date from epoch days).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = if m <= 2 { y + 1 } else { y };
+    (y, m, d)
+}
+
+/// Shortens `$HOME` prefix to `~` and trims long middle segments for crisp table display.
+pub fn format_display_dir(dir: &str, home: Option<&Path>, max_chars: usize) -> String {
+    if dir.is_empty() {
+        return "-".to_string();
+    }
+    let display = if let Some(h) = home {
+        let hs = h.to_string_lossy();
+        if let Some(rest) = dir.strip_prefix(hs.as_ref()) {
+            if rest.is_empty() {
+                "~".to_string()
+            } else if rest.starts_with('/') || rest.starts_with('\\') {
+                format!("~{rest}")
+            } else {
+                dir.to_string()
+            }
+        } else {
+            dir.to_string()
+        }
+    } else {
+        dir.to_string()
+    };
+    if max_chars == 0 || display.chars().count() <= max_chars {
+        return display;
+    }
+    let tail_len = max_chars.saturating_sub(3);
+    let tail: String = display
+        .chars()
+        .rev()
+        .take(tail_len)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    format!("...{tail}")
+}
+
+/// Computes a short display ID (minimum 8 chars, longer for `ses_`-prefixed IDs).
+pub fn short_session_id(id: &str) -> String {
+    if id.starts_with("ses_") {
+        return if id.chars().count() <= 14 {
+            id.to_string()
+        } else {
+            id.chars().take(12).collect()
+        };
+    }
+    if id.chars().count() <= 10 {
+        id.to_string()
+    } else {
+        id.chars().take(8).collect()
+    }
+}
+
+/// Computes the shortest unique display prefix (at least 8 chars, 12 for `ses_*`) for each session.
+pub fn unique_short_ids(sessions: &[SessionMeta]) -> Vec<String> {
+    sessions
+        .iter()
+        .map(|s| {
+            let mut len = if s.id.starts_with("ses_") { 12 } else { 8 };
+            let total = s.id.chars().count();
+            loop {
+                let prefix: String = s.id.chars().take(len).collect();
+                let low = prefix.to_ascii_lowercase();
+                let collisions = sessions
+                    .iter()
+                    .filter(|other| other.id.to_ascii_lowercase().starts_with(&low))
+                    .count();
+                if collisions <= 1 || len >= total {
+                    return prefix;
+                }
+                len += 2;
+            }
+        })
+        .collect()
+}
+
+/// Resolves a session by exact ID or unique prefix (case-insensitive) across all sessions.
+pub fn resolve_session_by_id<'a>(
+    sessions: &'a [SessionMeta],
+    query: &str,
+) -> Result<&'a SessionMeta, String> {
+    let q = query.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return Err("empty session id".to_string());
+    }
+    if let Some(exact) = sessions.iter().find(|s| s.id.to_ascii_lowercase() == q) {
+        return Ok(exact);
+    }
+    let matches: Vec<&SessionMeta> = sessions
+        .iter()
+        .filter(|s| s.id.to_ascii_lowercase().starts_with(&q))
+        .collect();
+    match matches.as_slice() {
+        [] => Err(format!("no session matches id '{query}'")),
+        [one] => Ok(one),
+        many => Err(format!(
+            "ambiguous id prefix '{query}' ({} matches: {})",
+            many.len(),
+            many.iter()
+                .take(4)
+                .map(|m| format!("{}:{}", m.agent, short_session_id(&m.id)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+/// Parses a human token/byte budget string (`4k`, `8K`, `12000`, `4096`) into bytes.
+/// Values ending in `k`/`K` are interpreted as approximate token thousands (`4k` -> `16_000` B).
+pub fn parse_budget_bytes(raw: &str) -> Option<usize> {
+    let s = raw.trim().to_ascii_lowercase();
+    if let Some(num) = s.strip_suffix('k') {
+        let tokens: usize = num.parse().ok()?;
+        return (tokens > 0).then_some(tokens.saturating_mul(4_000));
+    }
+    let n: usize = s.parse().ok()?;
+    (n >= 512).then_some(n)
+}
+
+/// Builds a compact, secret-redacted, git-anchored Markdown handoff brief for `meta`.
+pub fn build_handoff_brief(
+    meta: &SessionMeta,
+    transcript: &SessionTranscript,
+    home: Option<&Path>,
+    now_s: i64,
+    budget_bytes: usize,
+    target_agent: Option<&str>,
+) -> String {
+    let mut out = String::with_capacity(budget_bytes.min(8_192));
+    let when = format_human_time(meta.updated_unix_s, now_s);
+    let dir_disp = format_display_dir(&meta.directory, home, 0);
+    let _ = writeln!(out, "# Session Handoff\n");
+    let _ = writeln!(
+        out,
+        "- **Source:** `{}` · `{}` · {} · `{dir_disp}`",
+        meta.agent,
+        short_session_id(&meta.id),
+        when
+    );
+    if !meta.title.is_empty() {
+        let _ = writeln!(out, "- **Title:** {}", meta.title);
+    }
+    if let Some(ref b) = transcript.git_branch {
+        let _ = writeln!(out, "- **Recorded branch:** `{b}`");
+    }
+    if let Some(t) = target_agent {
+        let _ = writeln!(out, "- **Target agent:** `{t}`");
+    }
+    out.push('\n');
+
+    // Live git-reality anchor when the session directory still exists on disk.
+    if !meta.directory.is_empty() && Path::new(&meta.directory).is_dir() {
+        let git_info = capture_git_snapshot(Path::new(&meta.directory));
+        if let Some(snap) = git_info {
+            let _ = writeln!(out, "## Live Git State (Current Disk)\n");
+            if let Some(branch) = snap.branch {
+                let _ = writeln!(out, "- Branch: `{branch}`");
+            }
+            if !snap.status.is_empty() {
+                out.push_str("```text\n");
+                out.push_str(&truncate_chars(&snap.status, 1_200));
+                if !snap.status.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str("```\n");
+            }
+            if !snap.diff_stat.is_empty() {
+                out.push_str("```text\n");
+                out.push_str(&truncate_chars(&snap.diff_stat, 800));
+                if !snap.diff_stat.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str("```\n");
+            }
+            out.push('\n');
+        }
+    }
+
+    // Files touched
+    if !transcript.files_modified.is_empty() || !transcript.files_read.is_empty() {
+        let _ = writeln!(out, "## Files\n");
+        if !transcript.files_modified.is_empty() {
+            let items: Vec<String> = transcript
+                .files_modified
+                .iter()
+                .take(16)
+                .map(|p| format!("`{}`", format_display_dir(p, home, 0)))
+                .collect();
+            let _ = writeln!(out, "- **Modified:** {}", items.join(", "));
+        }
+        if !transcript.files_read.is_empty() {
+            let items: Vec<String> = transcript
+                .files_read
+                .iter()
+                .take(16)
+                .map(|p| format!("`{}`", format_display_dir(p, home, 0)))
+                .collect();
+            let _ = writeln!(out, "- **Read:** {}", items.join(", "));
+        }
+        out.push('\n');
+    }
+
+    // Latest errors / failures compacted with `tkr`'s own LogsTransformer.
+    if !transcript.recent_errors.is_empty() {
+        let _ = writeln!(out, "## Latest Errors\n");
+        let joined = transcript.recent_errors.join("\n---\n");
+        let ctx = TransformContext {
+            tool: "pipe",
+            args: &[],
+        };
+        let compacted = LogsTransformer.transform(joined.as_bytes(), &ctx);
+        let err_text = String::from_utf8_lossy(&compacted.output);
+        out.push_str("```text\n");
+        out.push_str(&truncate_chars(&err_text, 2_000));
+        if !err_text.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str("```\n\n");
+    }
+
+    // Recent shell commands
+    if !transcript.recent_commands.is_empty() {
+        let _ = writeln!(out, "## Recent Commands\n");
+        for cmd in transcript.recent_commands.iter().rev().take(6).rev() {
+            let one = cmd.replace('\n', " ");
+            let _ = writeln!(out, "- `{}`", truncate_chars(&one, 140));
+        }
+        out.push('\n');
+    }
+
+    // First user goal + recent conversation turns within remaining byte budget.
+    if !transcript.turns.is_empty() {
+        let _ = writeln!(out, "## Conversation Context\n");
+        let reserved_footer = 120usize;
+        let remaining = budget_bytes
+            .saturating_sub(out.len())
+            .saturating_sub(reserved_footer);
+
+        // Collect first user turn + last up to 8 turns without duplicating.
+        let mut selected: Vec<&SessionTurn> = Vec::new();
+        let first_user_idx = transcript.turns.iter().position(|t| t.role == "user");
+        let tail_start = transcript.turns.len().saturating_sub(8);
+        if let Some(fi) = first_user_idx
+            && fi < tail_start
+        {
+            selected.push(&transcript.turns[fi]);
+        }
+        for t in &transcript.turns[tail_start..] {
+            selected.push(t);
+        }
+
+        let mut turn_blocks: Vec<String> = Vec::new();
+        let mut used = 0usize;
+        for turn in selected.into_iter().rev() {
+            let label = if turn.role == "user" {
+                "**User:**"
+            } else {
+                "**Assistant:**"
+            };
+            let snippet = truncate_chars(turn.text.trim(), 1_400);
+            let block = format!("{label} {snippet}\n\n");
+            if used + block.len() > remaining && !turn_blocks.is_empty() {
+                break;
+            }
+            used += block.len();
+            turn_blocks.push(block);
+        }
+        for b in turn_blocks.into_iter().rev() {
+            out.push_str(&b);
+        }
+    }
+
+    let _ = writeln!(
+        out,
+        "---\n_Generated by `tkr handoff`. Verify live files and `git status` before making edits._"
+    );
+
+    // Mandatory secret redaction on every handoff brief before it leaves `tkr`.
+    redact::redact_secrets(&out).into_owned()
+}
+
+struct GitSnapshot {
+    branch: Option<String>,
+    status: String,
+    diff_stat: String,
+}
+
+fn capture_git_snapshot(dir: &Path) -> Option<GitSnapshot> {
+    let run = |args: &[&str]| -> Option<String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    let run_raw = |args: &[&str]| -> Option<String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+    };
+    let branch = run(&["branch", "--show-current"]).filter(|s| !s.is_empty());
+    let status = run_raw(&["status", "--short"]).unwrap_or_default();
+    let diff_stat = run(&["diff", "--stat"]).unwrap_or_default();
+    if branch.is_none() && status.is_empty() && diff_stat.is_empty() {
+        return None;
+    }
+    Some(GitSnapshot {
+        branch,
+        status,
+        diff_stat,
+    })
+}
+
+fn truncate_chars(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_string();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &s[..end])
+}
+
+/// Copies `text` to the system clipboard using zero-dependency native platform tools.
+pub fn copy_to_clipboard(text: &str) -> Result<&'static str, String> {
+    #[cfg(target_os = "macos")]
+    let candidates: &[(&str, &[&str])] = &[("pbcopy", &[])];
+    #[cfg(windows)]
+    let candidates: &[(&str, &[&str])] = &[("clip.exe", &[])];
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+
+    for (bin, args) in candidates {
+        let Ok(mut child) = Command::new(bin)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            continue;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        if child.wait().is_ok_and(|s| s.success()) {
+            return Ok(bin);
+        }
+    }
+    Err("no working clipboard utility found (install wl-copy, xclip, or xsel)".to_string())
+}
+
+// ============================================================================
+// CLI Entrypoints: `tkr session ...` and `tkr handoff ...`
+// ============================================================================
+
+/// CLI entrypoint for `tkr session <list|resume>`.
+pub fn run_session(args: &[String]) -> i32 {
+    if args.is_empty() || args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
+        print_session_help();
+        return 0;
+    }
+    match args[0].as_str() {
+        "list" | "ls" => run_session_list(&args[1..]),
+        "resume" => run_session_resume(&args[1..]),
+        other => {
+            eprintln!("tkr session: unknown subcommand '{other}' (expected list or resume)");
+            2
+        }
+    }
+}
+
+fn print_session_help() {
+    println!(
+        "Usage: tkr session <list|resume> [options]\n\n\
+         Subcommands:\n  \
+           list     List local coding-agent sessions across all supported harnesses\n  \
+           resume   Print (or --exec) the native resume command for a session ID\n\n\
+         List options:\n  \
+           --agent <name>   Filter by agent (agy, claude, codex, opencode, copilot, gemini, pi, cursor, openclaw, cline)\n  \
+           --here           Only show sessions from the current directory\n  \
+           --search <q>     Filter by title, directory, or id\n  \
+           -n <count>       Max sessions to display (default: 20)\n  \
+           --json           Emit machine-readable JSON\n  \
+           --no-color       Disable ANSI colors"
+    );
+}
+
+fn run_session_list(args: &[String]) -> i32 {
+    let mut agent_filter: Option<String> = None;
+    let mut only_here = false;
+    let mut search: Option<String> = None;
+    let mut limit = 20usize;
+    let mut as_json = false;
+    let mut no_color = false;
+
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--agent" | "-a" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("tkr session list: missing value for --agent");
+                    return 2;
+                };
+                agent_filter = Some(normalize_agent_name(v));
+                i += 1;
+            }
+            "--here" => only_here = true,
+            "--search" | "-s" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("tkr session list: missing value for --search");
+                    return 2;
+                };
+                search = Some(v.to_ascii_lowercase());
+                i += 1;
+            }
+            "-n" | "--limit" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("tkr session list: missing value for -n");
+                    return 2;
+                };
+                match v.parse::<usize>() {
+                    Ok(n) if n >= 1 => limit = n,
+                    _ => {
+                        eprintln!("tkr session list: invalid limit '{v}'");
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
+            "--all" => limit = usize::MAX,
+            "--json" => as_json = true,
+            "--no-color" => no_color = true,
+            "--help" | "-h" => {
+                print_session_help();
+                return 0;
+            }
+            other => {
+                eprintln!("tkr session list: unknown option '{other}'");
+                return 2;
+            }
+        }
+        i += 1;
+    }
+
+    if agent_filter.as_deref() == Some("windsurf") {
+        eprintln!(
+            "tkr session list: windsurf stores sessions in a closed proprietary format (unsupported)."
+        );
+        return 1;
+    }
+
+    let Some(home) = init::home_dir() else {
+        eprintln!("tkr session list: unable to resolve HOME directory");
+        return 1;
+    };
+    let cwd_str = std::env::current_dir()
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned());
+
+    let mut sessions = discover_all_sessions(&home, agent_filter.as_deref());
+    if only_here && let Some(ref cwd) = cwd_str {
+        sessions.retain(|s| s.directory == *cwd || s.directory.starts_with(&format!("{cwd}/")));
+    }
+    if let Some(ref q) = search {
+        sessions.retain(|s| {
+            s.title.to_ascii_lowercase().contains(q)
+                || s.directory.to_ascii_lowercase().contains(q)
+                || s.id.to_ascii_lowercase().contains(q)
+                || s.agent.contains(q)
+        });
+    }
+    sessions.truncate(limit);
+
+    let now_s = now_unix_s();
+    let short_ids = unique_short_ids(&sessions);
+    if as_json {
+        let rows: Vec<_> = sessions
+            .iter()
+            .zip(short_ids.iter())
+            .map(|(s, sid)| {
+                json!({
+                    "agent": s.agent,
+                    "id": s.id,
+                    "short_id": sid,
+                    "updated_unix_s": s.updated_unix_s,
+                    "updated_human": format_human_time(s.updated_unix_s, now_s),
+                    "directory": s.directory,
+                    "title": s.title,
+                    "step_count": s.step_count,
+                    "resume_cmd": native_resume_command(&s.agent, &s.id),
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&rows).unwrap());
+        return 0;
+    }
+
+    if sessions.is_empty() {
+        println!("No matching local agent sessions found.");
+        return 0;
+    }
+
+    let id_col_w = short_ids.iter().map(|s| s.len()).max().unwrap_or(8).max(8) + 2;
+    let p = ui::Palette::for_stdout(no_color);
+    println!(
+        "{}{:<9} {:<10} {:<id_col_w$} {:<30} TITLE{}",
+        p.bold, "AGENT", "UPDATED", "ID", "DIRECTORY", p.reset
+    );
+    for (s, sid) in sessions.iter().zip(short_ids.iter()) {
+        let when = format_human_time(s.updated_unix_s, now_s);
+        let dir = format_display_dir(&s.directory, Some(&home), 30);
+        let title = if s.title.is_empty() { "-" } else { &s.title };
+        println!(
+            "{}{:<9}{} {:<10} {}{:<id_col_w$}{} {:<30} {}",
+            p.cyan, s.agent, p.reset, when, p.dim, sid, p.reset, dir, title
+        );
+    }
+    0
+}
+
+fn run_session_resume(args: &[String]) -> i32 {
+    let mut exec_now = false;
+    let mut query: Option<String> = None;
+    for arg in args {
+        match arg.as_str() {
+            "--exec" | "-x" => exec_now = true,
+            "--help" | "-h" => {
+                println!(
+                    "Usage: tkr session resume <id-prefix> [--exec]\n\n\
+                     Prints (or executes with --exec) the native resume command in the session's directory."
+                );
+                return 0;
+            }
+            s if s.starts_with('-') => {
+                eprintln!("tkr session resume: unknown option '{s}'");
+                return 2;
+            }
+            s => query = Some(s.to_string()),
+        }
+    }
+    let Some(q) = query else {
+        eprintln!("Usage: tkr session resume <id-prefix> [--exec]");
+        return 2;
+    };
+    let Some(home) = init::home_dir() else {
+        eprintln!("tkr session resume: unable to resolve HOME directory");
+        return 1;
+    };
+    let sessions = discover_all_sessions(&home, None);
+    let meta = match resolve_session_by_id(&sessions, &q) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("tkr session resume: {e}");
+            return 1;
+        }
+    };
+    let Some(cmd) = native_resume_command(&meta.agent, &meta.id) else {
+        eprintln!(
+            "tkr session resume: no direct CLI resume command for '{}'. Try `tkr handoff {} --copy`.",
+            meta.agent,
+            short_session_id(&meta.id)
+        );
+        return 1;
+    };
+
+    if !exec_now {
+        if !meta.directory.is_empty() {
+            println!("cd {} && {cmd}", shell_quote_display(&meta.directory));
+        } else {
+            println!("{cmd}");
+        }
+        return 0;
+    }
+
+    let mut parts = cmd.split_whitespace();
+    let Some(bin) = parts.next() else {
+        return 1;
+    };
+    let mut proc_cmd = Command::new(bin);
+    proc_cmd.args(parts);
+    if !meta.directory.is_empty() && Path::new(&meta.directory).is_dir() {
+        proc_cmd.current_dir(&meta.directory);
+    }
+    match proc_cmd.status() {
+        Ok(status) => status.code().unwrap_or(1),
+        Err(e) => {
+            eprintln!("tkr session resume: failed to run '{bin}': {e}");
+            1
+        }
+    }
+}
+
+/// CLI entrypoint for `tkr handoff [id] [--to <agent>] [--budget <4k>] [--copy] [--write <path>] [--launch]`.
+pub fn run_handoff(args: &[String]) -> i32 {
+    let mut id_query: Option<String> = None;
+    let mut agent_filter: Option<String> = None;
+    let mut target_agent: Option<String> = None;
+    let mut budget_bytes = DEFAULT_HANDOFF_BUDGET_BYTES;
+    let mut do_copy = false;
+    let mut write_path: Option<PathBuf> = None;
+    let mut do_launch = false;
+    let mut as_json = false;
+
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--help" | "-h" => {
+                println!(
+                    "Usage: tkr handoff [session-id] [options]\n\n\
+                     Builds a compact, secret-redacted, git-anchored handoff brief from any local\n\
+                     coding-agent session so you can continue seamlessly in another agent or chat.\n\n\
+                     Options:\n  \
+                       --agent <name>    Filter source session agent (when using latest)\n  \
+                       --to <name>       Target agent (claude, codex, opencode, agy, gemini, copilot, pi)\n  \
+                       --budget <size>   Max size (e.g. 4k for ~4k tokens, or bytes; default: 4k)\n  \
+                       --copy, -c        Copy the handoff brief to the system clipboard\n  \
+                       --write <path>    Write the handoff brief to a file (e.g. HANDOFF.md)\n  \
+                       --launch          Save brief & launch --to <agent> in the session directory\n  \
+                       --json            Emit metadata + brief as JSON"
+                );
+                return 0;
+            }
+            "--last" => id_query = None,
+            "--agent" | "-a" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("tkr handoff: missing value for --agent");
+                    return 2;
+                };
+                agent_filter = Some(normalize_agent_name(v));
+                i += 1;
+            }
+            "--to" | "-t" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("tkr handoff: missing value for --to");
+                    return 2;
+                };
+                target_agent = Some(normalize_agent_name(v));
+                i += 1;
+            }
+            "--budget" | "-b" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("tkr handoff: missing value for --budget");
+                    return 2;
+                };
+                match parse_budget_bytes(v) {
+                    Some(b) => budget_bytes = b,
+                    None => {
+                        eprintln!("tkr handoff: invalid --budget '{v}' (try 4k, 8k, or 8192)");
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
+            "--copy" | "-c" => do_copy = true,
+            "--write" | "-o" => {
+                let Some(v) = args.get(i + 1) else {
+                    eprintln!("tkr handoff: missing value for --write");
+                    return 2;
+                };
+                write_path = Some(PathBuf::from(v));
+                i += 1;
+            }
+            "--launch" => do_launch = true,
+            "--json" => as_json = true,
+            other if other.starts_with('-') => {
+                eprintln!("tkr handoff: unknown option '{other}'");
+                return 2;
+            }
+            other => id_query = Some(other.to_string()),
+        }
+        i += 1;
+    }
+
+    let Some(home) = init::home_dir() else {
+        eprintln!("tkr handoff: unable to resolve HOME directory");
+        return 1;
+    };
+    let sessions = discover_all_sessions(&home, agent_filter.as_deref());
+    if sessions.is_empty() {
+        eprintln!("tkr handoff: no local agent sessions found");
+        return 1;
+    }
+
+    let meta = if let Some(ref q) = id_query {
+        match resolve_session_by_id(&sessions, q) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("tkr handoff: {e}");
+                return 1;
+            }
+        }
+    } else if let Ok(cwd) = std::env::current_dir() {
+        let cwd_str = cwd.to_string_lossy();
+        sessions
+            .iter()
+            .find(|s| s.directory == cwd_str.as_ref())
+            .unwrap_or(&sessions[0])
+    } else {
+        &sessions[0]
+    };
+
+    let transcript = load_session_transcript(meta);
+    let now_s = now_unix_s();
+    let brief = build_handoff_brief(
+        meta,
+        &transcript,
+        Some(&home),
+        now_s,
+        budget_bytes,
+        target_agent.as_deref(),
+    );
+
+    let mut saved_path = write_path.clone();
+    if let Some(ref p) = write_path {
+        if let Err(e) = init::rules::write_file_atomic(p, brief.as_bytes()) {
+            eprintln!("tkr handoff: failed to write '{}': {e}", p.display());
+            return 1;
+        }
+        eprintln!("tkr handoff: wrote {} ({} bytes)", p.display(), brief.len());
+    }
+
+    if do_copy {
+        match copy_to_clipboard(&brief) {
+            Ok(tool) => eprintln!(
+                "tkr handoff: copied brief ({} bytes) via {tool}",
+                brief.len()
+            ),
+            Err(e) => {
+                eprintln!("tkr handoff: warning: {e}");
+                if !as_json && write_path.is_none() && !do_launch {
+                    print!("{brief}");
+                }
+            }
+        }
+    }
+
+    if do_launch {
+        let Some(ref target) = target_agent else {
+            eprintln!("tkr handoff: --launch requires --to <agent>");
+            return 2;
+        };
+        let brief_file = match saved_path.take() {
+            Some(p) => p,
+            None => {
+                let dir = spill::resolve_spill_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                let p = dir.join(format!("handoff-{}.md", short_session_id(&meta.id)));
+                if let Err(e) = init::rules::write_file_atomic(&p, brief.as_bytes()) {
+                    eprintln!("tkr handoff: failed to save temp brief: {e}");
+                    return 1;
+                }
+                p
+            }
+        };
+        let Some((bin, launch_args)) = target_launch_command(target, &brief_file) else {
+            eprintln!(
+                "tkr handoff: direct launch not supported for '{target}' (brief saved at {})",
+                brief_file.display()
+            );
+            return 1;
+        };
+        let mut cmd = Command::new(&bin);
+        cmd.args(&launch_args);
+        if !meta.directory.is_empty() && Path::new(&meta.directory).is_dir() {
+            cmd.current_dir(&meta.directory);
+        }
+        return match cmd.status() {
+            Ok(status) => status.code().unwrap_or(1),
+            Err(e) => {
+                eprintln!("tkr handoff: failed to launch '{bin}': {e}");
+                1
+            }
+        };
+    }
+
+    if as_json {
+        let out = json!({
+            "source_agent": meta.agent,
+            "session_id": meta.id,
+            "short_id": short_session_id(&meta.id),
+            "directory": meta.directory,
+            "title": meta.title,
+            "updated_human": format_human_time(meta.updated_unix_s, now_s),
+            "target_agent": target_agent,
+            "bytes": brief.len(),
+            "copied": do_copy,
+            "brief": brief,
+        });
+        println!("{}", serde_json::to_string_pretty(&out).unwrap());
+        return 0;
+    }
+
+    if !do_copy && write_path.is_none() {
+        print!("{brief}");
+    } else if let Some(ref target) = target_agent {
+        let ref_file = saved_path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "<paste clipboard>".to_string());
+        if !meta.directory.is_empty() {
+            eprintln!(
+                "Next: cd {} && {target} \"Continue from {ref_file}\"",
+                shell_quote_display(&meta.directory)
+            );
+        } else {
+            eprintln!("Next: {target} \"Continue from {ref_file}\"");
+        }
+    }
+    0
+}
+
+fn shell_quote_display(s: &str) -> String {
+    if s.chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '\\' | '.' | '_' | '-' | ':' | '~'))
+    {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}

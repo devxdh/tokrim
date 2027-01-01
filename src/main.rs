@@ -23,10 +23,12 @@ use tokrim::outline;
 use tokrim::recall;
 use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
+use tokrim::sessions;
 use tokrim::stats;
 use tokrim::transformer;
 use tokrim::ui;
 use tokrim::update;
+use tokrim::xray;
 
 fn main() {
     let raw_argv: Vec<String> = std::env::args().collect();
@@ -98,6 +100,9 @@ fn main() {
             "mcp" => exit(mcp::run_mcp(&argv[2..])),
             "audit" => exit(audit::run_audit(&argv[2..])),
             "discover" => exit(discover::run_discover(&argv[2..])),
+            "xray" => exit(xray::run_xray(&argv[2..])),
+            "session" | "sessions" => exit(sessions::run_session(&argv[2..])),
+            "handoff" => exit(sessions::run_handoff(&argv[2..])),
             "outline" => exit(outline::run_outline(&argv[2..])),
             "map" => exit(outline::run_map(&argv[2..])),
             "filter" => exit(filters::run_filter_cmd(&argv[2..])),
@@ -170,6 +175,10 @@ fn main() {
             candidates.extend_from_slice(&[
                 "audit",
                 "discover",
+                "xray",
+                "session",
+                "sessions",
+                "handoff",
                 "outline",
                 "map",
                 "filter",
@@ -859,6 +868,9 @@ fn print_help() {
            outline      Extract symbol declarations with line numbers for targeted reads\n  \
            map          Print a bounded, noise-pruned repository symbol map\n  \
            recall       Search or slice spilled .raw recovery files\n  \
+           session      List or resume local sessions across all coding agents\n  \
+           handoff      Build/copy a compact, redacted, git-anchored handoff brief\n  \
+           xray         Show where tokens, truncations, and retry turns go (+ --svg)\n  \
            discover     Scan local session logs & replay 24 KB-capped savings ($0)\n  \
            filter       Inspect and test built-in or project TOML filters\n  \
            trust        Trust or revoke a repo's .tokrim/filters.toml\n  \
