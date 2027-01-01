@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.0](https://github.com/devxdh/tokrim/compare/v1.38.0...v1.39.0) (2027-01-01)
+
+
+### Features
+
+* **pack,redact:** add budgeted packer, scrubber, readme polish, and split providers ([#210](https://github.com/devxdh/tokrim/issues/210)) ([a45e42c](https://github.com/devxdh/tokrim/commit/a45e42c845aae7c68e9610b2631da43113ee2812))
+
 ## [1.38.0](https://github.com/devxdh/tokrim/compare/v1.37.0...v1.38.0) (2027-01-01)
 
 
