@@ -687,7 +687,18 @@ fn handoff_hardening_budget_redaction_dedup_fences_and_cwd() {
     assert!(ho_out.status.success(), "{ho_out:?}");
     let ho_json: Value = serde_json::from_slice(&ho_out.stdout).unwrap();
     assert_eq!(ho_json["directory"], repo.to_string_lossy().as_ref());
+    // On Unix, empty PATH disables wl-copy/xclip/xsel/pbcopy; on Windows, CreateProcess
+    // still resolves clip.exe from System32 so verify JSON matches stderr outcome either way.
+    let ho_err = String::from_utf8_lossy(&ho_out.stderr);
+    #[cfg(unix)]
     assert_eq!(ho_json["copied"], json!(false));
+    #[cfg(not(unix))]
+    assert_eq!(
+        ho_json["copied"],
+        json!(ho_err.contains("copied brief")),
+        "{ho_err}"
+    );
+    let _ = ho_err;
     assert!(!ho_json["title"].as_str().unwrap().contains("ghp_abcd"));
     assert!(
         ho_json["title"]
