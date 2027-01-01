@@ -323,6 +323,7 @@ fn fuzz_100_plus_shell_commands_rewrite_and_bypass_safely() {
 #[test]
 fn real_execution_exit_code_and_error_parity_matches_raw() {
     let bin = env!("CARGO_BIN_EXE_tkr");
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut cases: Vec<(&[&str], bool, &str)> = vec![
         // (args, expect_success, required_substring)
         // Detached HEAD checkouts in CI print `HEAD detached at ...` rather than `* <branch>`.

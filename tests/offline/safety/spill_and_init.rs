@@ -948,10 +948,10 @@ fn stats_since_rate_presets_and_share_card() {
 
 #[test]
 fn runner_closes_stdin_so_prompting_children_do_not_deadlock() {
-    use tokrim::runner::{execute_and_capture, execute_and_capture_both};
-
     #[cfg(unix)]
     {
+        use tokrim::runner::{execute_and_capture, execute_and_capture_both};
+
         let cat = std::path::PathBuf::from("/bin/cat");
         if cat.exists() {
             let out = execute_and_capture(&cat, &[]).expect("execute_and_capture /bin/cat");
