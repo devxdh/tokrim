@@ -222,7 +222,7 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
             if t.spills >= 5 && t.recalls * 100 >= t.spills * 20 {
                 let pct = (t.recalls * 100) / t.spills;
                 let msg = format!(
-                    "{}: high .raw recall rate ({}% — {}/{} spills recalled; consider loosening its filter)",
+                    "{}: high .raw recall rate ({}%, {}/{} spills recalled; consider loosening its filter)",
                     t.tool, pct, t.recalls, t.spills
                 );
                 warnings.push(msg.clone());
@@ -292,12 +292,12 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         println!("{}Environment:{} {env_name}", p.bold, p.reset);
         if env_name == "ssh" {
             println!(
-                "  {}[info]{}  Remote SSH detected — ensure tkr & rules are installed on this host.",
+                "  {}[info]{}  Remote SSH detected: ensure tkr & rules are installed on this host.",
                 p.cyan, p.reset
             );
         } else {
             println!(
-                "  {}[info]{}  Container/cloud environment detected — add tkr install + init to your setup script.",
+                "  {}[info]{}  Container/cloud environment detected: add tkr install + init to your setup script.",
                 p.cyan, p.reset
             );
         }
@@ -525,7 +525,7 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
 
         if !fixed_any {
             println!(
-                "  {}[ok]{}    nothing to fix — everything looks good",
+                "  {}[ok]{}    nothing to fix; everything looks good",
                 p.green, p.reset
             );
         }

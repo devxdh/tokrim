@@ -32,7 +32,7 @@ cargo build --release --locked
 | :--- | :--- |
 | `src/main.rs` | CLI entrypoint, built-in subcommands, `run_pipe`, `run_proxy` |
 | `src/runner.rs` | `$PATH` lookup, `fstat` redirect check, 32 MB stdout & dual-stream (`stdout` + `stderr`) capture |
-| `src/router.rs` & `src/router/tools.rs` | Allowlist routing & flag parsers (40 tools: adds `golangci-lint`, `terraform`, `tofu`, `aws`, `gcloud`, `az`, `mvn`, `gradle`, `ctest`, `make`, `ninja`) |
+| `src/router.rs` & `src/router/tools*.rs` | Allowlist routing & flag parsers (49 primary tools / 52 commands across `tools.rs`, `fs.rs`, `infra.rs`, `js.rs`) |
 | `src/transformer.rs` | `Transformer` trait, `TransformContext`, `TransformResult`, shared line/whitespace helpers |
 | `src/transformer/describe.rs` | `kubectl describe` & `docker info` cleaner |
 | `src/transformer/markdown.rs` | GitHub/GitLab PR, MR, issue, and release Markdown cleaner (keeps fenced code blocks intact) |
@@ -48,14 +48,19 @@ cargo build --release --locked
 | `src/transformer/infra.rs` | `golangci-lint` and `terraform`/`tofu` dual-stream cleaner (groups diagnostics, drops refresh/unchanged attrs) |
 | `src/transformer/build.rs` | `mvn`/`gradle`, `ctest`, `make`, and `ninja` dual-stream cleaner (drops downloads/steps, groups warnings) |
 | `src/transformer/jstest.rs` | `vitest`/`jest`/`bun test`/`node --test` dual-stream cleaner (strips passes & internal frames) |
-| `src/transformer/jsdiag.rs` | `tsc`/`eslint`/`biome`/`prettier --check` dual-stream cleaner (groups repeated errors/rules) |
+| `src/transformer/jsdiag.rs` | `tsc`/`eslint`/`oxlint`/`biome`/`prettier`/`oxfmt --check` dual-stream cleaner (groups repeated errors/rules) |
 | `src/transformer/jspkg.rs` | `npm`/`npx`/`pnpm`/`yarn`/`bun` scripts (delegating to `jstest`/`jsdiag`), pkg ops, and `vite`/`esbuild`/`next` builds |
 | `src/transformer/list.rs` | `gh`/`glab`/`kubectl`/`docker` list, `search`, `gh pr checks`, and `gh run view` compactor |
-| `src/spill.rs` | Private `.raw` spill persistence (`0700`/`0600`), 24h TTL cleanup, drop-summary metadata |
+| `src/spill.rs` & `src/dedup.rs` | Private `.raw` spill persistence (`0700`/`0600`), 24h TTL cleanup, and session repeat-run deduplication |
 | `src/stats.rs` & `src/update.rs` | Append-only `stats.tsv` tracker (`tkr stats` card UI, spills, `--tool`, `--json`) and cached non-blocking update check |
-| `src/init.rs`, `init/rules.rs`, `init/doctor.rs`, `init/hooks.rs`, `init/rtk.rs`, `hook.rs` | `tkr init` (native Antigravity plugin + tagged global files), `tkr doctor`, `rtk` coexistence, `PreToolUse` hook |
-| `src/completions.rs` | Static `bash`, `zsh`, `fish`, and `powershell` completion scripts |
-| `tests/*.rs` | Dedicated offline suites (`router_and_cli`, `lang_routing`, `transformer_text`, `transformer_lang`, `transformer_structured`, `spill_and_init`) + `live_integration_tests` |
+| `src/filters.rs` & `src/recall.rs` | Declarative TOML filter engine (`tkr filter`, `tkr trust`) and bounded `.raw` slice reader (`tkr recall`) |
+| `src/audit.rs`, `src/discover.rs`, `src/xray.rs` | Read-only repo scorecard, offline transcript replay, and cross-harness waste report |
+| `src/review.rs` & `src/review/` | Pre-commit diff reviewer (`tkr review`) |
+| `src/pack.rs` & `src/outline.rs` | Budgeted symbol-aware `tkr pack`, standalone `tkr redact`, `tkr outline`, and `tkr map` |
+| `src/sessions.rs` & `src/sessions/` | Cross-harness `tkr session list|resume` and redacted git-anchored `tkr handoff` |
+| `src/init.rs`, `init/`, `hook.rs`, `hook/`, `posthook.rs`, `mcp.rs`, `mcp/` | `tkr init`, `tkr doctor`, `rtk` coexistence, `PreToolUse`/`PostToolUse` hooks, and stdio MCP server |
+| `src/completions.rs` | Dynamic `tkr __complete` engine for `bash`, `zsh`, `fish`, and `powershell` |
+| `tests/offline/` | Unified offline test binary (`cli/`, `hooks/`, `transformers/`, `safety/`, `tools/`) + `tests/live_integration_tests.rs` |
 
 ---
 
@@ -76,7 +81,7 @@ docker build -t tokrim-lab scripts/bench/lab
 docker run --rm -v "$PWD/tests/fixtures:/out" tokrim-lab tokrim-capture /out
 ```
 
-*(Cloud CLIs like `aws`, `gcloud`, and `az` are intentionally excluded — add small redacted JSON fixtures under `tests/fixtures/` instead.)*
+*(Cloud CLIs like `aws`, `gcloud`, and `az` are excluded; add small redacted JSON fixtures under `tests/fixtures/` instead.)*
 
 To benchmark `raw` vs `rtk` vs `tkr` end-to-end with your own AI agent (Claude Code, Codex, Antigravity, Cursor, OpenCode) and contribute a report under [`reports/agents/`](./reports/agents/README.md), follow [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md).
 
@@ -86,7 +91,7 @@ To benchmark `raw` vs `rtk` vs `tkr` end-to-end with your own AI agent (Claude C
 
 1. **Branch from `main`** (e.g., `fix/html-entity-decode`, `feat/gh-search-json`, `docs/readme-update`).
 2. **Use Conventional Commits** for commit messages and PR titles with a lowercase subject (enforced by `.github/workflows/lint-pr-title.yml`). `feat:`, `fix:`, `perf:`, and `revert:` trigger automated release bumps via `release-please`; `docs:`, `test:`, `chore:`, `ci:`, `refactor:`, and `style:` do not.
-3. **Add a regression test** in the matching `tests/*.rs` suite for any bug fix or new compaction rule.
+3. **Add a regression test** in the matching module under `tests/offline/` for any bug fix or new compaction rule.
 4. **Update `Cargo.lock`** in the same commit if `Cargo.toml` changes (CI runs with `--locked`).
 5. **Run all CI checks before pushing**:
    ```bash

@@ -94,7 +94,7 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
 pub fn format_notice(latest: &str, current: &str) -> String {
     let lat = latest.trim().strip_prefix('v').unwrap_or(latest.trim());
     let cur = current.trim().strip_prefix('v').unwrap_or(current.trim());
-    format!("[tkr: v{lat} available (current: v{cur}) — run `tkr update`]")
+    format!("[tkr: v{lat} available (current: v{cur}) | run `tkr update`]")
 }
 
 /// Reads cached [`UpdateState`] from `path`, returning `None` if absent or malformed.

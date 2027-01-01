@@ -853,8 +853,8 @@ fn run_update(args: &[String]) -> i32 {
     code
 }
 
-/// Prints top-level `tkr` / `tkr -h` / `tkr --help` usage text, explicitly split
-/// into human-facing, shared, and AI-agent wrapper commands.
+/// Prints top-level `tkr` / `tkr -h` / `tkr --help` usage text, split into
+/// human-facing, shared, and AI-agent wrapper commands.
 fn print_help() {
     let p = ui::Palette::for_stdout(false);
     let b = p.bold;
@@ -862,56 +862,56 @@ fn print_help() {
     let c = p.cyan;
     let r = p.reset;
     println!(
-        "{b}tkr {ver}{r} {d}— Local DevTools for AI coding (offline, zero-LLM, zero telemetry){r}\n\n\
+        "{b}tkr {ver}{r} {d}- Local DevTools for AI coding{r}\n\n\
          {b}Usage:{r}\n  \
-           tkr <gh|glab|kubectl|docker|git|pytest|cargo|curl|wget> [args...]\n  \
-           tkr <command> [options]\n\n\
-         {b}For You (Humans — standalone daily commands):{r}\n  \
-           {c}review{r}       Zero-LLM pre-commit diff check (secrets, deps, tests, API, risks)\n  \
-           {c}handoff{r}      Build/copy a redacted, git-anchored brief to switch agents\n  \
+           tkr <command> [options]\n  \
+           tkr <tool> [args...]        run a wrapped CLI with compact output\n\n\
+         {b}For You (Humans):{r}\n  \
+           {c}init{r}         Connect tkr to your AI agents (hooks, rules, Tab completion)\n  \
+           {c}review{r}       Check diffs before committing (secrets, deps, tests, API, risks)\n  \
+           {c}handoff{r}      Copy a redacted, git-anchored brief to switch agents\n  \
            {c}session{r}      List, resume, or hand off local sessions across 10 agents\n  \
-           {c}xray{r}         Audit where tokens, truncations, retries, and secrets go\n  \
-           {c}pack{r}         Pack code into a budgeted, secret-redacted context bundle\n  \
-           {c}redact{r}       Scrub secrets/API keys/PEM blocks from stdin or files\n  \
-           {c}audit{r}        Test tkr on your local repo with safe read-only commands\n  \
-           {c}stats{r}        Show cumulative bytes/tokens saved (+ --card/--svg/--png)\n  \
-           {c}discover{r}     Replay local session logs to estimate missed savings ($0)\n  \
-           {c}init{r}         Set up tkr rules, hooks, and shell completions\n  \
-           {c}doctor{r}       Check upstream tools, hooks, rtk coexistence, and configs\n  \
-           {c}completions{r}  Generate or install dynamic Tab completions (bash/zsh/fish/pwsh)\n  \
+           {c}pack{r}         Bundle code within a token budget (redacts secrets)\n  \
+           {c}redact{r}       Scrub secrets and keys from stdin or files\n  \
+           {c}xray{r}         See where tokens, truncations, retries, and secrets go\n  \
+           {c}stats{r}        Show bytes/tokens saved (+ --card/--svg/--png)\n  \
+           {c}audit{r}        Try tkr on your repo with safe read-only commands\n  \
+           {c}discover{r}     Replay past session logs to see what tkr would save\n  \
+           {c}doctor{r}       Check PATH, hooks, completions, and agent setup\n  \
+           {c}completions{r}  Generate or install dynamic Tab completions\n  \
            {c}update{r}       Update tkr and refresh rules & completions\n\n\
          {b}For Both (Humans & AI Agents):{r}\n  \
-           {c}outline{r}      List symbol declarations with line numbers for targeted reads\n  \
-           {c}map{r}          Print a compact, noise-pruned repository symbol map\n  \
-           {c}recall{r}       Search or slice spilled .raw recovery files\n  \
-           {c}pipe{r}         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
-           {c}filter{r}       Inspect and test built-in or project TOML filters\n  \
+           {c}outline{r}      List symbols with line numbers for targeted reads\n  \
+           {c}map{r}          Print a compact repo symbol map\n  \
+           {c}recall{r}       Search or slice saved .raw log files\n  \
+           {c}pipe{r}         Compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
+           {c}filter{r}       List or test built-in and project TOML filters\n  \
            {c}trust{r}        Trust or revoke a repo's .tokrim/filters.toml\n  \
-           {c}mcp{r}          Run stdio MCP server or `tkr mcp init` for hook-less clients\n\n\
-         {b}For AI Agents (CLI compaction wrappers — run automatically via hooks):{r}\n  \
-           {d}GitHub/GitLab:{r}  gh, glab\n  \
-           {d}Git & Search:{r}   git, rg, grep, find, ls, tree\n  \
+           {c}mcp{r}          Run local MCP server or `tkr mcp init` for GUI clients\n\n\
+         {b}For AI Agents (CLI wrappers, automatic via hooks):{r}\n  \
+           {d}Git & Forge:{r}    gh, glab, git\n  \
+           {d}Search & FS:{r}    rg, grep, find, ls, tree\n  \
            {d}Web & APIs:{r}     curl, wget (-O-)\n  \
            {d}Rust/Go/Py:{r}     cargo, go, golangci-lint, pytest, ruff, mypy, pip, pip3, uv\n  \
            {d}JS / TS:{r}        vitest, jest, playwright, bun, bunx, node, tsc, eslint,\n                  \
                             oxlint, biome, prettier, oxfmt, npm, npx, pnpm, yarn, vite, esbuild, next\n  \
            {d}Infra/JVM/C++:{r}  kubectl, docker, terraform, tofu, aws, gcloud, az,\n                  \
                             mvn, gradle, ctest, make, ninja\n  \
-           {d}Hook internals:{r} hook, rewrite\n\n\
-         {b}Global Options:{r}\n  \
-           --hook              Bypass regular-file stdout check (non-POSIX hooks)\n  \
-           --session <id>      Bind session ID for repeat-run dedup\n  \
-           --max-bytes <n>     Override inline byte cap (default 16384; TOKRIM_MAX_BYTES wins)\n  \
+           {d}Hooks:{r}          hook, rewrite\n\n\
+         {b}Options:{r}\n  \
+           --hook              Force hook mode (for non-POSIX shells)\n  \
+           --session <id>      Session ID for repeat-run dedup\n  \
+           --max-bytes <n>     Inline byte cap (default 16384; TOKRIM_MAX_BYTES wins)\n  \
            -h, --help          Print this help\n  \
            -v, -V, --version   Print version\n\n\
          {b}Quick Start:{r}\n  \
-           {d}$ tkr init --hook{r}                    connect tkr to your AI agents + completions\n  \
-           {d}$ tkr review --branch{r}                check your branch before opening a PR\n  \
+           {d}$ tkr init --hook{r}                    connect tkr to your AI agents\n  \
+           {d}$ tkr review --branch{r}                check your branch before a PR\n  \
            {d}$ tkr handoff --copy{r}                 switch agents without losing context\n  \
-           {d}$ tkr pack src --budget 8k --copy{r}    pack context safely for any web chat\n  \
+           {d}$ tkr pack src --budget 8k --copy{r}    pack code safely for web chat\n  \
            {d}$ tkr xray --days 7{r}                  see where tokens and retries go\n  \
-           {d}$ tkr stats{r}                          check cumulative savings\n\n\
-         {d}Tip: run `tkr <command> --help` for flags and examples.{r}",
+           {d}$ tkr stats{r}                          check savings\n\n\
+         {d}Run `tkr <command> --help` for flags and examples.{r}",
         ver = env!("CARGO_PKG_VERSION"),
     );
 }

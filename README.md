@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  Works for devs, solo builders, and vibe coders. Runs 100% locally — no account, no cloud proxy, no extra AI calls, and no telemetry. MIT licensed.
+  Works for devs, solo builders, and vibe coders. 100% local: no account, no cloud proxy, no extra AI calls, no telemetry. MIT licensed.
 </p>
 
 ---
@@ -63,11 +63,11 @@ Most token-saving tools headline giant "90% smaller output" numbers. **We don't 
   <img src="./assets/images/cost_change_chart.png" alt="Measured task cost change vs. baseline: Quesma rtk DeepSeek V4 Pro (+17.0%), JetBrains rtk low (+7.6%), PointFive (+6.8%), Quesma rtk Fable 5.0 (+1.0%), JetBrains rtk high (+0.1%), tokrim Shell-Heavy Low (-11.1%), tokrim Shell-Heavy High (-20.3%)." width="840">
 </p>
 
-*How to read the chart honestly:* the top five bars are **independent third-party reports** (Quesma, JetBrains, PointFive across mixed workloads); the bottom two bars are `tokrim`'s **Shell-Heavy** live bucket (`n = 3` tasks/bucket, directional with `p > 0.05` — **not** an apples-to-apples run on identical tasks). On mixed file-reading work, `tokrim` stayed roughly flat inside baseline variance (`+1.6%` to `+2.6%`).
+*How to read the chart honestly:* the top five bars are **independent third-party reports** (Quesma, JetBrains, PointFive across mixed workloads); the bottom two bars are `tokrim`'s **Shell-Heavy** live bucket (`n = 3` tasks/bucket, directional with `p > 0.05`, **not** an apples-to-apples run on identical tasks). On mixed file-reading work, `tokrim` stayed roughly flat inside baseline variance (`+1.6%` to `+2.6%`).
 
 Want the full breakdown, methodology, and raw numbers? Read the writeup: **[devxdh.github.io/cli-token-savers](https://devxdh.github.io/cli-token-savers/)**.
 
-Not sure which camp your workflow falls into? Run `tkr discover --replay` on your own past sessions — offline, read-only, and free.
+Not sure which camp your workflow falls into? Run `tkr discover --replay` on your past sessions (offline, read-only, free).
 
 ---
 
@@ -117,7 +117,7 @@ curl -fsSL https://raw.githubusercontent.com/devxdh/tokrim/main/install.sh | bas
 irm https://raw.githubusercontent.com/devxdh/tokrim/main/install.ps1 | iex
 ```
 
-`install.sh`, `install.ps1`, `tkr init`, and `tkr update` automatically install **dynamic Tab completions** (Bash, Zsh, Fish, PowerShell) — including live session IDs, pricing presets, and native `git`/`gh`/`ls`/`cargo` delegation (`tkr git checkout <TAB>` works just like `git checkout <TAB>`).
+`install.sh`, `install.ps1`, `tkr init`, and `tkr update` automatically install **dynamic Tab completions** (Bash, Zsh, Fish, PowerShell), including live session IDs, pricing presets, and native `git`/`gh`/`ls`/`cargo` delegation (`tkr git checkout <TAB>` works like `git checkout <TAB>`).
 
 <details>
 <summary>Build from source</summary>
@@ -156,7 +156,7 @@ Restart your agent. When it runs commands like `cargo test`, `git log`, `gh api`
 | **Pi** | `--pi` | `~/.pi/agent/AGENTS.md` + native TS extension (`tool_call` + `tool_result`, `/reload` in Pi) |
 | **Windsurf** | `--windsurf` | `~/.codeium/windsurf/memories/global_rules.md` |
 
-Using **Aider**, **Cline**, **Groq CLI**, or another project-based tool? Run `tkr init --project` inside your repo to write rules to `./AGENTS.md`.
+Using **Aider**, **Groq CLI**, or another project-based tool? Run `tkr init --project` inside your repo to write rules to `./AGENTS.md`.
 
 <details>
 <summary>More setup options</summary>
@@ -228,7 +228,7 @@ tkr handoff <id> --to claude --launch    # save brief and launch Claude in that 
 ### See where tokens and retry turns go (`tkr xray`)
 
 ```bash
-tkr xray --days 7                        # terminal report (zero cloud, zero hooks needed)
+tkr xray --days 7                        # terminal report (local, no hooks needed)
 tkr xray --days 7 --svg --out xray.svg   # export a shareable dark-mode SVG card
 ```
 
@@ -248,7 +248,7 @@ git diff | tkr redact --check                 # exit 1 if any secret is detected
 
 ## What changes when hooks run
 
-Here is a real `cargo test --locked` run on this repo — the clutter disappears, while pass counts and the `.raw` backup path stay intact:
+Real `cargo test --locked` run on this repo. Clutter is dropped; pass counts and the `.raw` path stay intact:
 
 <p align="center">
   <img src="./assets/demo/before-after.png" alt="Side by side comparison of cargo test --locked raw output versus compact tkr output with raw backup path preserved." width="840">
@@ -305,7 +305,7 @@ Run `tkr stats` anytime to see real numbers from your own machine:
   <img src="./assets/images/stats-card.png" alt="tkr stats card showing 39.8M tokens saved (~$79.54 est. at sonnet $2.00/1M), 173.7 MB to 22.0 MB across 7,806 commands, and 1,216 .raw safety backups." width="760">
 </p>
 
-Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` by default (override with `--rate <preset|$/1M>`, e.g. `sonnet`, `helium`, `opus`, `haiku`). Treat `tkr stats` as a **compression meter** before prompt caching and host truncation caps — not your exact API bill. Supports `--tool <name>`, `--since <window>`, `--rate <preset|$/1M>`, `--share`, `--json`, `--no-color`, and `--reset`.
+Token counts are estimated as `saved bytes / 4`, and dollar estimates use `$1 / 1M input tokens` by default (override with `--rate <preset|$/1M>`, e.g. `sonnet`, `helium`, `opus`, `haiku`). Treat `tkr stats` as a **compression meter** before prompt caching and host truncation caps, not your exact API bill. Supports `--tool <name>`, `--since <window>`, `--rate <preset|$/1M>`, `--share`, `--json`, `--no-color`, and `--reset`.
 
 Export a shareable PNG or SVG card anytime (PNG is default and saves to `tkr-stats.png`, auto-numbering if it already exists; uses local `rsvg-convert`, `magick`, `inkscape`, or `convert`):
 
@@ -400,10 +400,10 @@ It is built not to. Error messages, failing tests, stack traces, and captured `p
 In sessions spent mostly reading and editing files with built-in `Read`/`Edit`/`Grep` tools, shell hooks rarely fire, so total cost stays roughly flat (within normal model variance). Run `tkr discover --replay` on your local transcripts first to see whether your workflow is shell-heavy enough to benefit.
 
 **Does `tkr` catch hidden telemetry or spyware inside closed-source AI apps?**  
-No — `tkr` scans local diffs, files, and session logs, not closed-source binaries or live TLS traffic. For OS-level isolation or egress blocking, use `bubblewrap`, `sandbox-exec`, `OpenSnitch`, or `Little Snitch`.
+No. `tkr` scans local diffs, files, and session logs, not closed-source binaries or live TLS traffic. For OS-level isolation or egress blocking, use `bubblewrap`, `sandbox-exec`, `OpenSnitch`, or `Little Snitch`.
 
 **Does it slow anything down?**  
-Minimal overhead — a single compiled Rust binary (~2.2 ms hook cold start on Linux, ~11 ms for `tkr review`) with no network calls or background processes. Linux release binaries are statically linked (`musl`) so they work in Alpine and older containers without glibc issues.
+Minimal: a single compiled Rust binary (~2.2 ms hook cold start on Linux, ~11 ms for `tkr review`) with no network calls or background processes. Linux release binaries are statically linked (`musl`) so they work in Alpine and older containers without glibc issues.
 
 **What about JavaScript-heavy websites?**  
 `curl` only fetches initial HTML. If a page renders exclusively in JavaScript, `tkr` falls back to its title and meta description.
@@ -421,7 +421,7 @@ Prefix a command with `TOKRIM_BYPASS=1` or run the bare command directly.
 | :--- | :--- | :--- |
 | `TOKRIM_BYPASS` | off | Set to `1` to pass raw output through untouched. |
 | `TOKRIM_MIN_BYTES` | `1536` (in hook mode) | Minimum output size in bytes before trimming triggers (e.g. `4096` or `0`). |
-| `TOKRIM_MAX_BYTES` | `20480` | Soft limit (20 KB) before large outputs are shortened and backed up. |
+| `TOKRIM_MAX_BYTES` | `16384` | Soft limit (16 KB) before large outputs are shortened and backed up. |
 | `TOKRIM_SPILL_DIR` | system temp dir | Custom folder for `.raw` backup files. |
 | `TOKRIM_REDACT` | on | Set to `0` to turn off automatic secret and private-key redaction in proxy mode. |
 | `TOKRIM_STRIP_BOT_FOOTERS` | off | Set to `1` to strip repeated promo footers from bots like CodeRabbit and Dosu. |

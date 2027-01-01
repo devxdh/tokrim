@@ -54,8 +54,8 @@ pub fn run_xray(args: &[String]) -> i32 {
             "--help" | "-h" => {
                 println!(
                     "Usage: tkr xray [--days <N>] [--agent <name>] [--svg] [--out <path>] [--json] [--no-color]\n\n\
-                     Read-only X-ray showing where tokens, truncations, and retry turns go across\n\
-                     your local AI coding-agent sessions (zero hooks or API calls required)."
+                     Show where tokens, truncations, retries, and secrets go across local agent\n\
+                     sessions (read-only, offline)."
                 );
                 return 0;
             }

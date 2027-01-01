@@ -230,14 +230,15 @@ fn cli_supports_version_help_and_completions() {
     let help_out = String::from_utf8_lossy(&help.stdout);
     assert!(
         help_out.contains("Usage:")
-            && help_out.contains("tkr <gh|glab|kubectl|docker|git|pytest|cargo|curl|wget>")
-            && help_out.contains("For You (Humans")
-            && help_out.contains("For Both (Humans & AI Agents)")
-            && help_out.contains("For AI Agents (CLI compaction wrappers")
+            && help_out.contains("tkr <command> [options]")
+            && help_out.contains("For You (Humans):")
+            && help_out.contains("For Both (Humans & AI Agents):")
+            && help_out.contains("For AI Agents (CLI wrappers")
             && help_out.contains("review")
             && help_out.contains("handoff")
             && help_out.contains("pack")
             && help_out.contains("redact")
+            && !help_out.contains("—")
             && !help_out.contains("\x1b["),
         "{help_out}"
     );

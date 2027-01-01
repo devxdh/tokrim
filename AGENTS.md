@@ -1,4 +1,4 @@
-# AGENTS.md — `tokrim` (`tkr`) Engineering Guidelines
+# AGENTS.md: `tokrim` (`tkr`) Engineering Guidelines
 
 This document is the source of truth for contributors, code reviewers, and AI coding agents working on `tokrim` (`tkr`).
 
@@ -6,15 +6,15 @@ This document is the source of truth for contributors, code reviewers, and AI co
 
 ## Referenced Documents
 
-- [README.md](README.md) — user-facing overview, install instructions, `tkr init`, and configuration
-- [REPORT.md](REPORT.md) — live 15-target benchmark methodology and observed token cuts
-- [ARCHITECTURE.md](ARCHITECTURE.md) — design overview and pipeline boundaries
-- [ci.yml](.github/workflows/ci.yml) — multi-OS format, clippy, and test checks
-- [release.yml](.github/workflows/release.yml) — multi-target release binary builds, GitHub Release, Homebrew tap, and `cargo publish --locked`
-- [release-please.yml](.github/workflows/release-please.yml) — automated Release PRs, version bumps, `CHANGELOG.md`, and `v*` tag creation
-- [lint-pr-title.yml](.github/workflows/lint-pr-title.yml) — enforces Conventional Commit PR titles with lowercase subjects
-- [.agents/skills/add-tool/SKILL.md](.agents/skills/add-tool/SKILL.md) — contributor and AI agent workflow for adding a new CLI tool or subcommand
-- [.agents/skills/agent-benchmark/SKILL.md](.agents/skills/agent-benchmark/SKILL.md) — end-to-end 3-pass `raw` vs `rtk` vs `tkr` comparison workflow and report template (`reports/agents/`)
+- [README.md](README.md): user-facing overview, install instructions, `tkr init`, and configuration
+- [REPORT.md](REPORT.md): live 15-target benchmark methodology and observed token cuts
+- [ARCHITECTURE.md](ARCHITECTURE.md): design overview and pipeline boundaries
+- [ci.yml](.github/workflows/ci.yml): multi-OS format, clippy, and test checks
+- [release.yml](.github/workflows/release.yml): multi-target release binary builds, GitHub Release, Homebrew tap, and `cargo publish --locked`
+- [release-please.yml](.github/workflows/release-please.yml): automated Release PRs, version bumps, `CHANGELOG.md`, and `v*` tag creation
+- [lint-pr-title.yml](.github/workflows/lint-pr-title.yml): enforces Conventional Commit PR titles with lowercase subjects
+- [.agents/skills/add-tool/SKILL.md](.agents/skills/add-tool/SKILL.md): contributor and AI agent workflow for adding a new CLI tool or subcommand
+- [.agents/skills/agent-benchmark/SKILL.md](.agents/skills/agent-benchmark/SKILL.md): end-to-end 3-pass `raw` vs `rtk` vs `tkr` comparison workflow and report template (`reports/agents/`)
 
 ---
 
@@ -48,7 +48,7 @@ src/
   sessions/providers/       # Split loaders: `primary.rs` (`agy`/`claude`/`codex`/`opencode`), `secondary.rs` (6 others)
   sessions/sqlite.rs        # Zero-dep WAL-safe read-only SQLite JSON query helper (`sqlite3` / `python3`)
   xray.rs                   # Read-only `tkr xray` waste/truncation/retry/secret report and SVG card
-  review.rs                 # Zero-LLM pre-commit `tkr review` diff risk, supply-chain, test & API analyzer
+  review.rs                 # Pre-commit `tkr review` diff risk, supply-chain, test & API analyzer
   review/rules.rs           # Deterministic diff parsing, manifest, secret, test & risk rules
   review/render.rs          # Terminal and JSON report renderers for `tkr review`
   pack.rs                   # Symbol-aware budgeted `tkr pack` and standalone `tkr redact`
@@ -103,7 +103,7 @@ install.sh / install.ps1    # SHA-256 verified installers for Linux/macOS and Wi
    - Never alter content inside fenced code blocks (` ``` ` / `~~~`) or `<pre><code>` elements.
 
 4. **UTF-8 Safety in Byte Scanners (`src/transformer/html.rs`, `src/spill.rs`)**
-   - Never increment a byte index by `+ 1` across arbitrary text and slice `&str`—multi-byte UTF-8 characters (e.g. `\u{a0}`) will panic. Always jump to ASCII delimiters via `memchr` or use `is_char_boundary`.
+   - Never increment a byte index by `+ 1` across arbitrary text and slice `&str`: multi-byte UTF-8 characters (e.g. `\u{a0}`) will panic. Always jump to ASCII delimiters via `memchr` or use `is_char_boundary`.
 
 5. **Cross-Platform Compilation (`Cargo.toml`, `src/runner.rs`, `src/spill.rs`, `src/main.rs`)**
    - `libc` and `std::os::unix::*` APIs must stay gated behind `#[cfg(unix)]` with clean `#[cfg(not(unix))]` fallbacks. CI builds and tests on `ubuntu-latest`, `macos-latest`, and `windows-latest`.

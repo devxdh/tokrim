@@ -575,3 +575,44 @@ fn cli_review_last_n_and_branch_shortcut_work_on_real_git_repo() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn review_handles_quoted_headerless_diffs_and_escaped_paths() {
+    // Escaped backslash before `t` (`\\t`) must NOT become a literal tab character,
+    // and headerless `+++ "b/..."` diffs must not be silently dropped.
+    let diff = "\
+--- \"a/src/dir\\\\tab file.js\"
++++ \"b/src/dir\\\\tab file.js\"
+@@ -1 +1,2 @@
+ const a = 1;
++eval(a);
+";
+    let report = analyze_diff(diff, "stdin");
+    assert_eq!(report.verdict(), "HIGH", "{report:#?}");
+    assert_eq!(report.findings.len(), 1, "{report:#?}");
+    assert_eq!(report.findings[0].file, "src/dir\\tab file.js");
+
+    // Repeated `b/` prefix (`b/b/foo.rs`) must strip only the single git prefix.
+    let nested = "\
+diff --git a/b/foo.rs b/b/foo.rs
+--- a/b/foo.rs
++++ b/b/foo.rs
+@@ -1 +1,2 @@
+ pub fn ok() {}
++unsafe { std::ptr::null::<u8>().read(); }
+";
+    let r2 = analyze_diff(nested, "stdin");
+    assert_eq!(r2.findings[0].file, "b/foo.rs", "{r2:#?}");
+
+    // Windows-style path separators must still classify lockfiles.
+    let win_lock = "\
+diff --git a/frontend\\package-lock.json b/frontend\\package-lock.json
+--- a/frontend\\package-lock.json
++++ b/frontend\\package-lock.json
+@@ -1 +1,2 @@
++{\"name\":\"x\"}
+";
+    let r3 = analyze_diff(win_lock, "stdin");
+    assert_eq!(r3.radius.lockfiles_ignored, 1, "{r3:#?}");
+    assert_eq!(r3.radius.source_files_changed, 0, "{r3:#?}");
+}

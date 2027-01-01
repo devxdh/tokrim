@@ -467,7 +467,7 @@ fn budget_large_diff_chunks(input: &str, target_bytes: usize) -> String {
 }
 
 fn is_low_priority_diff_path(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
+    let lower = path.replace('\\', "/").to_ascii_lowercase();
     let filename = lower.rsplit('/').next().unwrap_or(&lower);
     lower.ends_with(".md")
         || lower.ends_with(".txt")
@@ -517,7 +517,7 @@ fn cap_diff_chunk(chunk: &str, path: &str, head_lines: usize, tail_lines: usize)
 }
 
 pub(crate) fn is_lockfile_path(path: &str) -> bool {
-    let filename = path.rsplit('/').next().unwrap_or(path);
+    let filename = path.rsplit(['/', '\\']).next().unwrap_or(path);
     matches!(
         filename,
         "Cargo.lock"

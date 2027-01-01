@@ -63,9 +63,10 @@ pub fn run_mcp(args: &[String]) -> i32 {
 fn print_help() {
     println!(
         "Usage: tkr mcp [init [OPTIONS]]\n\n\
-         Zero-dependency stdio MCP server exposing 3 read-only tools:\n  \
+         Local stdio MCP server exposing 4 read-only tools:\n  \
            run_compact   Run allowlisted CLI tools with compaction (no shell)\n  \
            recall_raw    Read/filter .raw spill files safely inside the spill dir\n  \
+           code_outline  Extract symbol outlines or bounded repo maps\n  \
            stats         Read-only token/byte savings summary\n\n\
          Setup split:\n  \
            tkr init       For coding CLIs/IDEs with hooks (Claude Code, Codex, Cursor, OpenCode, Pi, Antigravity)\n  \

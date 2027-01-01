@@ -2,7 +2,7 @@
 //!
 //! - **Tier-1**: When `raw >= 4 KB` and compaction saved `>= 1 KB`, `tkr` saves `raw`
 //!   to a private `0600` `.raw` file so the agent can inspect trimmed details with `grep`/`head`.
-//! - **Tier-2**: When `compacted > max_output_bytes` (20 KB default), `tkr` also caps
+//! - **Tier-2**: When `compacted > max_output_bytes` (16 KB default), `tkr` also caps
 //!   the returned output around any middle-of-log error lines and prints the `.raw` path.
 //!
 //! Expired `.raw` files (older than 24 hours) are pruned automatically on write.
