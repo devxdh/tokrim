@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.38.0](https://github.com/devxdh/tokrim/compare/v1.37.0...v1.38.0) (2027-01-01)
+
+
+### Features
+
+* **review:** add zero-llm pre-commit diff reviewer ([#208](https://github.com/devxdh/tokrim/issues/208)) ([13b1c9a](https://github.com/devxdh/tokrim/commit/13b1c9ac22f0de08ac7114ee18d204552e2f8b9d))
+
 ## [1.37.0](https://github.com/devxdh/tokrim/compare/v1.36.1...v1.37.0) (2027-01-01)
 
 
