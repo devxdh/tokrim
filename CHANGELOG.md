@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.1](https://github.com/devxdh/tokrim/compare/v1.39.0...v1.39.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* resolve cross-platform, completion, and diff edge cases and polish docs ([#212](https://github.com/devxdh/tokrim/issues/212)) ([12d5297](https://github.com/devxdh/tokrim/commit/12d52973f3cfe5dc860a8685792d945efe772a03))
+
 ## [1.39.0](https://github.com/devxdh/tokrim/compare/v1.38.0...v1.39.0) (2027-01-01)
 
 
