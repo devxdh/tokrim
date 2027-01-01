@@ -604,8 +604,9 @@ fn handoff_hardening_budget_redaction_dedup_fences_and_cwd() {
     assert!(brief.contains("GOAL_PINNED"), "{brief}");
     assert!(brief.contains("LATEST_PINNED"), "{brief}");
     assert!(brief.contains("feat: add ok helper"), "{brief}");
-    assert!(brief.contains("`src/lib.rs`"), "{brief}");
-    assert!(!brief.contains("~/repo/src/lib.rs"), "{brief}");
+    let norm_brief = brief.replace('\\', "/");
+    assert!(norm_brief.contains("`src/lib.rs`"), "{brief}");
+    assert!(!norm_brief.contains("~/repo/src/lib.rs"), "{brief}");
     assert!(brief.contains("(x3) target content not found"), "{brief}");
     assert!(
         brief.contains("````text"),
