@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "updated_at": "2027-01-01T12:57:56.145Z",
+  "sessionId": "1798808266343_ek7z2",
+  "messages": [
+    {
+      "id": "7374aeb7-487f-41e1-a7a5-45c76ccf6e78",
+      "role": "user",
+      "ts": 1798808266407,
+      "content": [
+        {
+          "type": "text",
+          "text": "<user_input mode=\"yolo\">Read hello.txt and reply with its content only.</user_input>"
+        }
+      ]
+    },
+    {
+      "id": "msg_b7TH_cDM",
+      "role": "user",
+      "ts": 1798808266413,
+      "content": [
+        {
+          "type": "text",
+          "text": "[SYSTEM] This run is not complete until you call one of these terminal completion tools: submit_and_exit. Continue working if requirements are not met. If the task is complete, call the appropriate terminal completion tool now."
+        }
+      ]
+    },
+    {
+      "id": "msg_jcf6Su0X",
+      "role": "assistant",
+      "ts": 1798808270214,
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_5506376723833049016",
+          "name": "run_commands",
+          "input": {
+            "commands": [
+              "ls -la /home/dev/demo"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "msg_8WlN6nlg",
+      "role": "user",
+      "ts": 1798808270230,
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_5506376723833049016",
+          "name": "run_commands",
+          "content": [
+            {
+              "query": "ls -la /home/dev/demo",
+              "result": "total 4\ndrwxr-xr-x. 2 dev dev  60 Jan  1 18:27 .\ndrwxr-xr-x. 5 dev dev 120 Jan  1 18:27 ..\n-rw-r--r--. 1 dev dev  12 Jan  1 18:27 hello.txt\n",
+              "success": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "msg_6fqiuxej",
+      "role": "assistant",
+      "ts": 1798808272919,
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_8245537590044223812",
+          "name": "read_files",
+          "input": {
+            "files": [
+              {
+                "start_line": null,
+                "end_line": null,
+                "path": "/home/dev/demo/hello.txt"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "msg_oVZZT8Op",
+      "role": "user",
+      "ts": 1798808272930,
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_8245537590044223812",
+          "name": "read_files",
+          "content": [
+            {
+              "query": "/home/dev/demo/hello.txt",
+              "result": "1 | hello world",
+              "success": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "msg_CfqHhM-3",
+      "role": "assistant",
+      "ts": 1798808276137,
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_16031101893205624186",
+          "name": "submit_and_exit",
+          "input": {
+            "summary": "Read hello.txt which contains 'hello world' and verified the content.",
+            "verified": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "msg_5akrH35F",
+      "role": "user",
+      "ts": 1798808276140,
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_16031101893205624186",
+          "name": "submit_and_exit",
+          "content": "Submission recorded (verified): Read hello.txt which contains 'hello world' and verified the content."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "session_id": "1798808266343_ek7z2",
+  "source": "cli",
+  "pid": 61673,
+  "started_at": "2027-01-01T12:57:46.348Z",
+  "ended_at": "2027-01-01T12:57:56.154Z",
+  "exit_code": 0,
+  "status": "completed",
+  "interactive": false,
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "cwd": "/home/dev/demo",
+  "workspace_root": "/home/dev/demo",
+  "enable_tools": true,
+  "enable_spawn": false,
+  "enable_teams": false,
+  "prompt": "Read hello.txt and reply with its content only.",
+  "metadata": {
+    "sessionHistoryOrigin": {
+      "mode": "user",
+      "version": "3.0.77"
+    },
+    "title": "Read hello.txt and reply with its content only.",
+    "totalCost": 0.0029725999999999997,
+    "aggregatedAgentsCost": 0.0029725999999999997,
+    "usage": {
+      "inputTokens": 8992,
+      "outputTokens": 110,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "totalCost": 0.0029725999999999997
+    },
+    "aggregateUsage": {
+      "inputTokens": 8992,
+      "outputTokens": 110,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "totalCost": 0.0029725999999999997
+    }
+  },
+  "messages_path": ""
+}
