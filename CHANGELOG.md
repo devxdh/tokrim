@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.36.0](https://github.com/devxdh/tokrim/compare/v1.35.0...v1.36.0) (2027-01-01)
+
+
+### Features
+
+* **sessions:** add cross-harness session list, handoff, and xray ([#202](https://github.com/devxdh/tokrim/issues/202)) ([8162496](https://github.com/devxdh/tokrim/commit/81624963559136c44603e5a17b3b762dc0e13ce3))
+
 ## [1.35.0](https://github.com/devxdh/tokrim/compare/v1.34.1...v1.35.0) (2026-12-31)
 
 
