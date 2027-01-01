@@ -322,7 +322,7 @@ pub fn prune_expired(dir: &Path, ttl_secs: u64) -> io::Result<usize> {
 
 /// Creates `dir` recursively with `0700` permissions on Unix and rejects symlinks
 /// or directories owned by another user.
-fn ensure_private_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     if let Ok(meta) = fs::symlink_metadata(dir) {
         #[cfg(unix)]
         {
@@ -353,6 +353,40 @@ fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     builder.mode(0o700);
     builder.create(dir)?;
+    Ok(())
+}
+
+/// Atomically writes `bytes` to `path` with `0600` permissions on Unix inside an existing dir.
+pub(crate) fn write_private_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+    if let Some(dir) = parent {
+        ensure_private_dir(dir)?;
+    }
+    let tmp_name = format!(
+        ".{}.tmp.{:016x}",
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("tokrim"),
+        fastrand::u64(..)
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&tmp_path)?;
+    if let Err(err) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    drop(file);
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
     Ok(())
 }
 

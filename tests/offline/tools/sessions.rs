@@ -508,3 +508,216 @@ fn xray_counts_showing_lines_only_on_generic_tool_outputs() {
 
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn handoff_hardening_budget_redaction_dedup_fences_and_cwd() {
+    let home = std::env::temp_dir().join(format!("tkr-ho-hard-{:016x}", fastrand::u64(..)));
+    let repo = home.join("repo");
+    let sub = repo.join("src");
+    let other_repo = home.join("other");
+    fs::create_dir_all(&sub).unwrap();
+    fs::create_dir_all(&other_repo).unwrap();
+
+    // Initialize a real committed git repo so `git log -n 5 --oneline` appears even when clean.
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(sub.join("lib.rs"), "pub fn ok() {}\n").unwrap();
+    for args in [
+        &["config", "user.email", "t@example.com"][..],
+        &["config", "user.name", "Tester"][..],
+        &["add", "."][..],
+        &["commit", "-q", "-m", "feat: add ok helper"][..],
+    ] {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
+    // 1. Tight budget (512 B) must stay <= 512 B and keep valid UTF-8.
+    let mut turns = vec![tokrim::sessions::SessionTurn {
+        role: "user",
+        text: "GOAL_PINNED: fix token refresh".to_string(),
+    }];
+    for i in 0..10 {
+        turns.push(tokrim::sessions::SessionTurn {
+            role: "assistant",
+            text: format!("middle step {i} {}", "x".repeat(400)),
+        });
+    }
+    turns.push(tokrim::sessions::SessionTurn {
+        role: "assistant",
+        text: "LATEST_PINNED: cargo test passed".to_string(),
+    });
+    let tr = tokrim::sessions::SessionTranscript {
+        git_branch: Some("main".to_string()),
+        turns,
+        files_modified: vec![sub.join("lib.rs").to_string_lossy().into_owned()],
+        files_read: vec![sub.join("lib.rs").to_string_lossy().into_owned()],
+        recent_errors: vec![
+            "target content not found in the file; match exact whitespace".to_string(),
+            "target content not found in the file; match exact whitespace".to_string(),
+            "target content not found in the file; match exact whitespace".to_string(),
+            "boom\n```rust\npanic!()\n```".to_string(),
+        ],
+        recent_commands: vec!["cargo test --locked".to_string()],
+    };
+    let meta = SessionMeta {
+        agent: "claude".to_string(),
+        id: "aaaa1111-2222-3333-4444-555566667777".to_string(),
+        directory: repo.to_string_lossy().into_owned(),
+        title: "Fix ghp_abcdefghijklmnopqrstuvwxyz123456 leak".to_string(),
+        updated_unix_s: 1_767_225_500,
+        step_count: 12,
+        source_path: home.join("none"),
+        tokens_in: 0,
+        tokens_out: 0,
+        tokens_cache_read: 0,
+    };
+
+    let tiny = build_handoff_brief(&meta, &tr, Some(&home), 1_767_225_600, 512, Some("codex"));
+    assert!(
+        tiny.len() <= 512,
+        "budget exceeded: {} B\n{tiny}",
+        tiny.len()
+    );
+
+    // 2. Normal 4k brief: pinned goal + newest turn, relative paths, git log, deduped errors, safe fence.
+    let brief = build_handoff_brief(
+        &meta,
+        &tr,
+        Some(&home),
+        1_767_225_600,
+        16_000,
+        Some("codex"),
+    );
+    assert!(brief.contains("GOAL_PINNED"), "{brief}");
+    assert!(brief.contains("LATEST_PINNED"), "{brief}");
+    assert!(brief.contains("feat: add ok helper"), "{brief}");
+    assert!(brief.contains("`src/lib.rs`"), "{brief}");
+    assert!(!brief.contains("~/repo/src/lib.rs"), "{brief}");
+    assert!(brief.contains("(x3) target content not found"), "{brief}");
+    assert!(
+        brief.contains("````text"),
+        "embedded ``` must widen fence:\n{brief}"
+    );
+    assert!(!brief.contains("ghp_abcd"), "{brief}");
+    assert!(brief.contains("[REDACTED:GITHUB_TOKEN]"), "{brief}");
+
+    // 3. CLI checks: redacted JSON title, `copied: false` with empty PATH, subdirectory cwd match,
+    //    `agy` resume warning, and `windsurf` unsupported error.
+    let claude_dir = home.join(".claude/projects/-repo");
+    fs::create_dir_all(&claude_dir).unwrap();
+    fs::write(
+        claude_dir.join("1111aaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl"),
+        json!({
+            "type": "user",
+            "cwd": repo.to_string_lossy(),
+            "timestamp": "2026-12-30T10:00:00Z",
+            "message": { "content": "Rotate ghp_abcdefghijklmnopqrstuvwxyz123456 now" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    // Newer session in a completely unrelated repo
+    let other_dir = home.join(".claude/projects/-other");
+    fs::create_dir_all(&other_dir).unwrap();
+    fs::write(
+        other_dir.join("9999zzzz-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl"),
+        json!({
+            "type": "user",
+            "cwd": other_repo.to_string_lossy(),
+            "timestamp": "2026-12-31T10:00:00Z",
+            "message": { "content": "Unrelated newer task" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let agy_dir = home.join(
+        ".gemini/antigravity-cli/brain/2222bbbb-cccc-dddd-eeee-ffffffffffff/.system_generated/logs",
+    );
+    fs::create_dir_all(&agy_dir).unwrap();
+    fs::write(
+        agy_dir.join("transcript.jsonl"),
+        json!({
+            "type": "USER_INPUT",
+            "content": "<USER_REQUEST>Old agy task</USER_REQUEST>"
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    let list_out = Command::new(bin)
+        .args(["session", "list", "--json"])
+        .env("HOME", &home)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    let list_str = String::from_utf8_lossy(&list_out.stdout);
+    assert!(
+        !list_str.contains("ghp_abcd"),
+        "list leaked secret:\n{list_str}"
+    );
+    assert!(list_str.contains("[REDACTED:GITHUB_TOKEN]"), "{list_str}");
+
+    // Running `tkr handoff --copy --json` inside `<repo>/src` with empty PATH must:
+    // (a) pick `<repo>` session, NOT newer unrelated `<other>`
+    // (b) redact `title` in JSON
+    // (c) emit `"copied": false` when no clipboard tool exists
+    let ho_out = Command::new(bin)
+        .args(["handoff", "--copy", "--json"])
+        .current_dir(&sub)
+        .env("HOME", &home)
+        .env("PATH", "")
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(ho_out.status.success(), "{ho_out:?}");
+    let ho_json: Value = serde_json::from_slice(&ho_out.stdout).unwrap();
+    assert_eq!(ho_json["directory"], repo.to_string_lossy().as_ref());
+    assert_eq!(ho_json["copied"], json!(false));
+    assert!(!ho_json["title"].as_str().unwrap().contains("ghp_abcd"));
+    assert!(
+        ho_json["title"]
+            .as_str()
+            .unwrap()
+            .contains("[REDACTED:GITHUB_TOKEN]")
+    );
+
+    let res_out = Command::new(bin)
+        .args(["session", "resume", "2222bbbb"])
+        .env("HOME", &home)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    let res_err = String::from_utf8_lossy(&res_out.stderr);
+    assert!(
+        res_err.contains("only resumes the latest session"),
+        "{res_err}"
+    );
+
+    let ws_out = Command::new(bin)
+        .args(["handoff", "--agent", "windsurf"])
+        .env("HOME", &home)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(!ws_out.status.success());
+    assert!(
+        String::from_utf8_lossy(&ws_out.stderr).contains("unsupported"),
+        "{ws_out:?}"
+    );
+
+    let _ = fs::remove_dir_all(&home);
+}
