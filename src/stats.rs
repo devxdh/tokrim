@@ -22,7 +22,7 @@ const EST_DOLLARS_PER_M_TOKENS: f64 = 1.00;
 
 /// Built-in uncached input-token pricing presets ($ per 1M tokens).
 /// Rates are approximate global standard tier prices and can be overridden with `--rate <$/1M>`.
-const MODEL_RATES: &[(&str, f64)] = &[
+pub(crate) const MODEL_RATES: &[(&str, f64)] = &[
     // Google Gemini
     ("helium", 1.50),
     ("hydrogen", 1.50),

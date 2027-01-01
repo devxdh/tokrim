@@ -783,6 +783,22 @@ pub fn run_init(args: &[String]) -> i32 {
         }
     }
 
+    // Keep user-level shell completions in sync during global `tkr init` (non-fatal, never edits agent configs).
+    if let Some(shell) = crate::completions::detect_shell()
+        && matches!(shell, "bash" | "zsh" | "fish" | "powershell")
+    {
+        match crate::completions::install_for_shell_detailed(shell, false) {
+            Ok(crate::completions::CompletionInstallOutcome::Installed(cp)) => {
+                println!(
+                    "[ok]      installed {shell} Tab completions ({})",
+                    cp.display()
+                );
+            }
+            Ok(crate::completions::CompletionInstallOutcome::AlreadyUpToDate(_)) => {}
+            Err(_) => {}
+        }
+    }
+
     if !upgrade_existing {
         if let Some(env_kind) = detect_environment() {
             println!(

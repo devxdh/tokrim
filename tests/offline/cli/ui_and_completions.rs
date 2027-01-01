@@ -31,23 +31,145 @@ fn palette_respects_enabled_flag() {
 }
 
 #[test]
-fn completions_include_audit_mcp_and_key_flags() {
+fn completions_generate_dynamic_wrappers_and_complete_live_values() {
     for shell in ["bash", "zsh", "fish", "powershell"] {
         let script = completions::generate(shell).expect("supported shell");
-        assert!(script.contains("audit"), "{shell} missing audit");
-        assert!(script.contains("mcp"), "{shell} missing mcp");
+        assert!(script.contains("__complete"), "{shell} missing __complete");
     }
 
     let bash = completions::generate("bash").unwrap();
-    assert!(bash.contains("--with-tests"));
-    assert!(bash.contains("--share"));
-    assert!(bash.contains("--install"));
-    assert!(bash.contains("--out"));
-    assert!(bash.contains("--fix"));
+    assert!(
+        bash.contains("_command_offset"),
+        "bash missing native delegation"
+    );
+    assert!(
+        bash.contains("complete -o default"),
+        "bash missing file fallback"
+    );
+
+    let zsh = completions::generate("zsh").unwrap();
+    assert!(zsh.contains("_normal -P"), "zsh missing native delegation");
+    assert!(
+        zsh.contains("//:/\\\\:"),
+        "zsh must escape colons in descriptions"
+    );
 
     let fish = completions::generate("fish").unwrap();
-    assert!(fish.contains("-l with-tests"));
-    assert!(fish.contains("-l install"));
+    assert!(
+        fish.contains("complete -C"),
+        "fish missing native delegation"
+    );
+    assert!(
+        fish.contains("__fish_complete_path"),
+        "fish missing file fallback"
+    );
+
+    // Verify `tkr __complete` returns rich dynamic candidates across builtins, flags, and sessions.
+    let bin = env!("CARGO_BIN_EXE_tkr");
+    let home = crate::common::temp_dir("complete-dyn");
+    let claude_dir = home.join(".claude/projects/-app");
+    std::fs::create_dir_all(&claude_dir).unwrap();
+    std::fs::write(
+        claude_dir.join("deadbeef-1111-2222-3333-444455556666.jsonl"),
+        serde_json::json!({
+            "type": "user",
+            "cwd": "/home/dev/app",
+            "timestamp": "2026-12-30T10:00:00Z",
+            "message": { "content": "Fix ghp_abcdefghijklmnopqrstuvwxyz123456 bug" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let run = |args: &[&str]| -> String {
+        let out = std::process::Command::new(bin)
+            .args(args)
+            .env("HOME", &home)
+            .env("TOKRIM_NO_UPDATE_CHECK", "1")
+            .output()
+            .expect("spawn tkr __complete");
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    let top = run(&["__complete", "--", ""]);
+    for cmd in [
+        "session", "handoff", "xray", "audit", "mcp", "git", "cargo", "ls",
+    ] {
+        assert!(
+            top.lines().any(|l| l.starts_with(&format!("{cmd}\t"))),
+            "missing {cmd}:\n{top}"
+        );
+    }
+
+    let sess_sub = run(&["__complete", "--", "session", ""]);
+    assert!(sess_sub.contains("handoff\t"), "{sess_sub}");
+    assert!(sess_sub.contains("resume\t"), "{sess_sub}");
+
+    let handoff_ids = run(&["__complete", "--", "handoff", "dead"]);
+    assert!(handoff_ids.starts_with("deadbeef\t"), "{handoff_ids}");
+    assert!(
+        !handoff_ids.contains("ghp_abcd"),
+        "completion leaked secret: {handoff_ids}"
+    );
+    assert!(
+        handoff_ids.contains("[REDACTED:GITHUB_TOKEN]"),
+        "{handoff_ids}"
+    );
+
+    let rates = run(&["__complete", "--", "stats", "--rate", ""]);
+    assert!(rates.contains("sonnet\t$2.00/1M input"), "{rates}");
+
+    let agents = run(&["__complete", "--", "handoff", "--to", ""]);
+    assert!(
+        agents.contains("claude\t") && agents.contains("cline\t"),
+        "{agents}"
+    );
+
+    let git_sub = run(&["__complete", "--", "git", "ch"]);
+    assert!(git_sub.contains("checkout\t"), "{git_sub}");
+
+    let files = run(&["__complete", "--", "outline", ""]);
+    assert_eq!(files.trim(), "__FILES__");
+
+    // Verify `tkr session handoff` alias and `--no-tmp` filter work end-to-end.
+    let tmp_sess = home.join(".claude/projects/-tmp-scratch");
+    std::fs::create_dir_all(&tmp_sess).unwrap();
+    std::fs::write(
+        tmp_sess.join("bbbb2222-1111-2222-3333-444455556666.jsonl"),
+        serde_json::json!({
+            "type": "user",
+            "cwd": "/tmp/scratch-bench",
+            "timestamp": "2026-12-31T10:00:00Z",
+            "message": { "content": "Scratch benchmark" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let no_tmp = std::process::Command::new(bin)
+        .args(["session", "list", "--no-tmp", "--json"])
+        .env("HOME", &home)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    let no_tmp_str = String::from_utf8_lossy(&no_tmp.stdout);
+    assert!(no_tmp_str.contains("deadbeef"), "{no_tmp_str}");
+    assert!(
+        !no_tmp_str.contains("bbbb2222"),
+        "--no-tmp must hide /tmp:\n{no_tmp_str}"
+    );
+
+    let alias = std::process::Command::new(bin)
+        .args(["session", "handoff", "deadbeef", "--budget", "2k"])
+        .env("HOME", &home)
+        .env("TOKRIM_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(alias.status.success(), "{alias:?}");
+    assert!(String::from_utf8_lossy(&alias.stdout).contains("# Session Handoff"));
+
+    let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -65,6 +187,9 @@ fn user_facing_commands_reject_unknown_flags_with_suggestions() {
         (&["filter", "tst"], "test"),
         (&["audit", "--chcks"], "--checks"),
         (&["update", "--dryrun"], "--dry-run"),
+        (&["session", "hndoff"], "handoff"),
+        (&["session", "list", "--notmp"], "--no-tmp"),
+        (&["handoff", "--cpy"], "--copy"),
     ];
 
     for (args, expected_hint) in cases {

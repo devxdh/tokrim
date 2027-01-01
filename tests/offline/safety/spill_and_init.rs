@@ -1007,8 +1007,11 @@ fn canonical_tool_registry_stays_in_sync_across_surfaces() {
         assert!(bash.contains(tool), "bash missing {tool}");
         assert!(zsh.contains(tool), "zsh missing {tool}");
         assert!(fish.contains(tool), "fish missing {tool}");
-        assert!(pwsh.contains(tool), "pwsh missing {tool}");
     }
+    assert!(
+        pwsh.contains("__complete"),
+        "pwsh missing dynamic __complete"
+    );
 }
 
 #[test]
