@@ -20,6 +20,7 @@ use tokrim::hook;
 use tokrim::init;
 use tokrim::mcp;
 use tokrim::outline;
+use tokrim::pack;
 use tokrim::recall;
 use tokrim::review;
 use tokrim::router::{self, Pipeline, TargetTool};
@@ -107,6 +108,8 @@ fn main() {
             "handoff" => exit(sessions::run_handoff(&argv[2..])),
             "outline" => exit(outline::run_outline(&argv[2..])),
             "map" => exit(outline::run_map(&argv[2..])),
+            "pack" => exit(pack::run_pack(&argv[2..])),
+            "redact" => exit(pack::run_redact(&argv[2..])),
             "filter" => exit(filters::run_filter_cmd(&argv[2..])),
             "trust" => exit(filters::run_trust_cmd(&argv[2..])),
             "doctor" => {
@@ -185,6 +188,8 @@ fn main() {
                 "handoff",
                 "outline",
                 "map",
+                "pack",
+                "redact",
                 "filter",
                 "trust",
                 "pipe",
@@ -871,6 +876,8 @@ fn print_help() {
            pipe         Auto-compact stdin from scripts (JSON/HTML/Diff/Logs/MD)\n  \
            outline      Extract symbol declarations with line numbers for targeted reads\n  \
            map          Print a bounded, noise-pruned repository symbol map\n  \
+           pack         Pack code into a budgeted, secret-redacted context bundle\n  \
+           redact       Scrub secrets/API keys/PEM blocks from stdin or files\n  \
            recall       Search or slice spilled .raw recovery files\n  \
            session      List or resume local sessions across all coding agents\n  \
            handoff      Build/copy a compact, redacted, git-anchored handoff brief\n  \

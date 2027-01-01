@@ -15,6 +15,33 @@ pub fn is_enabled() -> bool {
     std::env::var_os("TOKRIM_REDACT").is_none_or(|v| v != "0")
 }
 
+/// Returns `true` when `path` names a credential, private-key, or secret config file.
+/// Excludes safe templates like `.env.example`, `.env.sample`, `.env.template`, and `.env.dist`.
+pub fn is_sensitive_filename(path: &str) -> bool {
+    let name = path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+        .to_ascii_lowercase();
+    if matches!(
+        name.as_str(),
+        ".env.example" | ".env.sample" | ".env.template" | ".env.dist"
+    ) {
+        return false;
+    }
+    name == ".env"
+        || name.starts_with(".env.")
+        || matches!(
+            name.as_str(),
+            "id_rsa" | "id_ed25519" | "id_ecdsa" | "credentials.json" | ".npmrc" | ".pypirc"
+        )
+        || name.ends_with(".pem")
+        || name.ends_with(".key")
+        || name.ends_with(".p12")
+        || name.ends_with(".pfx")
+        || name.ends_with(".jks")
+}
+
 /// Redacts high-confidence secrets and PEM private-key blocks from `input` when enabled.
 /// Returns [`Cow::Borrowed`] with zero allocations when nothing matches.
 pub fn redact_secrets(input: &str) -> Cow<'_, str> {

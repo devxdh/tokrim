@@ -1,9 +1,9 @@
 <h1 align="center">tokrim (<code>tkr</code>)</h1>
 
 <p align="center">
-  <strong>Cut the noise before your coding agent reads it.</strong>
+  <strong>Local DevTools for AI coding.</strong>
   <br>
-  A small local tool that trims long terminal output before your agent reads it — meaningful cuts on shell-heavy work, roughly flat on file-reading sessions.
+  One tiny, offline Rust binary for compacting CLI output, handing off sessions, reviewing AI diffs, packing context, and scrubbing secrets across Claude Code, Antigravity, Codex, OpenCode, Cursor, Copilot, and plain terminal pipes.
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
   <img src="./assets/demo/tkr-demo.gif" alt="tkr init --hook sets up AI agents, Claude Code runs cargo test, git log, and gh api through tkr automatically, and tkr stats shows 91% output cut across 1,995 real runs." width="820">
 </p>
 
-Coding agents waste your token limit on passing tests, repeated compiler errors, bot comments, and raw web pages. **tokrim** (`tkr`) sits in front of 49 common tools, strips the clutter on your machine, and keeps what your agent actually needs: errors, line numbers, code, diffs, and valid JSON.
+Coding agents waste tokens on noisy logs, lose context when you hit rate limits, and occasionally leak secrets or skip tests in diffs. **tokrim** (`tkr`) gives you fast, offline standalone tools (`handoff`, `review`, `xray`, `pack`, `redact`, `outline`) plus automatic compaction hooks across 49 common CLI tools.
 
 Runs locally on your machine. No account, no proxy server, no extra AI calls, and no telemetry. MIT licensed.
 
@@ -283,7 +283,7 @@ Every report records the exact `tkr`/`rtk` version measured. You can reproduce t
 
 ---
 
-## Sessions, handoff & xray
+## Sessions, handoff, review, pack & xray
 
 Browse local coding-agent sessions across **Antigravity (`agy`), Claude Code, Codex CLI, OpenCode, Copilot CLI, Gemini CLI, Pi, Cursor, OpenClaw, and Cline**, hand off any session cleanly to another agent, or inspect where tokens and retry turns went — all read-only and offline:
 
@@ -303,6 +303,9 @@ tkr review                                     # zero-LLM pre-commit diff check 
 tkr review --last 3                            # review the last 3 commits combined (default: 1)
 tkr review --branch --strict                   # review all commits ahead of default branch (exit 1 on high/critical)
 git diff HEAD~1 | tkr review --json            # machine-readable report for CI or agent self-checks
+
+tkr pack src/review.rs . --budget 8k --copy    # full target files + outline skeletons for neighbors, secret-redacted
+git diff | tkr redact --stats                  # standalone Unix secret scrubber (add --check to exit 1 in CI)
 ```
 
 All handoff briefs pass through `tkr`'s secret redactor before printing, copying, or writing to disk, and include live `git status` when the session directory still exists. SQLite stores are queried read-only (`sqlite3 -readonly -json` or `python3` stdlib `sqlite3` `mode=ro`).
