@@ -126,18 +126,38 @@ pub(super) fn parse_first_workspace_uri(raw: &str) -> Option<String> {
 
 pub(super) fn strip_file_uri(uri: &str) -> String {
     if let Some(rest) = uri.strip_prefix("file://") {
-        // Handle Windows `file:///C:/...` cleanly.
-        let bytes = rest.as_bytes();
+        let decoded = percent_decode_path(rest);
+        // Handle Windows `file:///C:/...` (including Electron-encoded `file:///c%3A/...`) cleanly.
+        let bytes = decoded.as_bytes();
         if bytes.len() >= 3
             && bytes[0] == b'/'
             && bytes[1].is_ascii_alphabetic()
             && bytes[2] == b':'
         {
-            return rest[1..].to_string();
+            return decoded[1..].to_string();
         }
-        return rest.to_string();
+        return decoded;
     }
     uri.to_string()
+}
+
+fn percent_decode_path(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(byte) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(byte);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 pub(super) fn peek_agy_title_and_dir(tr_path: &Path) -> (String, String) {
@@ -569,11 +589,20 @@ pub(super) fn load_codex_transcript(path: &Path) -> SessionTranscript {
 // ============================================================================
 
 pub(super) fn discover_opencode_sessions(home: &Path) -> Vec<SessionMeta> {
-    let db_path = home
-        .join(".local")
-        .join("share")
-        .join("opencode")
-        .join("opencode.db");
+    let xdg_db = std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(|base| {
+            std::path::PathBuf::from(base)
+                .join("opencode")
+                .join("opencode.db")
+        })
+        .filter(|p| p.is_file());
+    let db_path = xdg_db.unwrap_or_else(|| {
+        home.join(".local")
+            .join("share")
+            .join("opencode")
+            .join("opencode.db")
+    });
     let sql = "SELECT id, directory, title, time_updated, tokens_input, tokens_output, tokens_cache_read FROM session_v2 ORDER BY time_updated DESC LIMIT 200";
     let Some(rows) = query_sqlite_json(&db_path, sql) else {
         return Vec::new();

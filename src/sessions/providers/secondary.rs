@@ -69,6 +69,7 @@ pub(super) fn discover_gemini_sessions(home: &Path) -> Vec<SessionMeta> {
     let root = home.join(".gemini").join("tmp");
     let mut files = Vec::new();
     collect_files_recursive(&root, "jsonl", 3, &mut files);
+    collect_files_recursive(&root, "json", 3, &mut files);
     let mut sessions = Vec::new();
     for p in files {
         if !p.to_string_lossy().contains("chats") {
@@ -108,8 +109,13 @@ pub(super) fn discover_pi_sessions(home: &Path) -> Vec<SessionMeta> {
             continue;
         }
         let encoded = d.file_name().to_string_lossy().into_owned();
+        // Pi wraps dashed directory names in `--<path>--`; preserve one leading `-` for `decode_dashed_dir`.
         let trimmed = encoded.trim_matches('-');
-        let fallback_dir = decode_dashed_dir(trimmed);
+        let fallback_dir = if trimmed.is_empty() {
+            String::new()
+        } else {
+            decode_dashed_dir(&format!("-{trimmed}"))
+        };
         let Ok(files) = fs::read_dir(&dir_path) else {
             continue;
         };
@@ -316,10 +322,17 @@ pub(super) fn load_cursor_transcript(db_path: &Path) -> SessionTranscript {
                                     })
                                     .and_then(Value::as_str)
                                 {
-                                    if name.contains("read") || name.contains("Read") {
-                                        push_recent_unique(&mut reads, fp.to_string());
-                                    } else {
+                                    let low_name = name.to_ascii_lowercase();
+                                    if low_name.contains("edit")
+                                        || low_name.contains("write")
+                                        || low_name.contains("replace")
+                                        || low_name.contains("patch")
+                                        || low_name.contains("create")
+                                        || low_name.contains("delete")
+                                    {
                                         push_recent_unique(&mut mods, fp.to_string());
+                                    } else {
+                                        push_recent_unique(&mut reads, fp.to_string());
                                     }
                                 }
                             }
@@ -353,6 +366,7 @@ pub(super) fn load_cursor_transcript(db_path: &Path) -> SessionTranscript {
 pub(super) fn discover_openclaw_sessions(home: &Path) -> Vec<SessionMeta> {
     let root = home.join(".openclaw").join("agents");
     let mut sessions = Vec::new();
+    let mut seen_ids = std::collections::HashSet::new();
 
     // Modern SQLite: `~/.openclaw/agents/<agentId>/agent/openclaw-agent.sqlite`
     let mut db_files = Vec::new();
@@ -371,6 +385,9 @@ pub(super) fn discover_openclaw_sessions(home: &Path) -> Vec<SessionMeta> {
                 else {
                     continue;
                 };
+                if !seen_ids.insert(id.to_string()) {
+                    continue;
+                }
                 let title = row
                     .get("display_name")
                     .and_then(Value::as_str)
@@ -409,6 +426,9 @@ pub(super) fn discover_openclaw_sessions(home: &Path) -> Vec<SessionMeta> {
             .and_then(|s| s.to_str())
             .unwrap_or("unknown")
             .to_string();
+        if !seen_ids.insert(id.clone()) {
+            continue;
+        }
         let (title, dir) = peek_generic_title_and_dir(&p);
         sessions.push(SessionMeta {
             agent: "openclaw".to_string(),

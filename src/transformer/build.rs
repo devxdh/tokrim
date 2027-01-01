@@ -40,7 +40,9 @@ impl Transformer for BuildTransformer {
 
 fn compact_ctest(input: &str) -> String {
     let mut out = String::with_capacity(input.len() / 4);
-    let mut test_buf: Vec<String> = Vec::new();
+    let mut test_bufs: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    let mut current_id: Option<String> = None;
     let mut passed = 0usize;
     let mut failed = 0usize;
     let mut saw_ctest = false;
@@ -96,11 +98,22 @@ fn compact_ctest(input: &str) -> String {
         }
 
         // Start a new test block (verbose `test N` or standard `Start  N: name`).
-        if (trimmed.starts_with("test ") && trimmed[5..].chars().all(|c| c.is_ascii_digit()))
-            || (trimmed.starts_with("Start ") && trimmed.contains(':'))
+        if let Some(rest) = trimmed.strip_prefix("test ")
+            && !rest.is_empty()
+            && rest.chars().all(|c| c.is_ascii_digit())
         {
             saw_ctest = true;
-            test_buf.clear();
+            current_id = Some(rest.to_string());
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("Start ")
+            && let Some((id_part, _)) = rest.split_once(':')
+        {
+            saw_ctest = true;
+            let id = id_part.trim();
+            if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) {
+                current_id = Some(id.to_string());
+            }
             continue;
         }
 
@@ -108,7 +121,9 @@ fn compact_ctest(input: &str) -> String {
         if trimmed.contains(" Test ") && trimmed.contains(" Passed ") && trimmed.ends_with(" sec") {
             saw_ctest = true;
             passed += 1;
-            test_buf.clear();
+            if let Some(id) = extract_ctest_test_id(trimmed) {
+                test_bufs.remove(id);
+            }
             continue;
         }
         if trimmed.contains(" Test ")
@@ -122,25 +137,35 @@ fn compact_ctest(input: &str) -> String {
             failed += 1;
             out.push_str(&format_ctest_fail_header(trimmed));
             out.push('\n');
-            for b in test_buf.drain(..) {
-                let bt = b.trim();
-                // Drop verbose per-test metadata noise while preserving actual failure output.
-                if bt.contains(": Test command:")
-                    || bt.contains(": Working Directory:")
-                    || bt.contains(": Test timeout computed to be:")
-                {
-                    continue;
+            let key = extract_ctest_test_id(trimmed)
+                .map(str::to_string)
+                .or_else(|| current_id.clone());
+            if let Some(id) = key
+                && let Some(buf) = test_bufs.remove(&id)
+            {
+                for b in buf {
+                    let bt = b.trim();
+                    // Drop verbose per-test metadata noise while preserving actual failure output.
+                    if bt.contains(": Test command:")
+                        || bt.contains(": Working Directory:")
+                        || bt.contains(": Test timeout computed to be:")
+                    {
+                        continue;
+                    }
+                    out.push_str(&b);
+                    out.push('\n');
                 }
-                out.push_str(&b);
-                out.push('\n');
             }
             continue;
         }
 
-        // Buffer per-test lines during verbose `-V` runs so passing test logs can be dropped.
-        if is_ctest_verbose_line(trimmed) {
+        // Buffer per-test lines keyed by numeric prefix so parallel `ctest -V -jN` never clobbers.
+        if let Some(prefix_id) = ctest_verbose_line_id(trimmed) {
             saw_ctest = true;
-            test_buf.push(line.to_string());
+            test_bufs
+                .entry(prefix_id.to_string())
+                .or_default()
+                .push(line.to_string());
             continue;
         }
 
@@ -159,15 +184,20 @@ fn compact_ctest(input: &str) -> String {
     collapse_blank_lines(&out)
 }
 
-fn is_ctest_verbose_line(trimmed: &str) -> bool {
-    if let Some((prefix, _)) = trimmed.split_once(": ") {
-        return !prefix.is_empty() && prefix.bytes().all(|b| b.is_ascii_digit());
-    }
-    false
+fn ctest_verbose_line_id(trimmed: &str) -> Option<&str> {
+    let (prefix, _) = trimmed.split_once(": ")?;
+    (!prefix.is_empty() && prefix.bytes().all(|b| b.is_ascii_digit())).then_some(prefix)
+}
+
+fn extract_ctest_test_id(trimmed: &str) -> Option<&str> {
+    let (_, rest) = trimmed.split_once("Test ")?;
+    let (id_part, _) = rest.split_once(':')?;
+    let id = id_part.trim().trim_start_matches('#');
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
 }
 
 /// Converts `26/26 Test #26: fail_case ........................***Failed    0.00 sec`
-/// into `FAIL #26 fail_case (0.00 sec)`.
+/// (and `***Timeout`, `***Exception: SegFault`, etc.) into a concise `FAIL #26 ...` line.
 fn format_ctest_fail_header(trimmed: &str) -> String {
     if let Some((_, rest)) = trimmed.split_once("Test ")
         && let Some((id_part, after_id)) = rest.split_once(':')
@@ -181,10 +211,17 @@ fn format_ctest_fail_header(trimmed: &str) -> String {
             .split_whitespace()
             .next()
             .unwrap_or(after_trim);
-        if let Some((_, tail)) = after_trim.split_once("Failed") {
-            let dur = tail.trim();
-            if !dur.is_empty() {
-                return format!("FAIL {id} {name} ({dur})");
+        if let Some((_, tail)) = after_trim.split_once("***") {
+            let reason = tail.trim();
+            if let Some(dur) = reason.strip_prefix("Failed").map(str::trim) {
+                return if dur.is_empty() {
+                    format!("FAIL {id} {name}")
+                } else {
+                    format!("FAIL {id} {name} ({dur})")
+                };
+            }
+            if !reason.is_empty() {
+                return format!("FAIL {id} {name} [{reason}]");
             }
         }
         return format!("FAIL {id} {name}");
@@ -413,7 +450,11 @@ fn is_cc_compile_cmd(trimmed: &str) -> bool {
     let Some(first) = parts.next() else {
         return false;
     };
-    let bin = first.rsplit('/').next().unwrap_or(first);
+    let bin_raw = first.rsplit(['/', '\\']).next().unwrap_or(first);
+    let bin = bin_raw
+        .strip_suffix(".exe")
+        .or_else(|| bin_raw.strip_suffix(".EXE"))
+        .unwrap_or(bin_raw);
     if matches!(
         bin,
         "gcc" | "cc" | "g++" | "c++" | "clang" | "clang++" | "ccache"

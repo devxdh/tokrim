@@ -112,8 +112,13 @@ pub(super) fn apply_agy_plugin_rules(
     hooks::write_agy_plugin_manifest(&plugin_dir)?;
     write_file_atomic(&rules_path, desired.as_bytes())?;
 
-    // Migrate away from legacy HTML-tagged blocks in shared GEMINI.md files.
+    // Migrate away from legacy HTML-tagged blocks in shared GEMINI.md files,
+    // without touching `~/.gemini/GEMINI.md` when Gemini CLI is installed (it owns that file).
+    let gemini_cli_installed = super::AgentTarget::GeminiCli.is_detected(home);
     for rel in [AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH] {
+        if rel == AGY_GEMINI_REL_PATH && gemini_cli_installed {
+            continue;
+        }
         let legacy = home.join(rel);
         if legacy.exists()
             && let Err(e) = remove_tagged_rules_from_file(&legacy, false)
@@ -129,7 +134,8 @@ pub(super) fn apply_agy_plugin_rules(
     Ok(outcome)
 }
 
-/// Atomically writes `bytes` to `path` via a sibling temp file + rename.
+/// Atomically writes `bytes` to `path` via a sibling temp file + rename,
+/// preserving existing Unix file permissions (e.g. `0600`) when replacing a file.
 pub(crate) fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     if let Some(parent) = path.parent()
@@ -137,6 +143,9 @@ pub(crate) fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     {
         fs::create_dir_all(parent)?;
     }
+    #[cfg(unix)]
+    let existing_perms = fs::metadata(path).ok().map(|m| m.permissions());
+
     let tmp_name = format!(
         ".{}.tmp.{}",
         path.file_name()
@@ -149,6 +158,10 @@ pub(crate) fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .write(true)
         .create_new(true)
         .open(&tmp_path)?;
+    #[cfg(unix)]
+    if let Some(perms) = existing_perms {
+        let _ = file.set_permissions(perms);
+    }
     if let Err(e) = file.write_all(bytes) {
         drop(file);
         let _ = fs::remove_file(&tmp_path);
@@ -289,8 +302,33 @@ pub(super) fn remove_tagged_rules_from_file(path: &Path, dry_run: bool) -> io::R
     if dry_run {
         return Ok(InitOutcome::WouldModify(path.to_path_buf()));
     }
+    // Remove orphaned Cursor `.mdc` file if stripping tokrim tags leaves only empty frontmatter.
+    if path.extension().and_then(|e| e.to_str()) == Some("mdc")
+        && is_empty_cursor_frontmatter(&updated)
+    {
+        let _ = fs::remove_file(path);
+        return Ok(InitOutcome::Removed(path.to_path_buf()));
+    }
     write_file_atomic(path, updated.as_bytes())?;
     Ok(InitOutcome::Removed(path.to_path_buf()))
+}
+
+fn is_empty_cursor_frontmatter(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let Some(rest) = trimmed
+        .strip_prefix("---\n")
+        .or_else(|| trimmed.strip_prefix("---\r\n"))
+    else {
+        return false;
+    };
+    if let Some((_, after)) = rest.split_once("\n---") {
+        after.trim().is_empty()
+    } else {
+        false
+    }
 }
 
 /// Applies a version-tagged Markdown section to `path`, updating in place if the tag exists

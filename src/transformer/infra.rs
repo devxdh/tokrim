@@ -221,18 +221,21 @@ fn compact_terraform(input: &str) -> String {
                 || trimmed.contains("has changed"))
         {
             in_resource_block = true;
+            diff_nest_depth = 0;
             out.push_str(trimmed);
             out.push('\n');
             continue;
         }
 
         if in_resource_block {
-            // Keep closing brace, opening resource declaration, and actual diff lines (`+`, `-`, `~`).
+            // Keep closing brace/bracket, opening resource declaration, and actual diff lines (`+`, `-`, `~`).
             let is_diff_line = trimmed.starts_with("+ ")
                 || trimmed.starts_with("- ")
                 || trimmed.starts_with("~ ")
                 || trimmed.starts_with("-/+ ")
                 || trimmed.starts_with("+/- ")
+                || trimmed.starts_with("+/− ")
+                || trimmed.starts_with("−/+ ")
                 || trimmed == "+"
                 || trimmed == "-"
                 || trimmed == "~";
@@ -240,7 +243,9 @@ fn compact_terraform(input: &str) -> String {
                 || trimmed.starts_with("data ")
                 || trimmed.starts_with("module ")
                 || trimmed == "}"
-                || trimmed == "},";
+                || trimmed == "},"
+                || trimmed == "]"
+                || trimmed == "],";
             if trimmed.starts_with("Plan:")
                 || trimmed.starts_with("Changes to Outputs:")
                 || trimmed.starts_with("Error:")

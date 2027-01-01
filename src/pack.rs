@@ -105,9 +105,17 @@ pub fn run_redact(args: &[String]) -> i32 {
     let mut show_stats = false;
     let mut as_json = false;
     let mut files: Vec<PathBuf> = Vec::new();
+    let mut read_stdin_explicit = false;
+    let mut stop_flags = false;
 
     for arg in args {
+        if stop_flags {
+            files.push(PathBuf::from(arg));
+            continue;
+        }
         match arg.as_str() {
+            "--" => stop_flags = true,
+            "-" => read_stdin_explicit = true,
             "--help" | "-h" => {
                 println!(
                     "Usage: tkr redact [file...] [options]\n\n\
@@ -137,7 +145,7 @@ pub fn run_redact(args: &[String]) -> i32 {
         }
     }
 
-    let raw = if files.is_empty() {
+    let raw = if files.is_empty() || read_stdin_explicit {
         let mut buf = Vec::new();
         if let Err(e) = io::stdin().take(MAX_READ_BYTES + 1).read_to_end(&mut buf) {
             eprintln!("tkr redact: failed to read stdin: {e}");
@@ -159,11 +167,13 @@ pub fn run_redact(args: &[String]) -> i32 {
             }
             match fs::read(p) {
                 Ok(bytes) => {
-                    if bytes.len() as u64 > MAX_READ_BYTES {
-                        eprintln!("tkr redact: '{}' exceeds 32 MB limit", p.display());
+                    if bytes.len() as u64 > MAX_READ_BYTES
+                        || (combined.len() + bytes.len()) as u64 > MAX_READ_BYTES
+                    {
+                        eprintln!("tkr redact: input exceeds 32 MB limit");
                         return 1;
                     }
-                    if !combined.is_empty() {
+                    if !combined.is_empty() && !combined.ends_with('\n') {
                         combined.push('\n');
                     }
                     combined.push_str(&String::from_utf8_lossy(&bytes));
@@ -342,11 +352,16 @@ pub fn run_pack(args: &[String]) -> i32 {
                     eprintln!("tkr pack: missing value for --exclude");
                     return 2;
                 };
-                opts.excludes.push(v.clone());
+                if !v.is_empty() {
+                    opts.excludes.push(v.clone());
+                }
                 i += 1;
             }
             s if s.starts_with("--exclude=") => {
-                opts.excludes.push(s["--exclude=".len()..].to_string());
+                let v = &s["--exclude=".len()..];
+                if !v.is_empty() {
+                    opts.excludes.push(v.to_string());
+                }
             }
             "--copy" | "-c" => do_copy = true,
             "--write" | "-o" => {
@@ -691,24 +706,32 @@ fn format_markdown_file_block(disp: &str, lang: &str, body: &str, outlined: bool
 }
 
 fn list_dir_files(dir: &Path) -> Vec<PathBuf> {
+    // Use `-z` (NUL-delimited) so non-ASCII and space-containing paths are never C-quoted.
     if let Ok(out) = Command::new("git")
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(dir)
-        .args(["ls-files", "--cached", "--others", "--exclude-standard"])
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
         && out.status.success()
     {
         let mut files = Vec::new();
-        for line in String::from_utf8_lossy(&out.stdout).lines() {
-            let trimmed = line.trim();
-            if !trimmed.is_empty() {
-                let p = dir.join(trimmed);
-                if p.is_file() {
-                    files.push(p);
-                }
+        for entry in out.stdout.split(|&b| b == 0) {
+            if entry.is_empty() {
+                continue;
+            }
+            let rel = String::from_utf8_lossy(entry);
+            let p = dir.join(rel.as_ref());
+            if p.is_file() {
+                files.push(p);
             }
         }
         return files;
@@ -727,15 +750,21 @@ fn walk_dir_recursive(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         return;
     };
     for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
         let path = entry.path();
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
-        if path.is_dir() {
+        if ft.is_dir() {
             if SKIP_DIRS.contains(&name_str.as_ref()) {
                 continue;
             }
             walk_dir_recursive(&path, depth + 1, out);
-        } else if path.is_file() {
+        } else if ft.is_file() {
             out.push(path);
         }
     }

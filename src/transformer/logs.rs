@@ -209,6 +209,7 @@ fn is_vendor_stack_frame(line: &str) -> bool {
     // Rust stdlib / cargo registry backtrace frames
     if (t.starts_with("at /rustc/")
         || t.contains("/.cargo/registry/")
+        || t.contains("\\.cargo\\registry\\")
         || t.contains("std::panicking::")
         || t.contains("core::ops::function::")
         || t.contains("test::__rust_begin_short_backtrace"))
@@ -219,6 +220,7 @@ fn is_vendor_stack_frame(line: &str) -> bool {
     // Go stdlib / mod cache frames
     t.contains("/usr/local/go/src/")
         || t.contains("/go/pkg/mod/")
+        || t.contains("\\go\\pkg\\mod\\")
         || t.starts_with("testing.tRunner(")
 }
 
@@ -238,7 +240,8 @@ fn is_template_collapsible(line: &str) -> bool {
     if t.len() < 12
         || t.starts_with("===")
         || t.starts_with("Run ")
-        || t.starts_with("  [...")
+        || line.starts_with("  [...")
+        || t.starts_with("[...")
         || t.starts_with("+++")
         || t.starts_with("---")
         || t.starts_with("@@")
@@ -361,7 +364,11 @@ pub(crate) fn strip_ansi(input: &str) -> Cow<'_, str> {
                 continue;
             }
             if bytes[i + 1] == b'(' || bytes[i + 1] == b')' {
-                i = (i + 3).min(bytes.len());
+                i += 2;
+                if i < bytes.len() {
+                    // Advance by a full UTF-8 character so malformed `\x1b(é` never lands mid-char.
+                    i += input[i..].chars().next().map_or(0, char::len_utf8);
+                }
                 continue;
             }
             if bytes[i + 1] == b']' {

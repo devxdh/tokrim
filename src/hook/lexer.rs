@@ -260,11 +260,47 @@ fn has_shell_control_keyword(seg: &str) -> bool {
 pub(crate) fn has_line_continuation(cmd: &str) -> bool {
     let bytes = cmd.as_bytes();
     let mut in_single = false;
+    let mut in_double = false;
     let mut i = 0;
     while i < bytes.len() {
-        match bytes[i] {
-            b'\'' => in_single = !in_single,
-            b'\\' if !in_single => {
+        let b = bytes[i];
+        if in_single {
+            if b == b'\'' {
+                in_single = false;
+            }
+            i += 1;
+            continue;
+        }
+        if in_double {
+            match b {
+                b'\\' => {
+                    if bytes.get(i + 1) == Some(&b'\n')
+                        || (bytes.get(i + 1) == Some(&b'\r') && bytes.get(i + 2) == Some(&b'\n'))
+                    {
+                        return true;
+                    }
+                    i += 2;
+                    continue;
+                }
+                b'"' => in_double = false,
+                _ => {}
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'#' if i == 0
+                || bytes[i - 1].is_ascii_whitespace()
+                || matches!(bytes[i - 1], b';' | b'&' | b'|' | b'\n') =>
+            {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            b'\'' => in_single = true,
+            b'"' => in_double = true,
+            b'\\' => {
                 if bytes.get(i + 1) == Some(&b'\n')
                     || (bytes.get(i + 1) == Some(&b'\r') && bytes.get(i + 2) == Some(&b'\n'))
                 {
@@ -326,6 +362,20 @@ pub(crate) fn split_permission_segments(cmd: &str) -> Vec<String> {
         }
 
         match b {
+            b'#' if i == seg_start
+                || bytes[i - 1].is_ascii_whitespace()
+                || matches!(bytes[i - 1], b';' | b'&' | b'|' | b'\n') =>
+            {
+                push_seg(&mut segments, &cmd[seg_start..i]);
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+                seg_start = i;
+                continue;
+            }
             b'\\' => escaped = true,
             b'\'' => in_single = true,
             b'"' => in_double = true,

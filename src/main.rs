@@ -36,7 +36,13 @@ fn main() {
     let raw_argv: Vec<String> = std::env::args().collect();
 
     if let Some((tool, args)) = router::parse_shim_invocation(&raw_argv) {
-        exit(run_proxy(tool, &args));
+        let shim_name = raw_argv
+            .first()
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .and_then(|s| s.to_str())
+            .map(|s| s.strip_suffix(".exe").unwrap_or(s))
+            .unwrap_or(tool.as_str());
+        exit(run_proxy(tool, shim_name, &args));
     }
 
     // Peel optional leading cross-platform hook flags (`tkr --hook [--session <id>] <cmd...>`).
@@ -219,19 +225,21 @@ fn main() {
         exit(2);
     };
 
-    exit(run_proxy(tool, &args));
+    let caller_cmd = argv.get(1).map(String::as_str).unwrap_or(tool.as_str());
+    exit(run_proxy(tool, caller_cmd, &args));
 }
 
 /// Runs an external command matched by a declarative TOML filter, spilling raw output
 /// when trimmed significantly and recording savings in `stats.tsv`.
 fn run_filter_proxy(filter: &filters::CompiledFilter, cmd_name: &str, args: &[String]) -> i32 {
-    let Some(bin_path) = runner::find_upstream_binary(cmd_name) else {
+    let Some(bin_path) = runner::resolve_upstream_binary(cmd_name) else {
         eprintln!("tkr: '{cmd_name}' not found in PATH");
         return 127;
     };
 
     let bypass = std::env::var_os("TOKRIM_BYPASS").is_some_and(|v| v == "1")
         || runner::stdout_is_user_redirect()
+        || filter.should_bypass_args(args)
         || args
             .iter()
             .any(|a| matches!(a.as_str(), "--help" | "-h" | "--version" | "-V"));
@@ -265,7 +273,7 @@ fn run_filter_proxy(filter: &filters::CompiledFilter, cmd_name: &str, args: &[St
     }
 
     let raw_str = String::from_utf8_lossy(&raw);
-    let filtered = filter.apply(&raw_str);
+    let filtered = filter.apply_with_exit(&raw_str, exec.status.success());
     let candidate = if filtered.len() < raw.len() {
         let mut b = filtered.into_bytes();
         if !b.is_empty() && !b.ends_with(b"\n") {
@@ -310,7 +318,7 @@ fn run_pipe(args: &[String]) -> i32 {
     }
 
     if std::env::var_os("TOKRIM_BYPASS").is_some_and(|v| v == "1")
-        || runner::stdout_is_regular_file()
+        || runner::stdout_is_user_redirect()
     {
         let mut stdin = io::stdin().lock();
         let mut stdout = io::stdout().lock();
@@ -368,6 +376,30 @@ fn run_pipe(args: &[String]) -> i32 {
     0
 }
 
+/// Preserves any `[tkr: ... | raw: ...]` spill line from `out_bytes`/`err_bytes` when
+/// session dedup replaces stdout with an `Unchanged`/`Delta` summary.
+fn attach_spill_pointer_if_present(mut msg: String, out_bytes: &[u8], err_bytes: &[u8]) -> String {
+    if msg.contains("raw: ") {
+        return msg;
+    }
+    for buf in [out_bytes, err_bytes] {
+        let text = String::from_utf8_lossy(buf);
+        if let Some(ptr) = text
+            .lines()
+            .rev()
+            .find(|l| l.starts_with("[tkr: ") && l.contains("| raw: "))
+        {
+            if !msg.ends_with('\n') {
+                msg.push('\n');
+            }
+            msg.push_str(ptr);
+            msg.push('\n');
+            break;
+        }
+    }
+    msg
+}
+
 /// Runs `python`/`python3 [-u|-B] -m <pytest|mypy|ruff|unittest>` while preserving
 /// the caller's exact Python interpreter (including explicit virtualenv paths).
 fn run_python_module_proxy(
@@ -376,18 +408,8 @@ fn run_python_module_proxy(
     py_mod: router::PythonModule,
     mod_args: &[String],
 ) -> i32 {
-    let explicit_path = std::path::Path::new(cmd_name);
-    let upstream = if cmd_name.contains(['/', '\\']) {
-        if runner::is_executable(explicit_path) {
-            explicit_path.to_path_buf()
-        } else {
-            eprintln!("tkr: upstream binary '{cmd_name}' not found");
-            return 127;
-        }
-    } else if let Some(found) = runner::find_upstream_binary(cmd_name) {
-        found
-    } else {
-        eprintln!("tkr: upstream binary '{cmd_name}' not found in PATH");
+    let Some(upstream) = runner::resolve_upstream_binary(cmd_name) else {
+        eprintln!("tkr: upstream binary '{cmd_name}' not found");
         return 127;
     };
 
@@ -499,11 +521,13 @@ fn run_python_module_proxy(
     exit_code
 }
 
-/// Wraps an upstream `gh`, `curl`, or `wget` command: passes through when bypassed
-/// or redirected to a regular file, and otherwise captures, compacts, and spills `stdout`.
-fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
-    let Some(upstream) = runner::find_upstream_binary(tool.as_str()) else {
-        eprintln!("tkr: upstream binary '{}' not found in PATH", tool.as_str());
+/// Wraps an allowlisted upstream command: passes through when bypassed or redirected
+/// to a regular file, and otherwise captures, compacts, and spills `stdout` (and `stderr`).
+fn run_proxy(tool: TargetTool, raw_cmd: &str, args: &[String]) -> i32 {
+    let Some(upstream) = runner::resolve_upstream_binary(raw_cmd)
+        .or_else(|| runner::find_upstream_binary(tool.as_str()))
+    else {
+        eprintln!("tkr: upstream binary '{}' not found in PATH", raw_cmd);
         return 127;
     };
 
@@ -569,8 +593,10 @@ fn run_proxy(tool: TargetTool, args: &[String]) -> i32 {
                 dedup::DedupOutcome::Full => {}
                 dedup::DedupOutcome::Unchanged { message }
                 | dedup::DedupOutcome::Delta { message } => {
-                    total_out = message.len();
-                    if let Err(e) = io::stdout().write_all(message.as_bytes())
+                    let final_msg =
+                        attach_spill_pointer_if_present(message, &out_bytes, &err_bytes);
+                    total_out = final_msg.len();
+                    if let Err(e) = io::stdout().write_all(final_msg.as_bytes())
                         && e.kind() != io::ErrorKind::BrokenPipe
                     {
                         eprintln!("tkr: failed to write stdout: {}", e);
@@ -786,7 +812,16 @@ fn run_update(args: &[String]) -> i32 {
     );
     // Stream the underlying package manager directly so long installs (e.g. Cargo builds)
     // show live progress and keep interactive prompts working.
-    let code = match std::process::Command::new(prog).args(&cmd_args).status() {
+    let mut update_cmd = std::process::Command::new(prog);
+    update_cmd.args(&cmd_args);
+    // Preserve custom install dir for script-based installs so updates replace in place.
+    if matches!(label, "install.sh" | "install.ps1")
+        && let Some(parent) = exe.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        update_cmd.env("TOKRIM_INSTALL_DIR", parent);
+    }
+    let code = match update_cmd.status() {
         Ok(status) => exit_code_from_status(status),
         Err(e) => {
             eprintln!(
@@ -805,7 +840,12 @@ fn run_update(args: &[String]) -> i32 {
         return code;
     }
 
-    let new_tkr = runner::find_upstream_binary("tkr").unwrap_or(exe);
+    // Prefer the upgraded binary in place (`exe`), falling back to `$PATH` (never skipping `current_exe`).
+    let new_tkr = if runner::is_executable(&exe) {
+        exe.clone()
+    } else {
+        runner::find_upstream_binary("tkr").unwrap_or(exe)
+    };
     let new_version = std::process::Command::new(&new_tkr)
         .arg("--version")
         .output()

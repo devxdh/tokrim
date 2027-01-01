@@ -905,14 +905,13 @@ fn compact_value(val: &mut Value, profile: JsonProfile) {
             }
         }
         Value::String(s) => {
+            if let std::borrow::Cow::Owned(redacted) = super::redact::redact_secrets(s) {
+                *s = redacted;
+            }
             if s.len() >= super::base64::MIN_RUN
                 && let std::borrow::Cow::Owned(elided) = super::base64::elide(s)
             {
                 *s = elided;
-            }
-            if profile == JsonProfile::Generic && s.contains("  ") && !s.contains('\n') {
-                let collapsed: Vec<&str> = s.split_whitespace().collect();
-                *s = collapsed.join(" ");
             }
         }
         _ => {}
@@ -1026,11 +1025,14 @@ fn slim_gitlab_user(map: &mut serde_json::Map<String, Value>) {
     }
 }
 
-/// Retains only `login` (and `is_bot` when true) on verbose GitHub user objects.
+/// Retains only `login` (and bot markers when true) on verbose GitHub user objects.
 fn slim_github_user(map: &mut serde_json::Map<String, Value>) {
     let old = std::mem::take(map);
     for (k, v) in old {
-        if k == "login" || (k == "is_bot" && v.as_bool() == Some(true)) {
+        if k == "login"
+            || (matches!(k.as_str(), "is_bot" | "isBot") && v.as_bool() == Some(true))
+            || (k == "type" && v.as_str() == Some("Bot"))
+        {
             map.insert(k, v);
         }
     }

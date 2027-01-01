@@ -221,6 +221,7 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
     // and `GIT binary patch` literal/delta blobs) while keeping all source hunks intact.
     let mut in_binary_patch = false;
     let mut binary_lines = 0usize;
+    let mut binary_blank_seen = false;
     let mut saw_same_minus = false;
     let p_a = path.map(|p| format!("a/{p}"));
     let p_b = path.map(|p| format!("b/{p}"));
@@ -229,18 +230,37 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
         let no_eol = line.trim_end_matches(['\r', '\n']);
         if in_binary_patch {
             if no_eol.is_empty() {
+                if !binary_blank_seen {
+                    // `GIT binary patch` has two blank-separated sections (forward + reverse).
+                    binary_blank_seen = true;
+                    binary_lines += 1;
+                    continue;
+                }
                 out.push_str(&format!(
                     "[tkr: omitted binary patch ({binary_lines} lines)]\n"
                 ));
                 in_binary_patch = false;
+                binary_blank_seen = false;
+                binary_lines = 0;
+                continue;
+            }
+            if binary_blank_seen && !no_eol.starts_with("literal ") && !no_eol.starts_with("delta ")
+            {
+                // Reverse section was absent; emit summary and process this normal line.
+                out.push_str(&format!(
+                    "[tkr: omitted binary patch ({binary_lines} lines)]\n"
+                ));
+                in_binary_patch = false;
+                binary_blank_seen = false;
                 binary_lines = 0;
             } else {
                 binary_lines += 1;
+                continue;
             }
-            continue;
         }
         if no_eol == "GIT binary patch" {
             in_binary_patch = true;
+            binary_blank_seen = false;
             binary_lines = 1;
             continue;
         }
@@ -281,7 +301,11 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
 /// Parses the destination file path from the remainder of a `diff --git` header line.
 fn extract_diff_path(rest: &str) -> Option<String> {
     let rest = rest.trim_end_matches(['\r', '\n']);
-    // Handle C-quoted Unicode/space paths: `"a/..." "b/..."`
+    // Handle C-quoted Unicode/space paths: `"a/..." "b/..."` or mixed `a/old "b/new name"`
+    if let Some((_, after)) = rest.split_once(" \"b/") {
+        let b_part = after.strip_suffix('"').unwrap_or(after);
+        return Some(b_part.to_string());
+    }
     if let Some((_, after)) = rest.split_once("\" \"") {
         let b_part = after.strip_suffix('"').unwrap_or(after);
         return Some(b_part.strip_prefix("b/").unwrap_or(b_part).to_string());
@@ -330,9 +354,16 @@ fn tighten_large_diff_context(input: &str) -> String {
     }
 
     let mut out = String::with_capacity(input.len());
+    let mut skipped_run = false;
     for (i, line) in lines.iter().enumerate() {
         if keep[i] {
+            if skipped_run {
+                out.push_str(" ...\n");
+                skipped_run = false;
+            }
             out.push_str(line);
+        } else {
+            skipped_run = true;
         }
     }
     out

@@ -206,8 +206,14 @@ pub fn compact_with_options(input: &str, strip_bot_footers: bool) -> String {
             }
             continue;
         }
-        if starts_with_ascii_icase(trimmed, b"<svg") {
-            if !contains_ascii_icase(line, b"</svg>") {
+        if starts_with_svg_tag(trimmed) {
+            if let Some(pos) = find_ascii_icase(line, b"</svg>") {
+                let trailing = line[pos + 6..].trim();
+                if !trailing.is_empty() {
+                    out.push_str(trailing);
+                    out.push('\n');
+                }
+            } else {
                 in_svg = true;
             }
             continue;
@@ -332,30 +338,89 @@ fn strip_inline_bloat(line: &str) -> Cow<'_, str> {
     Cow::Owned(strip_markdown_noise_images(&s))
 }
 
+fn starts_with_svg_tag(trimmed: &str) -> bool {
+    starts_with_ascii_icase(trimmed, b"<svg")
+        && trimmed
+            .as_bytes()
+            .get(4)
+            .is_some_and(|&b| b == b'>' || b == b'/' || b.is_ascii_whitespace())
+}
+
 /// Normalizes common embedded HTML formatting tags (`<p>`, `<ul>`, `<li>`, `<blockquote>`,
 /// `<h1>`..`<h4>`, `<em>`, `<strong>`, `<code>`, `<a href="...">label</a>`) inside Markdown
-/// lines without ever touching non-HTML angle brackets such as `Vec<String>` or `a < b`.
+/// lines without touching inline backtick spans or non-HTML angle brackets (`Option<P>`, `a < b`).
 fn normalize_embedded_html_inline(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
     let mut pos = 0usize;
 
-    while let Some(rel_lt) = memchr::memchr(b'<', &bytes[pos..]) {
-        let lt = pos + rel_lt;
+    while pos < bytes.len() {
+        // Skip inline Markdown backtick spans (`...`) verbatim so `` `Option<P>` `` and
+        // `` `<code>foo</code>` `` are never mutated.
+        if bytes[pos] == b'`' {
+            let mut ticks = 0usize;
+            while pos + ticks < bytes.len() && bytes[pos + ticks] == b'`' {
+                ticks += 1;
+            }
+            let delim = &input[pos..pos + ticks];
+            if let Some(close_rel) = input[pos + ticks..].find(delim) {
+                let end = pos + ticks + close_rel + ticks;
+                out.push_str(&input[pos..end]);
+                pos = end;
+                continue;
+            }
+            out.push_str(delim);
+            pos += ticks;
+            continue;
+        }
+
+        if bytes[pos] != b'<' {
+            let next_special = bytes[pos..]
+                .iter()
+                .position(|&b| b == b'<' || b == b'`')
+                .map_or(bytes.len(), |r| pos + r);
+            out.push_str(&input[pos..next_special]);
+            pos = next_special;
+            continue;
+        }
+
+        let lt = pos;
         let Some(rel_gt) = memchr::memchr(b'>', &bytes[lt + 1..]) else {
+            out.push_str(&input[lt..]);
             break;
         };
         let gt = lt + 1 + rel_gt;
-        let tag_inner = input[lt + 1..gt].trim();
-        let (is_close, name_and_attrs) = match tag_inner.strip_prefix('/') {
-            Some(rest) => (true, rest.trim_start()),
-            None => (false, tag_inner),
+        let raw_inner = &input[lt + 1..gt];
+        // Real HTML tags have no leading space after `<` (rejects comparisons like `i < b && b > 0`).
+        if raw_inner.is_empty() || raw_inner.as_bytes()[0].is_ascii_whitespace() {
+            out.push('<');
+            pos = lt + 1;
+            continue;
+        }
+        let (is_close, name_and_attrs) = match raw_inner.strip_prefix('/') {
+            Some(rest) => (true, rest),
+            None => (false, raw_inner),
         };
         let name_end = name_and_attrs
             .bytes()
             .position(|b| b.is_ascii_whitespace() || b == b'/')
             .unwrap_or(name_and_attrs.len());
         let tag_name = &name_and_attrs[..name_end];
+        let attrs = name_and_attrs[name_end..].trim();
+        // Reject single-letter uppercase generics like `Option<P>`, `Box<B>`, `Into<I>`.
+        if tag_name.len() == 1 && tag_name.as_bytes()[0].is_ascii_uppercase() {
+            out.push('<');
+            pos = lt + 1;
+            continue;
+        }
+        // Reject non-HTML expressions inside `<...>` (e.g. `b && b` or closing tags with attributes).
+        if (is_close && !attrs.is_empty())
+            || (!attrs.is_empty() && attrs != "/" && !attrs.contains('='))
+        {
+            out.push('<');
+            pos = lt + 1;
+            continue;
+        }
         let tag_lower = tag_name.to_ascii_lowercase();
 
         // Handle `<a href="...">text</a>` cleanly so anchor URLs don't clutter prose while
@@ -365,9 +430,7 @@ fn normalize_embedded_html_inline(input: &str) -> String {
             && let Some(close_rel) = find_ascii_icase(&input[gt + 1..], b"</a>")
         {
             let inner_raw = &input[gt + 1..gt + 1 + close_rel];
-            // Only rewrite simple single-line anchors without nested `<a`.
             if !contains_ascii_icase(inner_raw, b"<a") {
-                out.push_str(&input[pos..lt]);
                 let label = normalize_embedded_html_inline(inner_raw);
                 let label_trim = label.trim();
                 let href = extract_html_href(name_and_attrs);
@@ -409,18 +472,13 @@ fn normalize_embedded_html_inline(input: &str) -> String {
         };
 
         if let Some(rep) = replacement {
-            out.push_str(&input[pos..lt]);
             out.push_str(rep);
             pos = gt + 1;
         } else {
-            // Unknown or non-HTML angle bracket (e.g. `Vec<String>`, `<summary>`, `<details>`):
-            // preserve untouched and advance past `<`.
-            out.push_str(&input[pos..lt + 1]);
+            out.push('<');
             pos = lt + 1;
         }
     }
-
-    out.push_str(&input[pos..]);
     out
 }
 

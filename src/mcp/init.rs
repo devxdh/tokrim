@@ -197,7 +197,12 @@ pub fn apply_mcp_config(home: &Path, agent: McpAgent, dry_run: bool) -> io::Resu
 
     let (mut root, existed) = if path.exists() {
         let raw = fs::read_to_string(&path)?;
-        let val: Value = serde_json::from_str(&raw).map_err(|e| {
+        let cleaned = if agent == McpAgent::Zed {
+            strip_jsonc_comments_and_trailing_commas(&raw)
+        } else {
+            raw
+        };
+        let val: Value = serde_json::from_str(&cleaned).map_err(|e| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("invalid JSON in {}: {e}", path.display()),
@@ -255,7 +260,12 @@ pub fn remove_mcp_config(
         return Ok(McpInitOutcome::AlreadyPresent(path));
     }
     let raw = fs::read_to_string(&path)?;
-    let mut root: Value = serde_json::from_str(&raw).map_err(|e| {
+    let cleaned = if agent == McpAgent::Zed {
+        strip_jsonc_comments_and_trailing_commas(&raw)
+    } else {
+        raw
+    };
+    let mut root: Value = serde_json::from_str(&cleaned).map_err(|e| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             format!("invalid JSON in {}: {e}", path.display()),
@@ -342,12 +352,13 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
 
     if print_only {
         let bin = hooks::resolve_tkr_binary_path();
+        let target_agent = agent_arg
+            .as_deref()
+            .and_then(McpAgent::parse)
+            .unwrap_or(McpAgent::ClaudeDesktop);
         let snippet = json!({
-            "mcpServers": {
-                "tokrim": {
-                    "command": bin,
-                    "args": ["mcp"]
-                }
+            target_agent.servers_key(): {
+                "tokrim": server_entry(target_agent, &bin)
             }
         });
         println!("{}", serde_json::to_string_pretty(&snippet).unwrap());
@@ -359,7 +370,7 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
     };
 
     let targets: Vec<McpAgent> = match agent_arg.as_deref() {
-        Some("all") => McpAgent::all().to_vec(),
+        Some(raw) if raw.eq_ignore_ascii_case("all") => McpAgent::all().to_vec(),
         Some(raw) => match McpAgent::parse(raw) {
             Some(a) => vec![a],
             None => {
@@ -382,6 +393,11 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
                 return 2;
             }
         },
+        None if remove => McpAgent::all()
+            .iter()
+            .copied()
+            .filter(|a| a.config_path(&home).exists())
+            .collect(),
         None => McpAgent::all()
             .iter()
             .copied()
@@ -455,11 +471,14 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
             AgentTarget::Agy,
             AgentTarget::Claude,
             AgentTarget::Codex,
+            AgentTarget::GeminiCli,
+            AgentTarget::Copilot,
+            AgentTarget::OpenClaw,
             AgentTarget::OpenCode,
             AgentTarget::Pi,
             AgentTarget::Cursor,
         ] {
-            if home.join(target.detect_dir()).exists() {
+            if target.is_detected(&home) {
                 let hooked = hooks::is_hook_installed(&home, target);
                 if !hooked {
                     println!(
@@ -472,4 +491,92 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
     }
 
     exit_code
+}
+
+/// Strips JSONC `//` line comments, `/* ... */` block comments, and trailing commas
+/// before `}` / `]` (outside string literals) so Zed's default `settings.json` parses cleanly.
+fn strip_jsonc_comments_and_trailing_commas(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut no_comments = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    let mut in_str = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_str {
+            no_comments.push(b);
+            if b == b'\\' && i + 1 < bytes.len() {
+                no_comments.push(bytes[i + 1]);
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_str = true;
+            no_comments.push(b);
+            i += 1;
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        no_comments.push(b);
+        i += 1;
+    }
+
+    // Remove trailing commas immediately before `}` or `]`.
+    let mut out = Vec::with_capacity(no_comments.len());
+    let mut j = 0usize;
+    in_str = false;
+    while j < no_comments.len() {
+        let b = no_comments[j];
+        if in_str {
+            out.push(b);
+            if b == b'\\' && j + 1 < no_comments.len() {
+                out.push(no_comments[j + 1]);
+                j += 2;
+                continue;
+            }
+            if b == b'"' {
+                in_str = false;
+            }
+            j += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_str = true;
+            out.push(b);
+            j += 1;
+            continue;
+        }
+        if b == b',' {
+            let mut k = j + 1;
+            while k < no_comments.len() && no_comments[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            if matches!(no_comments.get(k), Some(b'}' | b']')) {
+                j += 1;
+                continue;
+            }
+        }
+        out.push(b);
+        j += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

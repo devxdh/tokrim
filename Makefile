@@ -21,6 +21,8 @@ test-bench: ## Run offline unit tests for benchmark scripts
 	python3 -m unittest discover -s scripts/bench -p "test_*.py" -v
 
 check: fmt lint test test-bench verify-reports ## Run all local CI checks
+	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
+	sh -n install.sh && bash -n install.sh
 
 build: ## Build release binary at target/release/tkr
 	cargo build --release --locked

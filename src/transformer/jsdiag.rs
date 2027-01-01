@@ -190,24 +190,24 @@ fn compact_eslint(input: &str) -> String {
         |out: &mut String, file: &mut Option<String>, groups: &mut Vec<EslintGroup>| {
             if let Some(f) = file.take() {
                 out.push_str(&format!("{f}\n"));
-                for g in groups.drain(..) {
-                    let msg = merge_quoted_messages(&g.messages)
-                        .unwrap_or_else(|| g.messages.first().cloned().unwrap_or_default());
-                    if g.lines.len() == 1 {
-                        out.push_str(&format!(
-                            "  {} | {} | {} | {}\n",
-                            g.lines[0], g.severity, msg, g.rule
-                        ));
-                    } else {
-                        out.push_str(&format!(
-                            "  {} (x{}, lines {}): {} [{}]\n",
-                            g.rule,
-                            g.lines.len(),
-                            fmt_line_list(&g.lines),
-                            msg,
-                            g.severity
-                        ));
-                    }
+            }
+            for g in groups.drain(..) {
+                let msg = merge_quoted_messages(&g.messages)
+                    .unwrap_or_else(|| g.messages.first().cloned().unwrap_or_default());
+                if g.lines.len() == 1 {
+                    out.push_str(&format!(
+                        "  {} | {} | {} | {}\n",
+                        g.lines[0], g.severity, msg, g.rule
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "  {} (x{}, lines {}): {} [{}]\n",
+                        g.rule,
+                        g.lines.len(),
+                        fmt_line_list(&g.lines),
+                        msg,
+                        g.severity
+                    ));
                 }
             }
         };
@@ -247,10 +247,8 @@ fn compact_eslint(input: &str) -> String {
             out.push('\n');
             continue;
         }
-        // File header line.
-        if !trimmed.contains(' ')
-            && (trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains('.'))
-        {
+        // File header line (supports paths containing spaces, e.g. `C:\Users\John Doe\app.ts`).
+        if !line.starts_with(' ') && !line.starts_with('\t') && is_eslint_file_header(trimmed) {
             flush_file(&mut out, &mut current_file, &mut file_groups);
             current_file = Some(trimmed.to_string());
             continue;
@@ -381,6 +379,8 @@ fn compact_biome(input: &str) -> String {
             || trimmed.starts_with("check ")
             || trimmed.starts_with("lint ")
             || trimmed.starts_with("format ")
+            || trimmed.starts_with("error")
+            || trimmed.starts_with("Error")
         {
             footer.push(trimmed.to_string());
         }
@@ -501,7 +501,11 @@ fn compact_oxlint(input: &str) -> String {
             }
             continue;
         }
-        if trimmed.starts_with("Found ") || trimmed.starts_with("Finished in ") {
+        if trimmed.starts_with("Found ")
+            || trimmed.starts_with("Finished in ")
+            || trimmed.starts_with("error")
+            || trimmed.starts_with("Error")
+        {
             footer.push(trimmed.to_string());
         }
         i += 1;
@@ -772,17 +776,29 @@ fn parse_tsc_header(trimmed: &str) -> Option<(&str, &str, &str, &str)> {
 }
 
 fn is_tsc_pretty_gutter(trimmed: &str) -> bool {
-    if let Some((num, _)) = trimmed.split_once(' ')
+    if let Some((num, rest)) = trimmed.split_once(' ')
         && !num.is_empty()
         && num.chars().all(|c| c.is_ascii_digit())
     {
-        return !trimmed.contains(':');
+        return !rest.contains("error TS") && !rest.contains("warning TS");
     }
     !trimmed.is_empty() && trimmed.chars().all(|c| c == '~' || c == '^' || c == ' ')
 }
 
+fn is_eslint_file_header(trimmed: &str) -> bool {
+    if trimmed.contains('/') || trimmed.contains('\\') {
+        return true;
+    }
+    let low = trimmed.to_ascii_lowercase();
+    [
+        ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".json",
+    ]
+    .iter()
+    .any(|ext| low.ends_with(ext))
+}
+
 /// Parses `10:5  error  'x' is unused  no-unused-vars` into `(line, severity, msg, rule)`.
-fn parse_eslint_issue(trimmed: &str) -> Option<(&str, &str, &str, &str)> {
+fn parse_eslint_issue(trimmed: &str) -> Option<(&str, &str, String, &str)> {
     let parts = crate::transformer::split_multi_space(trimmed);
     if parts.len() < 4 {
         return None;
@@ -799,7 +815,8 @@ fn parse_eslint_issue(trimmed: &str) -> Option<(&str, &str, &str, &str)> {
     if severity != "error" && severity != "warning" {
         return None;
     }
-    Some((line_no, severity, parts[2], parts[parts.len() - 1]))
+    let msg = parts[2..parts.len() - 1].join("  ");
+    Some((line_no, severity, msg, parts[parts.len() - 1]))
 }
 
 /// Parses `src/a.js:1:1 lint/style/useConst  FIXABLE  ━━━` into `(file, line, rule, fixable)`.
@@ -815,7 +832,11 @@ fn parse_biome_header(trimmed: &str) -> Option<(&str, &str, &str, bool)> {
     let col = parts.next()?;
     let line_no = parts.next()?;
     let file = parts.next()?;
-    if !line_no.chars().all(|c| c.is_ascii_digit()) || !col.chars().all(|c| c.is_ascii_digit()) {
+    if line_no.is_empty()
+        || col.is_empty()
+        || !line_no.chars().all(|c| c.is_ascii_digit())
+        || !col.chars().all(|c| c.is_ascii_digit())
+    {
         return None;
     }
     let fixable = before_bar.contains("FIXABLE");

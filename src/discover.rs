@@ -366,7 +366,19 @@ pub fn scan_session_files(files: &[PathBuf], top_n: usize) -> DiscoverReport {
                     return;
                 }
                 report.total_commands += 1;
-                let first_tok = trimmed.split_whitespace().next().unwrap_or("");
+                // Skip leading `ENV=VAL` assignments (e.g. `TOKRIM_HOOK=1 tkr ...`) before checking `tkr`.
+                let mut words = trimmed.split_whitespace().peekable();
+                while let Some(&tok) = words.peek() {
+                    if let Some((k, _)) = tok.split_once('=')
+                        && !k.is_empty()
+                        && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    {
+                        words.next();
+                    } else {
+                        break;
+                    }
+                }
+                let first_tok = words.next().unwrap_or("").trim_matches(['"', '\'']);
                 let base = first_tok.rsplit(['/', '\\']).next().unwrap_or(first_tok);
                 if hook_rewritten || base == "tkr" || base == "tkr.exe" {
                     report.already_wrapped += 1;
@@ -653,21 +665,32 @@ fn simulate_offline_compaction(tool_name: &str, cmd: &str, raw_out: &str) -> usi
         return out.len().min(raw_len);
     }
 
-    if !matches!(tool_name, "Bash" | "bash" | "run_command" | "shell") {
+    if !matches!(
+        tool_name,
+        "Bash" | "bash" | "PowerShell" | "powershell" | "run_command" | "shell"
+    ) {
         return raw_len;
     }
     if raw_out.contains("[tkr: ") {
         return raw_len;
     }
 
-    // 2) PreToolUse rewrite match on single command
+    // 2) PreToolUse rewrite match on single command (peeling leading `KEY=VAL` assignments).
     if hook::rewrite_command(cmd).is_some() {
         let parts: Vec<String> = cmd.split_whitespace().map(String::from).collect();
-        if let Some(first) = parts.first() {
+        let cmd_start = parts
+            .iter()
+            .position(|tok| {
+                !tok.split_once('=').is_some_and(|(k, _)| {
+                    !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                })
+            })
+            .unwrap_or(0);
+        if let Some(first) = parts.get(cmd_start) {
             let base = first.rsplit(['/', '\\']).next().unwrap_or(first);
             let tool = TargetTool::from_name(base);
             if tool != TargetTool::Unknown {
-                let args = &parts[1..];
+                let args = &parts[cmd_start + 1..];
                 let pipeline = router::select_pipeline(tool, args, raw_out.as_bytes());
                 if pipeline != Pipeline::Passthrough {
                     let (out, _) =
@@ -836,8 +859,19 @@ fn is_builtin_file_tool(name: &str) -> bool {
 fn extract_tool_activity(val: &Value, out: &mut Vec<String>, report: &mut DiscoverReport) {
     match val {
         Value::Object(map) => {
+            // Codex CLI JSONL: `{"type":"function_call","arguments":"{\"command\":\"...\"}"}`
+            if map.get("type").and_then(Value::as_str) == Some("function_call")
+                && let Some(args_str) = map.get("arguments").and_then(Value::as_str)
+                && let Ok(args_val) = serde_json::from_str::<Value>(args_str)
+                && let Some(cmd) = args_val
+                    .get("command")
+                    .or_else(|| args_val.get("cmd"))
+                    .and_then(Value::as_str)
+            {
+                out.push(unquote_arg(cmd));
+            }
             if let Some(name) = map.get("name").and_then(Value::as_str) {
-                if matches!(name, "Bash" | "run_command" | "shell")
+                if matches!(name, "Bash" | "PowerShell" | "run_command" | "shell")
                     && let Some(input) = map.get("input").or_else(|| map.get("args"))
                 {
                     if let Some(cmd) = input.get("command").and_then(Value::as_str) {

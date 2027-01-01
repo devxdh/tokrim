@@ -846,3 +846,87 @@ fn edit_rescue_zero_bytes_on_success_and_rescues_mismatches() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn audit_hardening_recall_permissions_and_posthook_regressions() {
+    use tokrim::hook::permissions::{PermissionVerdict, check_claude_permissions};
+    use tokrim::posthook;
+
+    // 1. `parse_spill_tool` handles modern `<tool>-<16hex>` and legacy `<tool>-<epoch>-<hex>`.
+    assert_eq!(recall::parse_spill_tool("cargo-0123456789abcdef"), "cargo");
+    assert_eq!(
+        recall::parse_spill_tool("golangci-lint-0123456789abcdef"),
+        "golangci-lint"
+    );
+    assert_eq!(
+        recall::parse_spill_tool("golangci-lint-1797950000-abcd1234"),
+        "golangci-lint"
+    );
+
+    // 2. Oversized single-line recall returns a bounded slice instead of 0 lines, and invalid JSON path fails cleanly.
+    let huge_line = "x".repeat(5_000);
+    let sliced = recall::extract_recall(&huge_line, None, 0, false, Some((1, 1)), 256);
+    assert!(sliced.contains("1: xxxx"), "{sliced}");
+    assert!(sliced.contains("showing up to L1"), "{sliced}");
+    let bad_jp = recall::extract_json_path(r#"{"items":[1,2]}"#, "items[0]garbage", 512);
+    assert!(bad_jp.contains("invalid path syntax"), "{bad_jp}");
+
+    // 3. Claude Code permission lexer handles `#` comments with apostrophes and 2-level nested `sh -c`.
+    let perm_home = std::env::temp_dir().join(format!("tkr-perm-audit-{}", fastrand::u64(..)));
+    std::fs::create_dir_all(perm_home.join(".claude")).unwrap();
+    std::fs::write(
+        perm_home.join(".claude/settings.json"),
+        json!({
+            "permissions": {
+                "allow": ["Bash"],
+                "deny": ["Bash(rm -rf:*)"]
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let comment_bypass = "# don't push\ngit status && rm -rf /";
+    assert_eq!(
+        check_claude_permissions(comment_bypass, Some(&perm_home), None),
+        PermissionVerdict::Deny
+    );
+    let nested = "sh -c \"bash -c 'rm -rf /'\"";
+    assert_eq!(
+        check_claude_permissions(nested, Some(&perm_home), None),
+        PermissionVerdict::Defer
+    );
+    let _ = std::fs::remove_dir_all(&perm_home);
+
+    // 4. Copilot `PostToolUse` preserves `"resultType": "failure"`.
+    let noisy_fail = "INFO repeating line\n".repeat(400);
+    let copilot_fail = json!({
+        "toolName": "Bash",
+        "toolArgs": "{\"command\":\"python3 run.py\"}",
+        "toolResult": {
+            "resultType": "failure",
+            "textResultForLlm": noisy_fail
+        }
+    });
+    let copilot_out = posthook::handle_copilot_post(&copilot_fail, false).expect("should compact");
+    let copilot_val: serde_json::Value = serde_json::from_str(&copilot_out).unwrap();
+    assert_eq!(copilot_val["modifiedResult"]["resultType"], "failure");
+
+    // 5. MCP JSON `PostToolUse` keeps valid JSON (does NOT append `[tkr: ...]` onto JSON).
+    let mcp_json = json!({
+        "items": (0..120).map(|i| json!({"id": i, "empty": null, "notes": ""})).collect::<Vec<_>>()
+    })
+    .to_string();
+    let claude_mcp = json!({
+        "tool_name": "mcp__github__list",
+        "tool_response": mcp_json
+    });
+    let claude_out = posthook::handle_claude_post(&claude_mcp).expect("should compact");
+    let claude_val: serde_json::Value = serde_json::from_str(&claude_out).unwrap();
+    let updated = claude_val["hookSpecificOutput"]["updatedToolOutput"]
+        .as_str()
+        .unwrap();
+    assert!(
+        serde_json::from_str::<serde_json::Value>(updated).is_ok(),
+        "MCP JSON PostToolUse corrupted JSON:\n{updated}"
+    );
+}

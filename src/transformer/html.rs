@@ -179,20 +179,11 @@ impl HtmlScanState {
                 });
                 self.skip_depth = 1;
             }
-            "pre" => {
+            "pre" if !is_self_closing => {
                 self.in_pre = true;
                 ensure_newline(&mut self.out);
                 self.pre_fence_start = Some(self.out.len());
                 self.out.push_str("```\n");
-            }
-            "code" if self.in_pre => {
-                if let Some(lang) = extract_code_language(tag_raw)
-                    && self.out.ends_with("```\n")
-                {
-                    self.out.pop();
-                    self.out.push_str(&lang);
-                    self.out.push('\n');
-                }
             }
             "code" if !self.in_pre => {
                 self.in_code = true;
@@ -225,11 +216,20 @@ impl HtmlScanState {
                 self.out.push_str("- ");
             }
             "tr" => {
+                if self.in_cell {
+                    self.handle_close_tag("td");
+                }
+                if !self.table_row.is_empty() {
+                    self.handle_close_tag("tr");
+                }
                 self.table_row.clear();
                 self.row_has_header = false;
                 self.in_cell = false;
             }
             "th" | "td" => {
+                if self.in_cell {
+                    self.handle_close_tag("td");
+                }
                 self.in_cell = true;
                 self.cell_is_header = tag_name == "th";
                 self.cell_buf.clear();
@@ -588,12 +588,23 @@ fn html_to_markdown(html: &str) -> String {
             state.link_text.push_str(&decoded);
         } else if state.in_cell {
             push_collapsed_text(&mut state.cell_buf, &decoded);
-        } else if state.in_pre || state.in_code {
+        } else if state.in_code {
             state.out.push_str(&decoded);
         } else {
             push_collapsed_text(&mut state.out, &decoded);
         }
         i = next_lt;
+    }
+
+    // Flush any unclosed `<a>`, `<td>`, or `<tr>` at EOF so trailing content is never dropped.
+    if state.link_href.is_some() {
+        state.handle_close_tag("a");
+    }
+    if state.in_cell {
+        state.handle_close_tag("td");
+    }
+    if !state.table_row.is_empty() {
+        state.handle_close_tag("tr");
     }
 
     strip_doc_ui_chrome(&collapse_blank_lines_preserving_fences(&state.out))
@@ -650,21 +661,27 @@ fn strip_doc_ui_chrome(md: &str) -> String {
     out
 }
 
-/// Finds the closing `</tag>` position inside raw-text elements like `<script>` or `<style>`.
+/// Finds the closing `</tag>` position inside raw-text elements (`<script>`, `<style>`, `<pre>`)
+/// in a single zero-allocation `memchr` scan.
 fn find_closing_tag_ci(haystack: &str, tag: &str) -> Option<usize> {
-    let lower = haystack.to_ascii_lowercase();
-    let pat = format!("</{}", tag);
-    let mut from = 0;
-    while let Some(rel) = lower[from..].find(&pat) {
+    let bytes = haystack.as_bytes();
+    let tag_b = tag.as_bytes();
+    let mut from = 0usize;
+    while let Some(rel) = memchr(b'<', &bytes[from..]) {
         let pos = from + rel;
-        let after = pos + pat.len();
-        if let Some(gt_rel) = lower[after..].find('>') {
-            let between = lower[after..after + gt_rel].trim();
-            if between.is_empty() {
-                return Some(after + gt_rel + 1);
+        let name_start = pos + 2;
+        let name_end = name_start + tag_b.len();
+        if bytes.get(pos + 1) == Some(&b'/')
+            && name_end <= bytes.len()
+            && bytes[name_start..name_end].eq_ignore_ascii_case(tag_b)
+            && let Some(gt_rel) = memchr(b'>', &bytes[name_end..])
+        {
+            let between = &bytes[name_end..name_end + gt_rel];
+            if between.iter().all(u8::is_ascii_whitespace) {
+                return Some(name_end + gt_rel + 1);
             }
         }
-        from = after;
+        from = pos + 1;
     }
     None
 }

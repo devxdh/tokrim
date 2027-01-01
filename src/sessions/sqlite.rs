@@ -44,6 +44,8 @@ fn query_via_sqlite3_cli(db_path: &Path, sql: &str) -> Option<Vec<Value>> {
     let out = Command::new("sqlite3")
         .arg("-readonly")
         .arg("-json")
+        .arg("-cmd")
+        .arg(".timeout 2000")
         .arg(db_path)
         .arg(sql)
         .stdin(Stdio::null())
@@ -79,18 +81,29 @@ try:
 finally:
     con.close()
 ";
-    let bin = if cfg!(windows) { "python" } else { "python3" };
-    let out = Command::new(bin)
-        .arg("-c")
-        .arg(SCRIPT)
-        .arg(db_path)
-        .arg(sql)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+    let candidates: &[(&str, &[&str])] = if cfg!(windows) {
+        &[("python3", &[]), ("python", &[]), ("py", &["-3"])]
+    } else {
+        &[("python3", &[]), ("python", &[])]
+    };
+    for &(bin, pre_args) in candidates {
+        let Ok(out) = Command::new(bin)
+            .args(pre_args)
+            .arg("-c")
+            .arg(SCRIPT)
+            .arg(db_path)
+            .arg(sql)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+        else {
+            continue;
+        };
+        if out.status.success()
+            && let Ok(rows) = serde_json::from_slice::<Vec<Value>>(&out.stdout)
+        {
+            return Some(rows);
+        }
     }
-    serde_json::from_slice::<Vec<Value>>(&out.stdout).ok()
+    None
 }

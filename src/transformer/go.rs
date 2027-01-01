@@ -57,7 +57,10 @@ fn compact_go(input: &str) -> String {
     }
 
     let mut out = String::with_capacity(input.len() / 2);
-    let mut run_buf: Option<Vec<String>> = None;
+    let mut test_bufs: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    let mut test_order: Vec<String> = Vec::new();
+    let mut active_test: Option<String> = None;
     let mut diags: Vec<DiagGroup> = Vec::new();
     let mut failed_pkg_rows: Vec<FailedPkg> = Vec::new();
     let mut passed_tests = 0usize;
@@ -77,39 +80,58 @@ fn compact_go(input: &str) -> String {
             .trim_end();
         let trimmed = line.trim();
 
-        // Start a new verbose `=== RUN   TestName` block.
-        if trimmed.starts_with("=== RUN ") || trimmed.starts_with("=== PAUSE ") {
-            if let Some(buf) = run_buf.take() {
-                for b in buf {
-                    out.push_str(&b);
-                    out.push('\n');
-                }
+        // Track per-test buffers across `=== RUN`, `=== PAUSE`, and `=== CONT` so
+        // nested `t.Run` subtests and `t.Parallel()` never leak passing parent logs.
+        if let Some(rest) = trimmed.strip_prefix("=== RUN ") {
+            let name = rest.trim().to_string();
+            if !test_bufs.contains_key(&name) {
+                test_order.push(name.clone());
+                test_bufs.insert(name.clone(), Vec::new());
             }
-            if trimmed.starts_with("=== RUN ") {
-                run_buf = Some(vec![line.to_string()]);
+            active_test = Some(name);
+            continue;
+        }
+        if trimmed.starts_with("=== PAUSE ") {
+            active_test = None;
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("=== CONT ") {
+            let name = rest.trim().to_string();
+            if !test_bufs.contains_key(&name) {
+                test_order.push(name.clone());
+                test_bufs.insert(name.clone(), Vec::new());
             }
+            active_test = Some(name);
             continue;
         }
 
-        if let Some(ref mut buf) = run_buf {
-            if trimmed.starts_with("--- PASS:") {
-                passed_tests += 1;
-                run_buf = None;
-                continue;
+        if let Some(rest) = trimmed.strip_prefix("--- PASS:") {
+            passed_tests += 1;
+            let name = strip_duration_suffix(rest.trim());
+            test_bufs.remove(name);
+            if active_test.as_deref() == Some(name) {
+                active_test = None;
             }
-            if trimmed.starts_with("--- SKIP:") {
-                skipped_tests += 1;
-                run_buf = None;
-                continue;
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("--- SKIP:") {
+            skipped_tests += 1;
+            let name = strip_duration_suffix(rest.trim());
+            test_bufs.remove(name);
+            if active_test.as_deref() == Some(name) {
+                active_test = None;
             }
-            if trimmed.starts_with("--- FAIL:") {
-                failed_tests += 1;
-                saw_fail = true;
-                // Why: emit `FAIL <TestName>` *above* its logs so agents attribute every log line
-                // to the right failing test without reading backwards.
-                let name = extract_fail_test_name(trimmed);
-                out.push_str(&format!("FAIL {name}\n"));
-                for b in buf.drain(..) {
+            continue;
+        }
+        if trimmed.starts_with("--- FAIL:") {
+            failed_tests += 1;
+            saw_fail = true;
+            // Why: emit `FAIL <TestName>` *above* its logs so agents attribute every log line
+            // to the right failing test without reading backwards.
+            let name = extract_fail_test_name(trimmed);
+            out.push_str(&format!("FAIL {name}\n"));
+            if let Some(buf) = test_bufs.remove(name) {
+                for b in buf {
                     let bt = b.trim();
                     if bt.starts_with("=== RUN ")
                         || bt.starts_with("--- PASS:")
@@ -120,28 +142,30 @@ fn compact_go(input: &str) -> String {
                     out.push_str(strip_fail_indent(&b));
                     out.push('\n');
                 }
-                run_buf = None;
-                continue;
             }
-            if is_pkg_boundary(trimmed) {
-                for b in buf.drain(..) {
-                    out.push_str(&b);
-                    out.push('\n');
-                }
-                run_buf = None;
-            } else {
-                buf.push(line.to_string());
-                continue;
+            if active_test.as_deref() == Some(name) {
+                active_test = None;
             }
-        }
-
-        // Drop standalone passing/skipped subtest lines inside non-verbose failure output.
-        if trimmed.starts_with("--- PASS:") {
-            passed_tests += 1;
             continue;
         }
-        if trimmed.starts_with("--- SKIP:") {
-            skipped_tests += 1;
+
+        if is_pkg_boundary(trimmed) {
+            // Flush any unfinished test buffers (e.g. panic without `--- FAIL:`).
+            for name in test_order.drain(..) {
+                if let Some(buf) = test_bufs.remove(&name)
+                    && !buf.is_empty()
+                {
+                    for b in buf {
+                        out.push_str(&b);
+                        out.push('\n');
+                    }
+                }
+            }
+            active_test = None;
+        } else if let Some(ref cur_name) = active_test
+            && let Some(buf) = test_bufs.get_mut(cur_name)
+        {
+            buf.push(line.to_string());
             continue;
         }
 
@@ -226,10 +250,12 @@ fn compact_go(input: &str) -> String {
         out.push('\n');
     }
 
-    if let Some(buf) = run_buf {
-        for b in buf {
-            out.push_str(&b);
-            out.push('\n');
+    for name in test_order {
+        if let Some(buf) = test_bufs.remove(&name) {
+            for b in buf {
+                out.push_str(&b);
+                out.push('\n');
+            }
         }
     }
 
@@ -237,9 +263,11 @@ fn compact_go(input: &str) -> String {
     // diagnostics for that package are emitted right below).
     for pkg in &failed_pkg_rows {
         let covered_by_diag = pkg.reason.is_some()
-            && diags
-                .iter()
-                .any(|d| d.file.starts_with(&format!("{}/", pkg.short)) || d.file == pkg.short);
+            && diags.iter().any(|d| {
+                d.file.starts_with(&format!("{}/", pkg.short))
+                    || d.file.starts_with(&format!("{}\\", pkg.short))
+                    || d.file == pkg.short
+            });
         if covered_by_diag {
             continue;
         }

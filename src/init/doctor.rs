@@ -176,14 +176,17 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
                 | AgentTarget::Cline
                 | AgentTarget::OpenCode
                 | AgentTarget::Pi => match apply_hook(h, target, true) {
-                    Ok(InitOutcome::AlreadyPresent(_)) => {
-                        if super::hooks::is_hook_installed(h, target) {
-                            Some("ok".to_string())
-                        } else {
-                            Some("off".to_string())
+                    Ok(_) => match super::hooks::hook_state(h, target) {
+                        super::hooks::HookState::InstalledCurrent => Some("ok".to_string()),
+                        super::hooks::HookState::InstalledOutdated => {
+                            warnings.push(format!(
+                                "{}: hook outdated (run `tkr init --upgrade-existing --yes`)",
+                                target.name()
+                            ));
+                            Some("outdated".to_string())
                         }
-                    }
-                    Ok(_) => Some("off".to_string()),
+                        super::hooks::HookState::NotInstalled => Some("off".to_string()),
+                    },
                     Err(e) => {
                         warnings.push(format!("{}: hook config error ({})", target.name(), e));
                         Some("error".to_string())
@@ -249,7 +252,7 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
     let shell_name = completions::detect_shell();
     let completions_installed = shell_name.is_some_and(completions::is_installed_for_shell);
 
-    if as_json {
+    if as_json && !do_fix {
         let payload = json!({
             "version": env!("CARGO_PKG_VERSION"),
             "environment": env_kind,
@@ -274,7 +277,7 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         return if quiet && !warnings.is_empty() { 1 } else { 0 };
     }
 
-    if quiet {
+    if quiet && !do_fix {
         for w in &warnings {
             println!("[warn] {w}");
         }
@@ -426,10 +429,11 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         }
     }
 
-    let has_stale_agents = agent_rows.iter().any(|(_, status, _, _)| {
+    let has_stale_agents = agent_rows.iter().any(|(_, status, hook, _)| {
         status.starts_with("outdated")
             || status.contains("legacy")
             || status.contains("unversioned")
+            || hook.as_deref() == Some("outdated")
     });
     let has_missing_rtk = !rtk_missing.is_empty();
     let has_missing_completions = shell_name.is_some() && !completions_installed;
@@ -566,9 +570,13 @@ fn inspect_agent_status(
     if target == AgentTarget::Agy {
         if rules_path.exists() {
             let content = fs::read_to_string(rules_path).unwrap_or_default();
+            let gemini_cli_installed = AgentTarget::GeminiCli.is_detected(home);
             let has_legacy = [AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH]
                 .iter()
-                .any(|rel| {
+                .any(|&rel| {
+                    if rel == AGY_GEMINI_REL_PATH && gemini_cli_installed {
+                        return false;
+                    }
                     fs::read_to_string(home.join(rel))
                         .map(|c| find_tagged_block(&c, TOKRIM_TAG).is_some())
                         .unwrap_or(false)

@@ -29,6 +29,7 @@ jobs:
       - run: python3 -m unittest discover -s scripts/bench -p "test_*.py" -v
       - run: python3 scripts/bench/sync_reports.py --check
       - run: bash -n install.sh
+      - run: sh -n install.sh
 
   musl-smoke:
     name: Static Linux musl smoke
@@ -65,5 +66,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
+      - if: matrix.os == 'windows-latest'
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }
       - run: cargo test --locked

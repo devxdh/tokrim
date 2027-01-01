@@ -429,12 +429,12 @@ fn build_line_delta(
     let prev_lines: Vec<&str> = prev
         .lines()
         .map(str::trim_end)
-        .filter(|l| !l.is_empty() && !l.starts_with("[tkr: compacted "))
+        .filter(|l| !l.is_empty() && !l.starts_with("[tkr: "))
         .collect();
     let curr_lines: Vec<&str> = curr
         .lines()
         .map(str::trim_end)
-        .filter(|l| !l.is_empty() && !l.starts_with("[tkr: compacted "))
+        .filter(|l| !l.is_empty() && !l.starts_with("[tkr: "))
         .collect();
 
     let prev_norm: HashSet<String> = prev_lines

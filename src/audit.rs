@@ -360,16 +360,39 @@ pub struct RepoSignals {
 impl RepoSignals {
     /// Inspects standard project files and directories in `dir`.
     pub fn detect(dir: &Path) -> Self {
+        let git_entry = dir.join(".git");
         let mut s = Self {
-            git: dir.join(".git").exists(),
+            git: git_entry.exists(),
             ..Default::default()
         };
-        if s.git
-            && let Ok(cfg) = std::fs::read_to_string(dir.join(".git").join("config"))
-        {
-            let lower = cfg.to_ascii_lowercase();
-            s.is_github = lower.contains("github.com");
-            s.is_gitlab = lower.contains("gitlab.com");
+        if s.git {
+            // Support both regular `.git/` directories and `.git` worktree/submodule files.
+            let cfg_path = if git_entry.is_dir() {
+                Some(git_entry.join("config"))
+            } else {
+                std::fs::read_to_string(&git_entry)
+                    .ok()
+                    .and_then(|c| {
+                        c.lines()
+                            .find_map(|l| l.trim().strip_prefix("gitdir:").map(str::trim))
+                            .map(|gd| {
+                                let p = Path::new(gd);
+                                if p.is_absolute() {
+                                    p.to_path_buf()
+                                } else {
+                                    dir.join(p)
+                                }
+                            })
+                    })
+                    .map(|gd| gd.join("config"))
+            };
+            if let Some(cfg_p) = cfg_path
+                && let Ok(cfg) = std::fs::read_to_string(cfg_p)
+            {
+                let lower = cfg.to_ascii_lowercase();
+                s.is_github = lower.contains("github.com");
+                s.is_gitlab = lower.contains("gitlab.com");
+            }
         }
         s.gh_actions = dir.join(".github").join("workflows").is_dir();
         s.rust = dir.join("Cargo.toml").exists();
@@ -587,15 +610,24 @@ fn build_plan(
         default_timeout_secs: DEFAULT_READONLY_TIMEOUT_SECS,
         may_write_cache: false,
     });
-    cmds.push(PlannedCmd {
-        label: "find . -maxdepth 4".to_string(),
-        tool: TargetTool::Find,
-        args: s(&[".", "-maxdepth", "4"]),
-        env: vec![],
-        include_stderr: false,
-        default_timeout_secs: DEFAULT_READONLY_TIMEOUT_SECS,
-        may_write_cache: false,
-    });
+    // On Windows, `C:\Windows\System32\find.exe` is a text search utility, not GNU find.
+    let find_is_system32 = cfg!(windows)
+        && runner::find_upstream_binary("find").is_some_and(|p| {
+            p.to_string_lossy()
+                .to_ascii_lowercase()
+                .contains("system32")
+        });
+    if !find_is_system32 {
+        cmds.push(PlannedCmd {
+            label: "find . -maxdepth 4".to_string(),
+            tool: TargetTool::Find,
+            args: s(&[".", "-maxdepth", "4"]),
+            env: vec![],
+            include_stderr: false,
+            default_timeout_secs: DEFAULT_READONLY_TIMEOUT_SECS,
+            may_write_cache: false,
+        });
+    }
 
     if runner::find_upstream_binary("rg").is_some() {
         cmds.push(PlannedCmd {
@@ -990,7 +1022,7 @@ fn run_custom_cmd_audit(custom: &[String], opts: &AuditOptions) -> AuditReport {
     let mut entries = Vec::new();
     let mut skipped = Vec::new();
 
-    let Some(bin) = runner::find_upstream_binary(cmd_name) else {
+    let Some(bin) = runner::resolve_upstream_binary(cmd_name) else {
         skipped.push(SkippedEntry {
             label,
             reason: "not installed".to_string(),
@@ -1033,6 +1065,9 @@ fn run_custom_cmd_audit(custom: &[String], opts: &AuditOptions) -> AuditReport {
                 });
             } else {
                 let (pipeline, tool_label) = match tool_opt {
+                    Some(t) if router::should_bypass(t, &cmd_args) => {
+                        (Pipeline::Passthrough, t.as_str())
+                    }
                     Some(t) => (router::select_pipeline(t, &cmd_args, &raw), t.as_str()),
                     None => (router::sniff_pipe_pipeline(&[], &raw), "pipe"),
                 };

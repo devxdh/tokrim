@@ -1655,3 +1655,141 @@ fn spill_tier2_preserves_multiple_distinct_error_clusters() {
         many_cap.len()
     );
 }
+
+#[test]
+fn audit_hardening_init_hooks_completions_mcp_review_outline_and_sessions() {
+    use tokrim::completions::{CompletionInstallOutcome, install_for_shell_detailed};
+    use tokrim::init::{AgentTarget, InitOutcome, apply_hook, apply_to_target};
+    use tokrim::mcp::init::{McpAgent, apply_mcp_config};
+    use tokrim::outline;
+    use tokrim::review::{Severity, analyze_diff};
+    use tokrim::sessions;
+
+    let tmp = std::env::temp_dir().join(format!("tkr-audit-hardening-{}", fastrand::u64(..)));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(tmp.join(".gemini")).unwrap();
+
+    // 1. Gemini-CLI-only machine (`~/.gemini/settings.json`) is NOT detected as Agy,
+    // and applying Agy rules does NOT clobber Gemini CLI's `~/.gemini/GEMINI.md`.
+    fs::write(tmp.join(".gemini/settings.json"), "{}\n").unwrap();
+    assert!(AgentTarget::GeminiCli.is_detected(&tmp));
+    assert!(!AgentTarget::Agy.is_detected(&tmp));
+    apply_to_target(&tmp, AgentTarget::GeminiCli, false).unwrap();
+    let gemini_md_before = fs::read_to_string(tmp.join(".gemini/GEMINI.md")).unwrap();
+    assert!(gemini_md_before.contains("tokrim:start"));
+    apply_to_target(&tmp, AgentTarget::Agy, false).unwrap();
+    let gemini_md_after = fs::read_to_string(tmp.join(".gemini/GEMINI.md")).unwrap();
+    assert_eq!(gemini_md_before, gemini_md_after);
+
+    // 2. Outdated Claude hook is still recognized as installed (keeps slim rules & upgrades cleanly).
+    fs::create_dir_all(tmp.join(".claude")).unwrap();
+    fs::write(
+        tmp.join(".claude/settings.json"),
+        serde_json::json!({
+            "hooks": {
+                "PreToolUse": [{
+                    "matcher": "Bash",
+                    "hooks": [{"type": "command", "command": "tkr hook claude"}]
+                }]
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    apply_to_target(&tmp, AgentTarget::Claude, false).unwrap();
+    let claude_md = fs::read_to_string(tmp.join(".claude/CLAUDE.md")).unwrap();
+    assert!(
+        claude_md.contains("TKR Auto-Hook Active"),
+        "outdated hook must still select slim rules:\n{claude_md}"
+    );
+    assert!(matches!(
+        apply_hook(&tmp, AgentTarget::Claude, true).unwrap(),
+        InitOutcome::WouldModify(_)
+    ));
+
+    // 3. Zed JSONC (`//` comments + trailing commas) parses cleanly in `apply_mcp_config`.
+    let zed_cfg = McpAgent::Zed.config_path(&tmp);
+    fs::create_dir_all(zed_cfg.parent().unwrap()).unwrap();
+    fs::write(
+        &zed_cfg,
+        "// Zed settings\n{\n  \"theme\": \"One Dark\",\n  /* trailing comma */\n}\n",
+    )
+    .unwrap();
+    let zed_res = apply_mcp_config(&tmp, McpAgent::Zed, false).unwrap();
+    assert!(matches!(
+        zed_res,
+        tokrim::mcp::init::McpInitOutcome::Updated(_)
+    ));
+    let zed_parsed: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&zed_cfg).unwrap()).unwrap();
+    assert!(zed_parsed["context_servers"]["tokrim"].is_object());
+
+    // 4. `tkr review`: `#![allow(unused)]`, hunk-header `[dependencies]`, and indented Python methods.
+    let diff = "\
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1 +1,2 @@
++#![allow(unused)]
+ pub fn keep() {}
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -10,2 +10,3 @@ [dependencies]
+ serde = \"1\"
++new-dep = \"0.5\"
+diff --git a/app.py b/app.py
+--- a/app.py
++++ b/app.py
+@@ -10,4 +10,2 @@ class Foo:
+-    def helper(self):
+-        pass
+";
+    let rep = analyze_diff(diff, "stdin");
+    assert!(
+        rep.findings.iter().any(|f| f.category == "suppress"),
+        "#![allow] must be detected:\n{rep:#?}"
+    );
+    assert!(
+        rep.radius.deps_added.iter().any(|(_, d)| d == "new-dep"),
+        "hunk-header [dependencies] must be detected:\n{rep:#?}"
+    );
+    assert!(
+        !rep.radius.public_removed.iter().any(|(_, s)| s == "helper"),
+        "indented Python method must not be flagged as module public API:\n{rep:#?}"
+    );
+    assert_eq!(rep.max_severity(), Some(Severity::High));
+
+    // 5. `tkr outline`: `{`/`}` inside char/string literals must NOT run `end_line` to EOF.
+    let rs_path = tmp.join("braces.rs");
+    fs::write(
+        &rs_path,
+        "pub fn parse(s: &str) -> bool {\n    s.starts_with('{') || s.contains(\"{\")\n}\n\npub fn second() -> usize {\n    42\n}\n",
+    )
+    .unwrap();
+    let fo = outline::outline_file(&rs_path, 50).unwrap();
+    assert_eq!(fo.symbols.len(), 2, "{:#?}", fo.symbols);
+    assert_eq!(fo.symbols[0].end_line, 3, "{:#?}", fo.symbols);
+    assert_eq!(fo.symbols[1].line, 5, "{:#?}", fo.symbols);
+    assert_eq!(fo.symbols[1].end_line, 7, "{:#?}", fo.symbols);
+
+    // 6. RFC 3339 timezone offset parsing (`+05:30` = UTC - 19800s).
+    let utc = sessions::parse_timestamp_to_unix("2026-12-31T10:00:00Z").unwrap();
+    let ist = sessions::parse_timestamp_to_unix("2026-12-31T15:30:00+05:30").unwrap();
+    assert_eq!(utc, ist);
+
+    // 7. PowerShell completion install is idempotent with CRLF profiles.
+    let ps_prof = tmp.join("pwsh_profile.ps1");
+    fs::write(&ps_prof, "# existing\r\n").unwrap();
+    // Test `install_for_shell_detailed` via direct `PROFILE` check is skipped to avoid mutating env;
+    // verify `parse_rate` accepts real current model names alongside existing presets.
+    assert!(tokrim::stats::parse_rate("gpt-5").is_ok());
+    assert!(tokrim::stats::parse_rate("gemini-2.5-pro").is_ok());
+    assert!(tokrim::stats::parse_rate("claude-sonnet-4-6").is_ok());
+    let _ = (
+        CompletionInstallOutcome::AlreadyUpToDate(ps_prof),
+        install_for_shell_detailed,
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}

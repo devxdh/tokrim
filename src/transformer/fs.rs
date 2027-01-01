@@ -318,7 +318,7 @@ fn compact_ls(text: &str, args: &[String]) -> String {
             let dir = &line[..line.len() - 1];
             let matched = dir
                 .trim_start_matches("./")
-                .split('/')
+                .split(['/', '\\'])
                 .find_map(|seg| NOISE_DIRS.iter().copied().find(|&n| n == seg))
                 .filter(|n| !explicit_noise.contains(n));
             skip_noise = matched;
@@ -387,17 +387,31 @@ fn compact_ls_long_line(line: &str) -> Option<String> {
     let _owner = parts.next()?;
     let _group = parts.next()?;
     let size = parts.next()?;
+    // Device nodes (`c`/`b`) have two size tokens (`major, minor`), shifting date/name right by 1.
+    let mut extra_cols = 0usize;
+    if matches!(first_ch, 'c' | 'b') && size.ends_with(',') {
+        let _minor = parts.next()?;
+        extra_cols += 1;
+    }
     let _date1 = parts.next()?;
     let _date2 = parts.next()?;
-    // Handle both ISO (`2026-12-21 20:30`, 2 tokens) and POSIX (`Dec 21 20:30`, 3 tokens).
+    // Handle ISO (`2026-12-21 20:30`), `--full-time` (`2026-12-21 20:30:12.0 +0000`), and POSIX (`Dec 21 20:30`).
     let name_token_idx = if _date1.len() == 10
         && _date1.as_bytes().get(4) == Some(&b'-')
         && _date1.as_bytes().get(7) == Some(&b'-')
     {
-        7
+        if let Some(maybe_tz) = parts.next()
+            && (maybe_tz.starts_with('+') || maybe_tz.starts_with('-'))
+            && maybe_tz.len() == 5
+            && maybe_tz[1..].bytes().all(|b| b.is_ascii_digit())
+        {
+            8 + extra_cols
+        } else {
+            7 + extra_cols
+        }
     } else {
         let _date3 = parts.next()?;
-        8
+        8 + extra_cols
     };
 
     // Extract remainder from `line` preserving spaces inside filenames and `-> target`.
@@ -565,7 +579,15 @@ fn compact_tree(text: &str, args: &[String]) -> String {
                 .next()
                 .unwrap_or(stripped_meta)
                 .trim_end_matches('/');
-            if is_noise_dir(base) && !root_targets_noise(&roots, args, base) {
+            let next_is_child = raw_lines
+                .get(idx + 1)
+                .and_then(|nl| parse_tree_line(nl))
+                .is_some_and(|(nd, _, _)| nd > depth);
+
+            if (next_is_child || stripped_meta.ends_with('/'))
+                && is_noise_dir(base)
+                && !root_targets_noise(&roots, args, base)
+            {
                 flush_leaves(&mut out, &mut leaf_depth, &mut leaf_buf);
                 pruned_depth = Some(depth);
                 for _ in 0..depth {
@@ -574,11 +596,6 @@ fn compact_tree(text: &str, args: &[String]) -> String {
                 let _ = writeln!(out, "{base}/ (pruned)");
                 continue;
             }
-
-            let next_is_child = raw_lines
-                .get(idx + 1)
-                .and_then(|nl| parse_tree_line(nl))
-                .is_some_and(|(nd, _, _)| nd > depth);
 
             if next_is_child {
                 flush_leaves(&mut out, &mut leaf_depth, &mut leaf_buf);

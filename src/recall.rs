@@ -8,9 +8,11 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::spill::{is_error_line, resolve_spill_dir};
+use crate::transformer::redact;
 
 const DEFAULT_MAX_BYTES: usize = 16_384;
 const DEFAULT_CONTEXT: usize = 2;
+const MAX_RECALL_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Metadata for a saved `.raw` file in the spill directory.
 #[derive(Debug, Clone)]
@@ -83,6 +85,14 @@ pub fn run_recall(args: &[String]) -> i32 {
                 context_explicit = true;
                 i += 1;
             }
+            s if s.starts_with("--context=") => {
+                let Some(val) = s["--context=".len()..].parse::<usize>().ok() else {
+                    eprintln!("tkr recall: --context expects a non-negative integer");
+                    return 2;
+                };
+                context = val;
+                context_explicit = true;
+            }
             "--lines" | "-L" => {
                 let Some(spec) = args.get(i + 1) else {
                     eprintln!("tkr recall: --lines expects START-END (e.g. 10-40)");
@@ -95,6 +105,14 @@ pub fn run_recall(args: &[String]) -> i32 {
                 line_range = Some(range);
                 i += 1;
             }
+            s if s.starts_with("--lines=") => {
+                let spec = &s["--lines=".len()..];
+                let Some(range) = parse_line_range(spec) else {
+                    eprintln!("tkr recall: invalid --lines range '{spec}' (expected START-END)");
+                    return 2;
+                };
+                line_range = Some(range);
+            }
             "--tail" | "-n" => {
                 let Some(val) = args.get(i + 1).and_then(|v| v.parse::<usize>().ok()) else {
                     eprintln!("tkr recall: --tail expects a non-negative integer");
@@ -103,6 +121,13 @@ pub fn run_recall(args: &[String]) -> i32 {
                 tail_lines = Some(val);
                 i += 1;
             }
+            s if s.starts_with("--tail=") => {
+                let Some(val) = s["--tail=".len()..].parse::<usize>().ok() else {
+                    eprintln!("tkr recall: --tail expects a non-negative integer");
+                    return 2;
+                };
+                tail_lines = Some(val);
+            }
             "--around" => {
                 let Some(val) = args.get(i + 1).and_then(|v| v.parse::<usize>().ok()) else {
                     eprintln!("tkr recall: --around expects a 1-indexed line number");
@@ -110,6 +135,13 @@ pub fn run_recall(args: &[String]) -> i32 {
                 };
                 around_line = Some(val);
                 i += 1;
+            }
+            s if s.starts_with("--around=") => {
+                let Some(val) = s["--around=".len()..].parse::<usize>().ok() else {
+                    eprintln!("tkr recall: --around expects a 1-indexed line number");
+                    return 2;
+                };
+                around_line = Some(val);
             }
             "--json-path" => {
                 let Some(jp) = args.get(i + 1) else {
@@ -121,6 +153,9 @@ pub fn run_recall(args: &[String]) -> i32 {
                 json_path = Some(jp.as_str());
                 i += 1;
             }
+            s if s.starts_with("--json-path=") => {
+                json_path = Some(&s["--json-path=".len()..]);
+            }
             "--max-bytes" => {
                 let Some(val) = args.get(i + 1).and_then(|v| v.parse::<usize>().ok()) else {
                     eprintln!("tkr recall: --max-bytes expects a positive integer");
@@ -128,6 +163,13 @@ pub fn run_recall(args: &[String]) -> i32 {
                 };
                 max_bytes = val.max(128);
                 i += 1;
+            }
+            s if s.starts_with("--max-bytes=") => {
+                let Some(val) = s["--max-bytes=".len()..].parse::<usize>().ok() else {
+                    eprintln!("tkr recall: --max-bytes expects a positive integer");
+                    return 2;
+                };
+                max_bytes = val.max(128);
             }
             other if !other.starts_with('-') && query.is_none() => {
                 query = Some(other);
@@ -154,6 +196,16 @@ pub fn run_recall(args: &[String]) -> i32 {
         i += 1;
     }
 
+    if let Ok(meta) = fs::metadata(&path)
+        && meta.len() > MAX_RECALL_FILE_BYTES
+    {
+        eprintln!(
+            "tkr recall: '{}' exceeds 32 MB safety limit",
+            path.display()
+        );
+        return 1;
+    }
+
     let raw = match fs::read(&path) {
         Ok(b) => b,
         Err(e) => {
@@ -170,18 +222,22 @@ pub fn run_recall(args: &[String]) -> i32 {
 
     let text = String::from_utf8_lossy(&raw);
     let out = if let Some(jp) = json_path {
-        extract_json_path(&text, jp, max_bytes)
+        let extracted = extract_json_path(&text, jp, max_bytes);
+        redact::redact_secrets(&extracted).into_owned()
     } else if let Some(n) = tail_lines {
         let total = text.lines().count();
         let start = total.saturating_sub(n).saturating_add(1);
-        extract_recall(&text, None, 0, false, Some((start, total)), max_bytes)
+        let extracted = extract_recall(&text, None, 0, false, Some((start, total)), max_bytes);
+        redact::redact_secrets(&extracted).into_owned()
     } else if let Some(center) = around_line {
         let radius = if context_explicit { context } else { 15 };
         let start = center.saturating_sub(radius).max(1);
         let end = center.saturating_add(radius);
-        extract_recall(&text, None, 0, false, Some((start, end)), max_bytes)
+        let extracted = extract_recall(&text, None, 0, false, Some((start, end)), max_bytes);
+        redact::redact_secrets(&extracted).into_owned()
     } else {
-        extract_recall(&text, query, context, errors_only, line_range, max_bytes)
+        let extracted = extract_recall(&text, query, context, errors_only, line_range, max_bytes);
+        redact::redact_secrets(&extracted).into_owned()
     };
     if let Err(e) = io::stdout().write_all(out.as_bytes())
         && e.kind() != io::ErrorKind::BrokenPipe
@@ -246,15 +302,35 @@ pub fn extract_recall(
         let s_idx = start.saturating_sub(1).min(lines.len());
         let e_idx = end.min(lines.len());
         let mut out = String::new();
+        let mut last_shown_1idx = 0usize;
         for (i, line) in lines.iter().enumerate().take(e_idx).skip(s_idx) {
             let formatted = format!("{:>5}: {line}\n", i + 1);
             if out.len() + formatted.len() > max_bytes {
+                // Always emit a truncated slice of an oversized first line rather than 0 content.
+                if out.is_empty() {
+                    let budget = max_bytes.saturating_sub(48).max(32);
+                    let mut end_b = budget.min(formatted.len());
+                    while end_b > 0 && !formatted.is_char_boundary(end_b) {
+                        end_b -= 1;
+                    }
+                    out.push_str(&formatted[..end_b]);
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    last_shown_1idx = i + 1;
+                }
+                let shown = if last_shown_1idx > 0 {
+                    format!("L{last_shown_1idx}")
+                } else {
+                    "0 lines".to_string()
+                };
                 out.push_str(&format!(
-                    "... [tkr recall: capped at {max_bytes}B, showing up to L{i}]\n"
+                    "... [tkr recall: capped at {max_bytes}B, showing up to {shown}]\n"
                 ));
                 break;
             }
             out.push_str(&formatted);
+            last_shown_1idx = i + 1;
         }
         return out;
     }
@@ -281,7 +357,7 @@ pub fn extract_recall(
 
     let mut out = String::new();
     let mut last_end = 0usize;
-    let mut omitted_matches = 0usize;
+    let mut emitted_matches = 0usize;
     let mut capped = false;
 
     for (m_pos, &idx) in matches.iter().enumerate() {
@@ -301,11 +377,27 @@ pub fn extract_recall(
             };
             let formatted = format!("{marker}{:>5}: {line}\n", i + 1);
             if out.len() + formatted.len() > max_bytes {
-                omitted_matches = matches.len().saturating_sub(m_pos);
+                if out.is_empty() {
+                    let budget = max_bytes.saturating_sub(48).max(32);
+                    let mut end_b = budget.min(formatted.len());
+                    while end_b > 0 && !formatted.is_char_boundary(end_b) {
+                        end_b -= 1;
+                    }
+                    out.push_str(&formatted[..end_b]);
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    if match_set.contains(&i) {
+                        emitted_matches += 1;
+                    }
+                }
                 capped = true;
                 break;
             }
             out.push_str(&formatted);
+            if match_set.contains(&i) {
+                emitted_matches += 1;
+            }
         }
         if capped {
             break;
@@ -314,6 +406,7 @@ pub fn extract_recall(
     }
 
     if capped {
+        let omitted_matches = matches.len().saturating_sub(emitted_matches);
         out.push_str(&format!(
             "... [tkr recall: capped at {max_bytes}B, {omitted_matches} more match(es)]\n"
         ));
@@ -321,18 +414,24 @@ pub fn extract_recall(
     out
 }
 
-/// Strips the trailing `-<epoch>-<hex>` suffix from a `.raw` file stem so
-/// hyphenated tool names like `golangci-lint` are preserved intact.
+/// Strips the trailing `-<hash>` (current content-addressed spills) or legacy `-<epoch>-<hex>`
+/// suffix from a `.raw` file stem so hyphenated tool names like `golangci-lint` stay intact.
 pub fn parse_spill_tool(stem: &str) -> &str {
     if let Some((rest, hex)) = stem.rsplit_once('-')
-        && let Some((tool, epoch)) = rest.rsplit_once('-')
-        && !tool.is_empty()
+        && !rest.is_empty()
         && !hex.is_empty()
         && hex.bytes().all(|b| b.is_ascii_hexdigit())
-        && !epoch.is_empty()
-        && epoch.bytes().all(|b| b.is_ascii_digit())
     {
-        return tool;
+        if let Some((tool, epoch)) = rest.rsplit_once('-')
+            && !tool.is_empty()
+            && !epoch.is_empty()
+            && epoch.bytes().all(|b| b.is_ascii_digit())
+        {
+            return tool;
+        }
+        if hex.len() >= 8 {
+            return rest;
+        }
     }
     stem
 }
@@ -341,8 +440,14 @@ fn resolve_target(dir: &Path, target: &str) -> Option<PathBuf> {
     let looks_like_path = target.contains('/') || target.contains('\\') || target.ends_with(".raw");
     if looks_like_path {
         let direct = Path::new(target);
-        if direct.is_file() {
-            return Some(direct.to_path_buf());
+        // Confine path reads to `.raw` files inside the spill directory (reject symlinks/traversal).
+        if direct.extension().and_then(|e| e.to_str()) == Some("raw")
+            && let Ok(canon_dir) = fs::canonicalize(dir)
+            && let Ok(canon_target) = fs::canonicalize(direct)
+            && canon_target.starts_with(&canon_dir)
+            && canon_target.is_file()
+        {
+            return Some(canon_target);
         }
     }
     let entries = list_spills(dir, 200);
@@ -420,6 +525,9 @@ pub fn extract_json_path(text: &str, path: &str, max_bytes: usize) -> String {
                     };
                     cur = next;
                     rem = &rest[end + 1..];
+                }
+                if !rem.is_empty() {
+                    return format!("[tkr recall: invalid path syntax in '{path}']\n");
                 }
             } else {
                 let Some(next) = cur.get(rem) else {

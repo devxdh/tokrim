@@ -227,7 +227,15 @@ pub fn apply_pipeline_with_pointer(
             | Pipeline::JsDiag
     ) && is_clean_pass_summary(&transformed.output);
 
-    match spill::maybe_spill_with_hint(&raw, &transformed.output, tool, &cfg, clean_pass_hint) {
+    // Ensure every compacted text pipeline redacts secrets consistently (`Pipeline::Json(_)`
+    // redacts leaf strings inside `json::compact_value` to preserve valid JSON).
+    let compacted_bytes = if matches!(pipeline, Pipeline::Json(_)) {
+        transformed.output
+    } else {
+        redact_low_roi_bytes(pipeline, transformed.output)
+    };
+
+    match spill::maybe_spill_with_hint(&raw, &compacted_bytes, tool, &cfg, clean_pass_hint) {
         Ok(outcome) => {
             let spilled = outcome.pointer.is_some();
             let stderr_pointer = if !cfg.pointer_on_stdout {
@@ -253,12 +261,12 @@ pub fn apply_pipeline_with_pointer(
         }
         Err(e) => {
             eprintln!("tkr: warning: failed to save raw spill: {}", e);
-            let bytes =
-                if cfg.cap_utf8_on_overflow && transformed.output.len() > cfg.max_output_bytes {
-                    spill::error_focused_cap_utf8(&transformed.output, cfg.max_output_bytes)
-                } else {
-                    transformed.output
-                };
+            let bytes = if cfg.cap_utf8_on_overflow && compacted_bytes.len() > cfg.max_output_bytes
+            {
+                spill::error_focused_cap_utf8(&compacted_bytes, cfg.max_output_bytes)
+            } else {
+                compacted_bytes
+            };
             PipelineOutput {
                 bytes,
                 spilled: false,
@@ -271,6 +279,14 @@ pub fn apply_pipeline_with_pointer(
 /// Returns `true` when compacted output reports a clean pass/build with zero errors.
 fn is_clean_pass_summary(out: &[u8]) -> bool {
     let text = String::from_utf8_lossy(out);
+    if text.contains("FAILED")
+        || text.contains("error[")
+        || text.contains("panicked at")
+        || text.contains("FAIL\t")
+        || text.contains("--- FAIL:")
+    {
+        return false;
+    }
     let first = text.lines().next().unwrap_or("").trim();
     (first.starts_with("ok: ") && first.contains("0 failed"))
         || first.starts_with("ok (")

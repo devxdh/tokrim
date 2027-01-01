@@ -45,6 +45,7 @@ fn compact_cargo(input: &str) -> String {
     let mut warnings: Vec<(String, String, usize)> = Vec::new();
     let mut in_failures_block = false;
     let mut has_error_or_warning = false;
+    let mut finished_dur: Option<String> = None;
     let mut ok_suites: Vec<(usize, usize)> = Vec::new();
     let mut running_count = 0usize;
     let mut i = 0;
@@ -96,7 +97,8 @@ fn compact_cargo(input: &str) -> String {
         }
 
         // Count `Running ...` / `Doc-tests ...` headers; collapse them unless diagnostics occur.
-        if trimmed.starts_with("Running ") && trimmed.contains("target/")
+        if (trimmed.starts_with("Running ")
+            && (trimmed.contains("target/") || trimmed.contains("target\\")))
             || trimmed.starts_with("Doc-tests ")
         {
             running_count += 1;
@@ -172,12 +174,12 @@ fn compact_cargo(input: &str) -> String {
             continue;
         }
 
-        // Shorten clean `Finished 'dev' profile [...] target(s) in 0.04s` lines when no errors/warnings exist.
-        if !has_error_or_warning
-            && trimmed.starts_with("Finished ")
+        // Defer `Finished ... in {dur}` until EOF so failing test runs never get prefixed with `ok (...)`.
+        if trimmed.starts_with("Finished ")
             && let Some((_, dur)) = trimmed.rsplit_once(" in ")
+            && !has_error_or_warning
         {
-            out.push_str(&format!("ok ({dur})\n"));
+            finished_dur = Some(dur.to_string());
             i += 1;
             continue;
         }
@@ -186,6 +188,14 @@ fn compact_cargo(input: &str) -> String {
         out.push_str(line);
         out.push('\n');
         i += 1;
+    }
+
+    if !has_error_or_warning
+        && let Some(dur) = finished_dur
+        && !out.contains("FAILED")
+        && !out.contains("error[")
+    {
+        out.push_str(&format!("ok ({dur})\n"));
     }
 
     if !ok_suites.is_empty() {

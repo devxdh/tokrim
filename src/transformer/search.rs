@@ -217,17 +217,18 @@ fn parse_search_line(line: &str) -> Option<(&str, Option<&str>, &str)> {
             && !path.starts_with(char::is_whitespace)
             && !path.contains("://")
         {
-            // Check if `path` itself is actually `real_path-123-code_with_colon`.
+            let rest = &line[sep_idx + 1..];
+            // Prefer exact `path:123:text` match lines before `-123-` context parsing so
+            // filenames containing `-<digits>-` (e.g. `migrations/2026-01-01-init.sql:10:foo`)
+            // are never chopped in half.
+            if let Some((num_part, after_num)) = split_line_number(rest) {
+                return Some((path, Some(num_part), after_num));
+            }
+            // Otherwise check if `path` itself is `real_path-123-code_with_colon`.
             if let Some(ctx_parsed) = parse_context_line(line, search_start)
                 && ctx_parsed.0.len() < path.len()
             {
                 return Some(ctx_parsed);
-            }
-            let rest = &line[sep_idx + 1..];
-            // Only parse `123:` or `123-` as a line number when `123` is followed by `:` (match)
-            // or `-` (context line), rejecting dates like `2026-12-21` after non-numbered matches.
-            if let Some((num_part, after_num)) = split_line_number(rest) {
-                return Some((path, Some(num_part), after_num));
             }
             return Some((path, None, rest));
         }

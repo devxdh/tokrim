@@ -357,8 +357,9 @@ fn compact_whitespace_table(text: &str) -> String {
         }
     }
 
-    // Detect `kubectl events` table (`LAST SEEN | TYPE | REASON | OBJECT | MESSAGE`).
+    // Detect `kubectl events` table (`[NAMESPACE | ]LAST SEEN | TYPE | REASON | OBJECT | MESSAGE`).
     if header.contains(&"REASON") && header.contains(&"MESSAGE") {
+        let last_seen_i = header.iter().position(|&c| c == "LAST SEEN");
         let type_i = header.iter().position(|&c| c == "TYPE");
         let reason_i = header.iter().position(|&c| c == "REASON");
         let msg_i = header.iter().position(|&c| c == "MESSAGE");
@@ -367,19 +368,30 @@ fn compact_whitespace_table(text: &str) -> String {
         out.push('\n');
         let mut groups: Vec<(String, String, usize)> = Vec::new();
         for row in &lines[1..] {
-            let age = row.first().copied().unwrap_or("");
+            let age_idx = last_seen_i.unwrap_or(0);
+            let age = row.get(age_idx).copied().unwrap_or("");
             let is_normal = type_i.and_then(|i| row.get(i)).copied() == Some("Normal");
-            // Keep Warning/Error events exact; normalize volatile pod suffixes on Normal events.
+            // Keep Warning/Error events exact; normalize volatile pod suffixes on Normal events
+            // while preserving NAMESPACE when `-A` is used.
             let key = if is_normal
                 && let (Some(ri), Some(mi)) = (reason_i, msg_i)
                 && let (Some(reason), Some(msg)) = (row.get(ri), row.get(mi))
             {
                 let norm_msg = crate::transformer::normalize_diag_signature(msg);
-                format!("Normal | {reason} | {norm_msg}")
-            } else if row.len() > 1 {
-                row[1..].join(" | ")
+                if age_idx > 0
+                    && let Some(ns) = row.first()
+                {
+                    format!("{ns} | Normal | {reason} | {norm_msg}")
+                } else {
+                    format!("Normal | {reason} | {norm_msg}")
+                }
             } else {
-                row.join(" | ")
+                row.iter()
+                    .enumerate()
+                    .filter(|&(idx, _)| idx != age_idx)
+                    .map(|(_, c)| *c)
+                    .collect::<Vec<_>>()
+                    .join(" | ")
             };
             if let Some((_, _, count)) = groups.iter_mut().find(|(_, k, _)| k == &key) {
                 *count += 1;
@@ -398,33 +410,44 @@ fn compact_whitespace_table(text: &str) -> String {
     }
 
     // Detect `kubectl api-resources` table (`NAME | SHORTNAMES | APIVERSION | NAMESPACED | KIND`).
-    if header.contains(&"APIVERSION")
-        && header.contains(&"KIND")
-        && let (Some(name_i), Some(ver_i)) = (
-            header.iter().position(|&c| c == "NAME"),
-            header.iter().position(|&c| c == "APIVERSION"),
-        )
-        && lines.len() >= 6
-    {
-        let mut by_ver: Vec<(String, Vec<String>)> = Vec::new();
-        for row in &lines[1..] {
-            let name = row.get(name_i).copied().unwrap_or("");
-            let ver = row.get(ver_i).copied().unwrap_or("?");
-            if name.is_empty() {
-                continue;
+    // Slice using header column byte offsets so empty `SHORTNAMES` cells don't shift `NAMESPACED`
+    // into `APIVERSION`.
+    if header.contains(&"APIVERSION") && header.contains(&"KIND") && lines.len() >= 6 {
+        let raw_non_empty: Vec<&str> = text
+            .lines()
+            .map(str::trim_end)
+            .filter(|l| !l.trim().is_empty())
+            .collect();
+        let col_starts = raw_non_empty
+            .first()
+            .map(|h| fixed_column_starts(h))
+            .unwrap_or_default();
+        let name_col = col_starts.iter().position(|(name, _)| *name == "NAME");
+        let ver_col = col_starts
+            .iter()
+            .position(|(name, _)| *name == "APIVERSION");
+        if let (Some(ni), Some(vi)) = (name_col, ver_col) {
+            let mut by_ver: Vec<(String, Vec<String>)> = Vec::new();
+            for raw_row in raw_non_empty.iter().skip(1) {
+                let name = slice_fixed_col(raw_row, &col_starts, ni);
+                let ver = slice_fixed_col(raw_row, &col_starts, vi);
+                let ver = if ver.is_empty() { "?" } else { ver };
+                if name.is_empty() {
+                    continue;
+                }
+                if let Some((_, names)) = by_ver.iter_mut().find(|(v, _)| v == ver) {
+                    names.push(name.to_string());
+                } else {
+                    by_ver.push((ver.to_string(), vec![name.to_string()]));
+                }
             }
-            if let Some((_, names)) = by_ver.iter_mut().find(|(v, _)| v == ver) {
-                names.push(name.to_string());
-            } else {
-                by_ver.push((ver.to_string(), vec![name.to_string()]));
+            if !by_ver.is_empty() && by_ver.len() * 2 <= raw_non_empty.len() {
+                let mut out = String::with_capacity(text.len() / 2);
+                for (ver, names) in by_ver {
+                    out.push_str(&format!("{ver}: {}\n", names.join(", ")));
+                }
+                return out;
             }
-        }
-        if by_ver.len() * 2 <= lines.len() {
-            let mut out = String::with_capacity(text.len() / 2);
-            for (ver, names) in by_ver {
-                out.push_str(&format!("{ver}: {}\n", names.join(", ")));
-            }
-            return out;
         }
     }
 
@@ -434,6 +457,47 @@ fn compact_whitespace_table(text: &str) -> String {
         out.push('\n');
     }
     out
+}
+
+/// Finds `(column_name, byte_start)` offsets in a fixed-width header row separated by `>= 2` spaces.
+fn fixed_column_starts(header_line: &str) -> Vec<(&str, usize)> {
+    let bytes = header_line.as_bytes();
+    let mut cols = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i] == b' ' {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let start = i;
+        while i < bytes.len() {
+            if bytes[i] == b' ' && bytes.get(i + 1) == Some(&b' ') {
+                break;
+            }
+            i += 1;
+        }
+        cols.push((header_line[start..i].trim(), start));
+    }
+    cols
+}
+
+/// Extracts the trimmed value of column `col_idx` from a fixed-width table row.
+fn slice_fixed_col<'a>(row: &'a str, col_starts: &[(&str, usize)], col_idx: usize) -> &'a str {
+    let start = col_starts[col_idx].1;
+    if start >= row.len() || !row.is_char_boundary(start) {
+        return "";
+    }
+    let end = col_starts
+        .get(col_idx + 1)
+        .map(|&(_, next_s)| next_s.min(row.len()))
+        .unwrap_or(row.len());
+    let mut safe_end = end;
+    while safe_end > start && !row.is_char_boundary(safe_end) {
+        safe_end -= 1;
+    }
+    row[start..safe_end].trim()
 }
 
 /// Formats `docker images` / `docker ps` / `docker network ls` / `docker volume ls` tables:

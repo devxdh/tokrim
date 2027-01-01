@@ -1,5 +1,5 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env sh
+set -eu
 
 REPO="devxdh/tokrim"
 BIN_NAME="tkr"
@@ -99,14 +99,17 @@ main() {
   echo "Downloading ${archive_name}..."
   if ! curl -fsSL "${base_url}/${archive_name}" -o "${tmp_dir}/${archive_name}"; then
     # Fallback for pinned older releases (< v1.30) that only published `-linux-gnu`.
-    if [[ "$target" == *-linux-musl ]]; then
-      target="${target%-musl}-gnu"
-      archive_name="${BIN_NAME}-${target}.tar.gz"
-      echo "Falling back to ${archive_name}..."
-      curl -fsSL "${base_url}/${archive_name}" -o "${tmp_dir}/${archive_name}"
-    else
-      exit 1
-    fi
+    case "$target" in
+      *-linux-musl)
+        target="${target%-musl}-gnu"
+        archive_name="${BIN_NAME}-${target}.tar.gz"
+        echo "Falling back to ${archive_name}..."
+        curl -fsSL "${base_url}/${archive_name}" -o "${tmp_dir}/${archive_name}"
+        ;;
+      *)
+        exit 1
+        ;;
+    esac
   fi
   curl -fsSL "${base_url}/SHA256SUMS.txt" -o "${tmp_dir}/SHA256SUMS.txt"
 

@@ -81,6 +81,9 @@ fn might_contain_secret(s: &str) -> bool {
         "sk-proj-",
         "sk-svcacct-",
         "AKIA",
+        "ASIA",
+        "ABIA",
+        "ACCA",
         "AIza",
         "xoxb-",
         "xoxp-",
@@ -128,12 +131,14 @@ fn redact_pem_blocks(input: &str) -> Cow<'_, str> {
             rest = &rest[body_start + end_rel + end_marker.len()..];
             changed = true;
         } else {
-            // Truncated private key block: redact to end of input so raw key bytes never leak.
+            // Truncated/standalone private key header: redact the header plus any contiguous
+            // PEM base64/header body lines without wiping unrelated trailing prose or JSON syntax.
+            let body = &rest[body_start..];
+            let consumed = scan_truncated_pem_body(body);
             out.push_str(&rest[..begin_rel]);
             out.push_str("[REDACTED:PRIVATE_KEY]");
-            rest = "";
+            rest = &body[consumed..];
             changed = true;
-            break;
         }
     }
 
@@ -142,6 +147,77 @@ fn redact_pem_blocks(input: &str) -> Cow<'_, str> {
     }
     out.push_str(rest);
     Cow::Owned(out)
+}
+
+/// Scans contiguous PEM base64/header lines after an unterminated `-----BEGIN ... PRIVATE KEY-----`.
+/// Returns `0` when no key material follows so trailing prose/JSON stays intact.
+fn scan_truncated_pem_body(body: &str) -> usize {
+    let bytes = body.as_bytes();
+    let mut b64_bytes = 0usize;
+
+    // Handle JSON-escaped `\n` inline payloads (`-----BEGIN ...-----\nMIIE...`) without
+    // consuming past the closing quote.
+    if body.starts_with("\\n") {
+        let mut j = 2usize;
+        while j < bytes.len() {
+            if bytes[j..].starts_with(b"\\n") || bytes[j..].starts_with(b"\\r") {
+                j += 2;
+                continue;
+            }
+            if is_pem_b64_byte(bytes[j]) {
+                b64_bytes += 1;
+                j += 1;
+                continue;
+            }
+            break;
+        }
+        return if b64_bytes >= 8 { j } else { 0 };
+    }
+
+    let mut pos = if body.starts_with("\r\n") {
+        2
+    } else if body.starts_with('\n') {
+        1
+    } else {
+        return 0;
+    };
+
+    let mut consumed = pos;
+    while pos < bytes.len() {
+        let line_end = bytes[pos..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(bytes.len(), |rel| pos + rel + 1);
+        let raw_line = &body[pos..line_end];
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            pos = line_end;
+            continue;
+        }
+        if trimmed.starts_with("Proc-Type:") || trimmed.starts_with("DEK-Info:") {
+            pos = line_end;
+            consumed = pos;
+            continue;
+        }
+        if trimmed.bytes().all(is_pem_b64_byte) {
+            b64_bytes += trimmed.len();
+            pos = line_end;
+            consumed = pos;
+            continue;
+        }
+        let prefix_len = raw_line.bytes().take_while(|&b| is_pem_b64_byte(b)).count();
+        if prefix_len >= 8 {
+            b64_bytes += prefix_len;
+            consumed = pos + prefix_len;
+        }
+        break;
+    }
+
+    if b64_bytes >= 8 { consumed } else { 0 }
+}
+
+fn is_pem_b64_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')
 }
 
 struct TokenRule {
@@ -247,6 +323,33 @@ const TOKEN_RULES: &[TokenRule] = &[
     },
     TokenRule {
         prefix: "AKIA",
+        min_total_len: 20,
+        exact_total_len: Some(20),
+        tag: "[REDACTED:AWS_KEY]",
+        allow_dash: false,
+        allow_underscore: false,
+        uppercase_alnum_only: true,
+    },
+    TokenRule {
+        prefix: "ASIA",
+        min_total_len: 20,
+        exact_total_len: Some(20),
+        tag: "[REDACTED:AWS_KEY]",
+        allow_dash: false,
+        allow_underscore: false,
+        uppercase_alnum_only: true,
+    },
+    TokenRule {
+        prefix: "ABIA",
+        min_total_len: 20,
+        exact_total_len: Some(20),
+        tag: "[REDACTED:AWS_KEY]",
+        allow_dash: false,
+        allow_underscore: false,
+        uppercase_alnum_only: true,
+    },
+    TokenRule {
+        prefix: "ACCA",
         min_total_len: 20,
         exact_total_len: Some(20),
         tag: "[REDACTED:AWS_KEY]",
@@ -397,10 +500,7 @@ fn redact_inline_tokens(input: &str) -> Cow<'_, str> {
             }
             let tok_len = j - tok_start;
             let tok_slice = &input[tok_start..j];
-            if tok_len >= 20
-                && !tok_slice.starts_with("[REDACTED:")
-                && !is_synthetic_placeholder(tok_slice)
-            {
+            if tok_len >= 20 && !is_synthetic_placeholder(tok_slice) {
                 out.push_str(&input[last_copied..tok_start]);
                 out.push_str("[REDACTED:BEARER_TOKEN]");
                 last_copied = j;

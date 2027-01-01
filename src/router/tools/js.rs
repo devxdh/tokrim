@@ -125,6 +125,13 @@ pub(in crate::router) fn prettier_should_bypass(args: &[String]) -> bool {
 
 /// Returns true when `vitest` should bypass compaction (help, version, watch/ui, json output).
 pub(in crate::router) fn vitest_should_bypass(args: &[String]) -> bool {
+    if args
+        .iter()
+        .find(|a| !a.starts_with('-'))
+        .is_some_and(|s| s == "watch")
+    {
+        return true;
+    }
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         if matches!(
@@ -406,11 +413,8 @@ pub(in crate::router) fn pnpm_should_bypass(args: &[String]) -> bool {
             skip_next = true;
             continue;
         }
-        if !arg.starts_with('-') {
+        if !arg.starts_with('-') && pos.len() < 2 {
             pos.push((idx, arg.as_str()));
-            if pos.len() >= 2 {
-                break;
-            }
         }
     }
     match pos.first().map(|&(_, s)| s) {
