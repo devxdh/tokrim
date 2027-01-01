@@ -313,8 +313,7 @@ fn loads_real_cline_3077_fixture_and_builds_handoff() {
             vec![
                 "--auto-approve".to_string(),
                 "false".to_string(),
-                "Read /tmp/HANDOFF.md and continue seamlessly from the current git state."
-                    .to_string(),
+                "Read /tmp/HANDOFF.md and continue from the current git state.".to_string(),
             ]
         ))
     );

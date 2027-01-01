@@ -102,25 +102,25 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 ## Browse by Tool
 
 <!-- BEGIN:TKR_TOOL_LINKS -->
-- [GitHub CLI (`gh`) Benchmark Report](./reports/gh.md) — 10 targets, **90.4%** saved
-- [HTTP (`curl` & `wget`) Benchmark Report](./reports/curl_wget.md) — 7 targets, **97.9%** saved
-- [Kubernetes (`kubectl`) Benchmark Report](./reports/kubectl.md) — 8 targets, **88.0%** saved
-- [GitLab CLI (`glab`) Benchmark Report](./reports/glab.md) — 7 targets, **30.8%** saved
-- [Docker CLI (`docker`) Benchmark Report](./reports/docker.md) — 7 targets, **69.8%** saved
-- [Git CLI (`git`) Benchmark Report](./reports/git.md) — 6 targets, **97.3%** saved
-- [Pytest (`pytest`) Benchmark Report](./reports/pytest.md) — 4 targets, **93.2%** saved
-- [Cargo (`cargo`) Benchmark Report](./reports/cargo.md) — 4 targets, **95.5%** saved
-- [JS/TS Test Runners (`bun test` & `node --test`) Benchmark Report](./reports/jstest.md) — 4 targets, **82.0%** saved
-- [JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`) Benchmark Report](./reports/jsdiag.md) — 4 targets, **92.5%** saved
-- [JS/TS Runners, Package Ops & Bundlers Benchmark Report](./reports/jspkg.md) — 6 targets, **54.3%** saved
-- [Go (`go test`, `go vet`, `go build`) Benchmark Report](./reports/go.md) — 5 targets, **79.0%** saved
-- [Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`) Benchmark Report](./reports/pytool.md) — 5 targets, **70.7%** saved
-- [C/C++ Build & Test (`ninja`, `ctest`) Benchmark Report](./reports/cpp.md) — 3 targets, **89.0%** saved
-- [Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`) Benchmark Report](./reports/fs.md) — 5 targets, **82.2%** saved
+- [GitHub CLI (`gh`) Benchmark Report](./reports/gh.md): 10 targets, **90.4%** saved
+- [HTTP (`curl` & `wget`) Benchmark Report](./reports/curl_wget.md): 7 targets, **97.9%** saved
+- [Kubernetes (`kubectl`) Benchmark Report](./reports/kubectl.md): 8 targets, **88.0%** saved
+- [GitLab CLI (`glab`) Benchmark Report](./reports/glab.md): 7 targets, **30.8%** saved
+- [Docker CLI (`docker`) Benchmark Report](./reports/docker.md): 7 targets, **69.8%** saved
+- [Git CLI (`git`) Benchmark Report](./reports/git.md): 6 targets, **97.3%** saved
+- [Pytest (`pytest`) Benchmark Report](./reports/pytest.md): 4 targets, **93.2%** saved
+- [Cargo (`cargo`) Benchmark Report](./reports/cargo.md): 4 targets, **95.5%** saved
+- [JS/TS Test Runners (`bun test` & `node --test`) Benchmark Report](./reports/jstest.md): 4 targets, **82.0%** saved
+- [JS/TS Diagnostics (`tsc`, `eslint`, `biome`, `prettier`) Benchmark Report](./reports/jsdiag.md): 4 targets, **92.5%** saved
+- [JS/TS Runners, Package Ops & Bundlers Benchmark Report](./reports/jspkg.md): 6 targets, **54.3%** saved
+- [Go (`go test`, `go vet`, `go build`) Benchmark Report](./reports/go.md): 5 targets, **79.0%** saved
+- [Python Lint & Env (`ruff`, `mypy`, `pip`, `uv`) Benchmark Report](./reports/pytool.md): 5 targets, **70.7%** saved
+- [C/C++ Build & Test (`ninja`, `ctest`) Benchmark Report](./reports/cpp.md): 3 targets, **89.0%** saved
+- [Search & Filesystem Utilities (`rg`, `grep`, `find`, `ls`, `tree`) Benchmark Report](./reports/fs.md): 5 targets, **82.2%** saved
 <!-- END:TKR_TOOL_LINKS -->
 
 ## Live Agent Harness Reports (`reports/agents/`)
 
-- [Antigravity (`agy 1.6.4` · Gemini Neon High, `rtk 1.4.0` vs `tkr 1.30.2`, 38 commands + 4 live sessions)](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md) — **82.3%** vs **53.8%**, **56/58** facts · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md)
-- [Antigravity (Claude Opus 5.5, `rtk 1.4.0` vs `tkr 1.22.0`, 37 commands)](./reports/agents/AGY_CLAUDE_OPUS_TEST.md) — **87.8%** vs **58.5%** · [log](./reports/agents/AGY_CLAUDE_OPUS_LOG.md)
+- [Antigravity (`agy 1.6.4` · Gemini Neon High, `rtk 1.4.0` vs `tkr 1.30.2`, 38 commands + 4 live sessions)](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md): **82.3%** vs **53.8%**, **56/58** facts · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md)
+- [Antigravity (Claude Opus 5.5, `rtk 1.4.0` vs `tkr 1.22.0`, 37 commands)](./reports/agents/AGY_CLAUDE_OPUS_TEST.md): **87.8%** vs **58.5%** · [log](./reports/agents/AGY_CLAUDE_OPUS_LOG.md)
 - [All agent reports](./reports/agents/README.md) · run your own with [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md)

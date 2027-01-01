@@ -151,6 +151,12 @@ pub fn run_redact(args: &[String]) -> i32 {
     } else {
         let mut combined = String::new();
         for p in &files {
+            if let Ok(meta) = fs::metadata(p)
+                && meta.len() > MAX_READ_BYTES
+            {
+                eprintln!("tkr redact: '{}' exceeds 32 MB limit", p.display());
+                return 1;
+            }
             match fs::read(p) {
                 Ok(bytes) => {
                     if bytes.len() as u64 > MAX_READ_BYTES {
@@ -298,6 +304,16 @@ pub fn run_pack(args: &[String]) -> i32 {
                 }
                 i += 1;
             }
+            s if s.starts_with("--budget=") => {
+                let v = &s["--budget=".len()..];
+                match sessions::parse_budget_bytes(v) {
+                    Some(b) => opts.budget_bytes = b,
+                    None => {
+                        eprintln!("tkr pack: invalid --budget '{v}' (try 4k, 8k, 16k, or >=512)");
+                        return 2;
+                    }
+                }
+            }
             "--full" => opts.full_neighbors = true,
             "--no-redact" => opts.redact_secrets = false,
             "--ext" => {
@@ -313,6 +329,14 @@ pub fn run_pack(args: &[String]) -> i32 {
                 }
                 i += 1;
             }
+            s if s.starts_with("--ext=") => {
+                for part in s["--ext=".len()..].split(',') {
+                    let clean = part.trim().trim_start_matches('.').to_ascii_lowercase();
+                    if !clean.is_empty() {
+                        opts.exts.push(clean);
+                    }
+                }
+            }
             "--exclude" => {
                 let Some(v) = args.get(i + 1) else {
                     eprintln!("tkr pack: missing value for --exclude");
@@ -320,6 +344,9 @@ pub fn run_pack(args: &[String]) -> i32 {
                 };
                 opts.excludes.push(v.clone());
                 i += 1;
+            }
+            s if s.starts_with("--exclude=") => {
+                opts.excludes.push(s["--exclude=".len()..].to_string());
             }
             "--copy" | "-c" => do_copy = true,
             "--write" | "-o" => {
@@ -329,6 +356,14 @@ pub fn run_pack(args: &[String]) -> i32 {
                 };
                 write_path = Some(PathBuf::from(v));
                 i += 1;
+            }
+            s if s.starts_with("--write=") => {
+                let v = &s["--write=".len()..];
+                if v.is_empty() {
+                    eprintln!("tkr pack: missing value for --write");
+                    return 2;
+                }
+                write_path = Some(PathBuf::from(v));
             }
             "--json" => as_json = true,
             other if other.starts_with('-') => {

@@ -439,22 +439,63 @@ pub(super) fn parse_diff_git_path(rest: &str) -> String {
     if let Some(idx) = rest.rfind(" b/") {
         return rest[idx + 3..].trim().to_string();
     }
-    rest.split_whitespace()
-        .last()
-        .unwrap_or("unknown")
-        .trim_start_matches("b/")
-        .to_string()
+    let tail = rest.split_whitespace().last().unwrap_or("unknown");
+    tail.strip_prefix("b/").unwrap_or(tail).to_string()
 }
 
 pub(super) fn unquote_git_path(raw: &str) -> String {
     let s = raw.trim();
-    if let Some(inner) = s.strip_prefix('"').and_then(|x| x.strip_suffix('"')) {
-        return inner
-            .replace("\\\"", "\"")
-            .replace("\\\\", "\\")
-            .replace("\\t", "\t");
+    let Some(inner) = s.strip_prefix('"').and_then(|x| x.strip_suffix('"')) else {
+        return s.to_string();
+    };
+    let bytes = inner.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            match bytes[i + 1] {
+                b'"' => {
+                    out.push(b'"');
+                    i += 2;
+                }
+                b'\\' => {
+                    out.push(b'\\');
+                    i += 2;
+                }
+                b't' => {
+                    out.push(b'\t');
+                    i += 2;
+                }
+                b'n' => {
+                    out.push(b'\n');
+                    i += 2;
+                }
+                b'r' => {
+                    out.push(b'\r');
+                    i += 2;
+                }
+                b'0'..=b'3'
+                    if i + 3 < bytes.len()
+                        && matches!(bytes[i + 2], b'0'..=b'7')
+                        && matches!(bytes[i + 3], b'0'..=b'7') =>
+                {
+                    let val = (bytes[i + 1] - b'0') * 64
+                        + (bytes[i + 2] - b'0') * 8
+                        + (bytes[i + 3] - b'0');
+                    out.push(val);
+                    i += 4;
+                }
+                other => {
+                    out.push(other);
+                    i += 2;
+                }
+            }
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
     }
-    s.to_string()
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 pub(super) fn parse_hunk_new_start(line: &str) -> Option<usize> {

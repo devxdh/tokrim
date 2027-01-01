@@ -748,10 +748,10 @@ pub fn render_share_card(
     let est_usd = (est_tokens as f64 / 1_000_000.0) * rate.per_m_tokens;
 
     let heading = match (tool_filter, since_label) {
-        (Some(t), Some(w)) => format!("**tokrim (`tkr`) — `{t}`, last {w}**"),
-        (Some(t), None) => format!("**tokrim (`tkr`) — `{t}`**"),
-        (None, Some(w)) => format!("**tokrim (`tkr`) — last {w}**"),
-        (None, None) => "**tokrim (`tkr`) — lifetime savings**".to_string(),
+        (Some(t), Some(w)) => format!("**tokrim (`tkr`) · `{t}`, last {w}**"),
+        (Some(t), None) => format!("**tokrim (`tkr`) · `{t}`**"),
+        (None, Some(w)) => format!("**tokrim (`tkr`) · last {w}**"),
+        (None, None) => "**tokrim (`tkr`) · lifetime savings**".to_string(),
     };
 
     let mut out = format!(

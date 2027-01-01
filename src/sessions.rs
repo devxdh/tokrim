@@ -596,7 +596,12 @@ pub fn copy_to_clipboard(text: &str) -> Result<&'static str, String> {
             return Ok(bin);
         }
     }
-    Err("no working clipboard utility found (install wl-copy, xclip, or xsel)".to_string())
+    #[cfg(target_os = "macos")]
+    return Err("no working clipboard utility found (expected pbcopy)".to_string());
+    #[cfg(windows)]
+    return Err("no working clipboard utility found (expected clip.exe)".to_string());
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return Err("no working clipboard utility found (install wl-copy, xclip, or xsel)".to_string());
 }
 
 // ============================================================================
@@ -918,8 +923,8 @@ pub fn run_handoff(args: &[String]) -> i32 {
             "--help" | "-h" => {
                 println!(
                     "Usage: tkr handoff [session-id] [options]\n\n\
-                     Builds a compact, secret-redacted, git-anchored handoff brief from any local\n\
-                     coding-agent session so you can continue seamlessly in another agent or chat.\n\n\
+                     Build a compact, redacted, git-anchored brief from a local agent session\n\
+                     so you can continue in another agent or web chat.\n\n\
                      Options:\n  \
                        --agent <name>    Filter source session agent (when using latest)\n  \
                        --to <name>       Target agent (claude, codex, opencode, agy, gemini, copilot, pi, cline)\n  \
@@ -1173,6 +1178,8 @@ fn shell_quote_display(s: &str) -> String {
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '\\' | '.' | '_' | '-' | ':' | '~'))
     {
         s.to_string()
+    } else if cfg!(windows) {
+        format!("'{}'", s.replace('\'', "''"))
     } else {
         format!("'{}'", s.replace('\'', "'\\''"))
     }

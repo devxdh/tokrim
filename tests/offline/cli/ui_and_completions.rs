@@ -132,6 +132,33 @@ fn completions_generate_dynamic_wrappers_and_complete_live_values() {
     let files = run(&["__complete", "--", "outline", ""]);
     assert_eq!(files.trim(), "__FILES__");
 
+    // Verify dynamic flag lists match real subcommand parsers (no stale flags).
+    let disc_flags = run(&["__complete", "--", "discover", "-"]);
+    assert!(
+        disc_flags.contains("--days") && !disc_flags.contains("--since"),
+        "{disc_flags}"
+    );
+    let outline_flags = run(&["__complete", "--", "outline", "-"]);
+    assert!(
+        outline_flags.contains("--max-symbols") && !outline_flags.contains("--max-lines"),
+        "{outline_flags}"
+    );
+    let map_flags = run(&["__complete", "--", "map", "-"]);
+    assert!(
+        map_flags.contains("--depth") && map_flags.contains("--max-files"),
+        "{map_flags}"
+    );
+    let recall_flags = run(&["__complete", "--", "recall", "-"]);
+    assert!(
+        recall_flags.contains("--errors") && recall_flags.contains("--json-path"),
+        "{recall_flags}"
+    );
+    let init_flags = run(&["__complete", "--", "init", "-"]);
+    assert!(
+        init_flags.contains("--gemini-cli") && init_flags.contains("--cline"),
+        "{init_flags}"
+    );
+
     // Verify `tkr session handoff` alias and `--no-tmp` filter work end-to-end.
     let tmp_sess = home.join(".claude/projects/-tmp-scratch");
     std::fs::create_dir_all(&tmp_sess).unwrap();

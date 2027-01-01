@@ -10,7 +10,7 @@ Every command flows through five simple layers:
 2. **Router & Runner (`src/router.rs`, `src/router/tools*.rs`, `src/runner.rs`)**: Matches 49 primary tools (52 commands incl. `pip3`, `mvnw`, `gradlew`) via a strict read-only allowlist. Preserves exit codes, signals, `stdin`, and `stderr`, and bypasses anything exceeding `32 MB` or redirected to a file.
 3. **Transformers (`src/transformer/*.rs`)**: Cleans output using pure-Rust rules while protecting code blocks, failing tests, stack traces, and valid JSON on `stdout`.
 4. **Safety Nets (`src/spill.rs`, `src/transformer/redact.rs`, `src/dedup.rs`)**: Saves full raw logs to private `.raw` files (`0700` dir / `0600` files, 24h TTL), applies a Do-No-Harm floor in hook mode, redacts real credentials/PEM keys while leaving test placeholders alone, and deduplicates repeated runs inside a session.
-5. **Setup & Local Tools (`src/init*.rs`, `src/mcp*.rs`, `src/stats.rs`, `src/audit.rs`, `src/discover.rs`, `src/outline.rs`)**: Installs agent rules/hooks, serves hook-less MCP clients, tracks local savings, runs read-only repo audits, replays local transcripts offline, and extracts bounded symbol outlines/maps.
+5. **Setup & Local Tools (`src/init*.rs`, `src/mcp*.rs`, `src/stats.rs`, `src/audit.rs`, `src/discover.rs`, `src/outline.rs`, `src/review*.rs`, `src/pack.rs`, `src/sessions*.rs`, `src/xray.rs`)**: Installs agent rules/hooks, serves hook-less MCP clients, tracks local savings, reviews diffs, packs/redacts code, hands off sessions, audits repos, replays transcripts offline, and extracts symbol outlines/maps.
 
 ---
 
@@ -36,13 +36,13 @@ Every command flows through five simple layers:
 
 - **Explicit wrapper**: `tkr gh ...`, `tkr cargo test`, `tkr curl -sL <url>`.
 - **PATH shim / symlink**: `tkr` symlinked as an upstream binary; `runner::find_upstream_binary` skips `current_exe()` so it never loops.
-- **Built-ins**: `pipe`, `init`, `doctor`, `hook`, `rewrite`, `stats`, `audit`, `discover`, `outline`, `map`, `recall`, `mcp`, `trust`, `completions`, `update`.
+- **Built-ins**: `pipe`, `init`, `doctor`, `hook`, `rewrite`, `stats`, `audit`, `discover`, `xray`, `review`, `session`, `handoff`, `outline`, `map`, `pack`, `redact`, `recall`, `filter`, `trust`, `mcp`, `completions`, `update`.
 
 ### When `tkr` Passes Output Through Untouched
 
 - `TOKRIM_BYPASS=1` is set.
 - `stdout` is redirected to a regular file (`fstat` `S_ISREG`), so `tkr curl ... > page.html` writes raw bytes. Commands invoked with `TOKRIM_HOOK=1` are the exception because harnesses like Claude Code capture Bash output in a regular file (and the hook already skips commands with redirects).
-- Output exceeds `MAX_CAPTURE_BYTES` (`32 MB`) — `runner.rs` flushes the buffer and streams the rest directly.
+- Output exceeds `MAX_CAPTURE_BYTES` (`32 MB`): `runner.rs` flushes the buffer and streams the rest directly.
 - Non-UTF8 binary payloads.
 - Mutating, interactive, streaming (`-f`/`--watch`), or custom-format flags (`--jq`, `--template`, `-o`, `-I`, `--web`).
 - **Hook Do-No-Harm floor**: in hook mode, small low-ROI cuts (`raw < 1,536 B`, `saved < 512 B`, `< 60%`) pass through raw so hook overhead never costs more than it saves. Override with `TOKRIM_MIN_BYTES`.
@@ -67,6 +67,10 @@ src/
 ├── stats.rs                # Append-only stats.tsv, 24 KB delivered counterfactual, PNG/SVG cards
 ├── audit.rs                # Read-only repo scorecard (`tkr audit`)
 ├── discover.rs             # Offline local transcript replay (`tkr discover --replay`)
+├── xray.rs                 # Read-only cross-harness waste/retry/secret report & SVG card (`tkr xray`)
+├── review.rs / review/     # Pre-commit diff reviewer (`tkr review`)
+├── sessions.rs / sessions/ # Cross-harness `tkr session list|resume` and `tkr handoff` (10 harnesses)
+├── pack.rs                 # Budgeted symbol-aware `tkr pack` and standalone `tkr redact`
 ├── outline.rs              # Symbol outlines (`tkr outline`) & bounded repo maps (`tkr map`)
 ├── recall.rs               # Bounded `.raw` slice reader (`tkr recall`)
 ├── init.rs / init/         # Rules, doctor (--fix), RTK coexistence, and hook/plugin installers
@@ -98,7 +102,7 @@ src/
 ## 5. Key Compaction & Safety Design Decisions
 
 - **Valid JSON always (`src/transformer/json.rs`)**: `Pipeline::Json` keeps `pointer_on_stdout = false` and `cap_utf8_on_overflow = false`; any `.raw` pointer goes to `stderr`. Uses a **two-regime budget**: complete valid JSON up to `20 KB`, and when truncation is unavoidable it drops to a tight `6 KB` while retaining high-signal statistical outliers (e.g. degraded/error records in otherwise uniform arrays).
-- **Tier-2 overflow & `.raw` recovery (`src/spill.rs`)**: Full uncompacted `stdout` is saved in `$TOKRIM_SPILL_DIR`, `$XDG_RUNTIME_DIR/tokrim`, or `/tmp/tokrim-<uid>` (`0700`/`0600`, 24h TTL) as `<tool>-<hash>.raw`. When text exceeds `TOKRIM_MAX_BYTES` (`20,480` default), Tier-2 drops to `6 KB` while preserving head, tail, and middle-of-log failure windows. Clean passing summaries emit a calm pointer so agents don't waste a turn re-reading `.raw`.
+- **Tier-2 overflow & `.raw` recovery (`src/spill.rs`)**: Full uncompacted `stdout` is saved in `$TOKRIM_SPILL_DIR`, `$XDG_RUNTIME_DIR/tokrim`, or `/tmp/tokrim-<uid>` (`0700`/`0600`, 24h TTL) as `<tool>-<hash>.raw`. When text exceeds `TOKRIM_MAX_BYTES` (`16,384` default), Tier-2 drops to `6 KB` while preserving head, tail, and middle-of-log failure windows. Clean passing summaries emit a calm pointer so agents don't waste a turn re-reading `.raw`.
 - **Code & generic protection (`src/transformer/markdown.rs`, `src/transformer/html.rs`)**: Fenced code blocks (` ``` ` / `~~~`) and `<pre><code>` are never modified. Inline HTML cleanup strips boilerplate tags (`<p>`, `<ul>`, `<li>`, `<blockquote>`, headings, `<code>`, `<a href>`) outside code fences without touching type generics like `Vec<String>` or `Option<T>`.
 - **Confidence-tiered `PostToolUse` (`src/posthook.rs`)**: Never touches `Read`/`Edit`/`Write`. Below `16 KB`, skips piped/filtered/multi-line commands (`|`, `\n`, `--jq`, `--format`, `--template`, `jsonpath`) and requires `>= 50%` & `>= 4 KB` saved on heuristic logs so targeted user filters stay intact.
 - **Deterministic secret redaction (`src/transformer/redact.rs`)**: Masks real credentials and PEM private keys before output reaches the model, while skipping obvious fixture placeholders (`AKIAIOSFODNN7EXAMPLE`, `fake_key`, `your_api_key`, `dummy`, `example`, etc.). Opt out with `TOKRIM_REDACT=0`.

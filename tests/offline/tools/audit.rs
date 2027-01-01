@@ -110,7 +110,7 @@ fn renders_human_share_and_json_reports() {
     assert!(human.contains("tkr init --hook"));
 
     let share = render_share_markdown(&report);
-    assert!(share.contains("### `tkr audit` — `my-app`"));
+    assert!(share.contains("### `tkr audit`: `my-app`"));
     assert!(share.contains("| `git log -n 40` |"));
     assert!(share.contains("| **Total** |"));
 

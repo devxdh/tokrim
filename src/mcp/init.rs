@@ -463,7 +463,7 @@ pub fn run_mcp_init(args: &[String]) -> i32 {
                 let hooked = hooks::is_hook_installed(&home, target);
                 if !hooked {
                     println!(
-                        "Note: {} detected — skipped MCP (hooks are faster & 0-token overhead). Run `tkr init` instead.",
+                        "Note: {} detected; skipped MCP (hooks are faster and add no tool-schema overhead). Run `tkr init` instead.",
                         target.name()
                     );
                 }

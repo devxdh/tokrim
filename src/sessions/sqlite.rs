@@ -61,9 +61,9 @@ fn query_via_sqlite3_cli(db_path: &Path, sql: &str) -> Option<Vec<Value>> {
 
 fn query_via_python3_stdlib(db_path: &Path, sql: &str) -> Option<Vec<Value>> {
     const SCRIPT: &str = "\
-import json, sqlite3, sys, urllib.parse
+import json, pathlib, sqlite3, sys
 db_path, sql = sys.argv[1], sys.argv[2]
-uri = 'file:' + urllib.parse.quote(db_path) + '?mode=ro'
+uri = pathlib.Path(db_path).resolve().as_uri() + '?mode=ro'
 con = sqlite3.connect(uri, uri=True, timeout=2.0)
 con.row_factory = sqlite3.Row
 def clean(v):

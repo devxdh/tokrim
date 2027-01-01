@@ -506,7 +506,7 @@ def render_tool_links(tools: list[dict[str, Any]]) -> str:
         n, raw_b, _, tkr_b, *_ = _tool_totals(data)
         label = label_map.get(tid, f"`{tid}` Benchmark Report")
         lines.append(
-            f"- [{label}](./reports/{tid}.md) — {n} targets, **{pct_str(raw_b, tkr_b)}** saved"
+            f"- [{label}](./reports/{tid}.md): {n} targets, **{pct_str(raw_b, tkr_b)}** saved"
         )
     return "\n".join(lines)
 

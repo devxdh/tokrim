@@ -1402,7 +1402,7 @@ pub fn render_human(report: &AuditReport, show_sample: bool, use_color: bool) ->
 
     let mut out = String::new();
     out.push_str(&format!(
-        "{bold}tkr audit{reset} — {bold}{repo_name}{reset} ({dim}{detected} · {}{reset})\n",
+        "{bold}tkr audit{reset} · {bold}{repo_name}{reset} ({dim}{detected} · {}{reset})\n",
         report.mode_label
     ));
     if report.may_write_cache_tools.is_empty() {
@@ -1590,7 +1590,7 @@ pub fn render_share_markdown(report: &AuditReport) -> String {
         .unwrap_or_else(|| report.dir.display().to_string());
 
     let mut out = format!(
-        "### `tkr audit` — `{repo_name}`\n\nHow much smaller common commands get with `tkr` ({}):\n\n| Command | Original | With `tkr` | Smaller by | Est. tokens saved |\n| :--- | ---: | ---: | ---: | ---: |\n",
+        "### `tkr audit`: `{repo_name}`\n\nHow much smaller common commands get with `tkr` ({}):\n\n| Command | Original | With `tkr` | Smaller by | Est. tokens saved |\n| :--- | ---: | ---: | ---: | ---: |\n",
         report.mode_label
     );
 

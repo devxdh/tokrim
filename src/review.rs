@@ -1,9 +1,8 @@
-//! Zero-LLM, deterministic pre-commit diff reviewer (`tkr review`).
+//! Pre-commit diff reviewer (`tkr review`).
 //!
 //! Analyzes staged changes, working-tree diffs, git ranges, or piped unified diffs
-//! in a few milliseconds with zero network calls and zero extra AI cost.
-//! Reuses [`crate::transformer::diff`] noise classifiers, [`crate::transformer::redact`]
-//! secret detection, and [`crate::outline`] symbol extraction.
+//! locally in a few milliseconds. Reuses [`crate::transformer::diff`] noise classifiers,
+//! [`crate::transformer::redact`] secret detection, and [`crate::outline`] symbol extraction.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, IsTerminal, Read, Write};
@@ -276,7 +275,7 @@ pub fn run_review(args: &[String]) -> i32 {
                 );
             } else {
                 println!(
-                    "Nothing to review — working tree and staging area are clean.\n\
+                    "Nothing to review: working tree and staging area are clean.\n\
                      Tip: run `tkr review --last`, `tkr review --last 3`, or `tkr review --branch`."
                 );
             }
@@ -314,9 +313,9 @@ pub fn run_review(args: &[String]) -> i32 {
 fn print_help() {
     println!(
         "Usage: tkr review [options] [ref-or-range]\n\n\
-         Fast, zero-LLM pre-commit diff reviewer. Checks secrets, sensitive files,\n\
-         new dependencies, weakened/skipped tests, unsafe patterns, public API changes,\n\
-         swallowed errors, debug leftovers, and diff size.\n\n\
+         Check diffs before committing: secrets, sensitive files, new dependencies,\n\
+         weakened/skipped tests, unsafe patterns, public API changes, swallowed errors,\n\
+         debug leftovers, and diff size.\n\n\
          Input modes (auto-selects stdin -> staged -> unstaged when omitted):\n  \
            --staged, --cached    Review staged index changes\n  \
            --last [N]            Review last N commit(s) combined (default: 1, i.e. HEAD)\n  \
@@ -526,6 +525,17 @@ pub(super) struct FileState {
     allow_hits: Vec<(usize, String)>,
 }
 
+fn parse_plus_plus_plus_path(line: &str) -> Option<String> {
+    if let Some(p) = line.strip_prefix("+++ b/") {
+        return Some(unquote_git_path(p));
+    }
+    if line.starts_with("+++ \"b/") {
+        let decoded = unquote_git_path(&line[4..]);
+        return Some(decoded.strip_prefix("b/").unwrap_or(&decoded).to_string());
+    }
+    None
+}
+
 /// Parses a unified diff and returns a deterministic [`ReviewReport`].
 pub fn analyze_diff(diff_text: &str, source_label: &str) -> ReviewReport {
     let mut report = ReviewReport {
@@ -545,9 +555,9 @@ pub fn analyze_diff(diff_text: &str, source_label: &str) -> ReviewReport {
             continue;
         }
         let Some(ref mut st) = cur else {
-            // Support headerless single-file unified diffs (`--- a/...` / `+++ b/...`)
-            if let Some(p) = line.strip_prefix("+++ b/") {
-                cur = Some(new_file_state(p.to_string()));
+            // Support headerless single-file unified diffs (`--- a/...` / `+++ b/...` or quoted `"b/..."`)
+            if let Some(p) = parse_plus_plus_plus_path(line) {
+                cur = Some(new_file_state(p));
             }
             continue;
         };
@@ -557,8 +567,7 @@ pub fn analyze_diff(diff_text: &str, source_label: &str) -> ReviewReport {
                 st.is_deleted = true;
                 continue;
             }
-            if let Some(p) = line.strip_prefix("+++ b/") {
-                let decoded = unquote_git_path(p);
+            if let Some(decoded) = parse_plus_plus_plus_path(line) {
                 if decoded != st.path {
                     *st = new_file_state(decoded);
                 }

@@ -802,12 +802,12 @@ pub fn run_init(args: &[String]) -> i32 {
     if !upgrade_existing {
         if let Some(env_kind) = detect_environment() {
             println!(
-                "[info]    detected {env_kind} environment — run `tkr doctor` to verify remote setup"
+                "[info]    detected {env_kind} environment; run `tkr doctor` to verify remote setup"
             );
         }
         if !is_tkr_in_noninteractive_shell() {
             println!(
-                "[warn]    tkr is not in non-interactive shell PATH — pass `--hook` so hooks store the full path, or add ~/.local/bin to PATH"
+                "[warn]    tkr is not in non-interactive shell PATH; pass `--hook` so hooks store the full path, or add ~/.local/bin to PATH"
             );
         }
     }

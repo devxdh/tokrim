@@ -10,7 +10,7 @@ pub(super) const RULE_BLOCK: &str = "\
 - **TKR Wrapper:** Prefix read-only CLI calls (`tkr gh`, `tkr glab`, `tkr git`, `tkr cargo`, `tkr go`, `tkr pytest`, `tkr kubectl`, `tkr docker`, JS/TS tests & linters, `tkr curl`, `tkr wget`) with `tkr` instead of bare commands or `rtk`. Skip when already filtering (`--jq`, `| grep`, `> file`).\n\
 - **Large Scripts:** Pipe verbose script output through `| tkr pipe`; fetch web/API text via `tkr curl -sL <url>` to `stdout`.\n\
 - **Bounded Reads:** Locate symbols with `rg -n` first; read `<= 150` lines (or `tkr outline <file>` over ~300 lines) instead of full files.\n\
-- **Raw-First Recovery:** Never re-run a command for uncompacted output—always `grep` or bounded-read the `.raw` path in `[tkr: ... | raw: ...]` first.\n";
+- **Raw-First Recovery:** Never re-run a command for uncompacted output; always `grep` or bounded-read the `.raw` path in `[tkr: ... | raw: ...]` first.\n";
 
 /// Compact, 100% static rule block used when a native hook or plugin already rewrites
 /// commands automatically. Stays byte-identical across runs to preserve LLM prompt caches.
@@ -23,7 +23,7 @@ pub(super) const HEADER: &str = "## Token-Saving CLI & Web Rules\n";
 pub(super) const CODE_MODE_HEADER: &str = "\n## Code Mode (Max Token Efficiency)\n";
 
 pub(super) const CODE_MODE_BLOCK: &str = "\
-- **Scripted Batching Over Multi-Turn Loops:** When inspecting, transforming, or aggregating data across multiple files, endpoints, or PRs, write a single short script (piped through `| tkr pipe` if large) that filters and prints only the distilled summary—avoid sequential round-trip tool calls.\n\
+- **Scripted Batching Over Multi-Turn Loops:** When inspecting, transforming, or aggregating data across multiple files, endpoints, or PRs, write a single short script (piped through `| tkr pipe` if large) that filters and prints only the distilled summary instead of sequential round-trip tool calls.\n\
 - **Targeted Reads Only:** Use `tkr outline <file>` before reading files over ~300 lines, or locate symbols with `rg -n` / `grep -E` first, then read only the needed line range instead of dumping entire files.\n\
 - **Batch Independent Calls:** Issue independent file reads and shell commands in parallel in a single turn, and prefer `grep -E` over multiple `cat | grep` calls.\n\
 - **Targeted Tests:** Run single test files or filtered test flags (`cargo test <name>`, `go test -run <name>`) so passing test logs don't flood context.\n";

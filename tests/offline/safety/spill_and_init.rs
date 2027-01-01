@@ -667,7 +667,7 @@ fn update_check_semver_cache_and_rate_limit() {
     // Exact notice format.
     assert_eq!(
         format_notice("v1.2.0", "1.0.1"),
-        "[tkr: v1.2.0 available (current: v1.0.1) — run `tkr update`]"
+        "[tkr: v1.2.0 available (current: v1.0.1) | run `tkr update`]"
     );
 
     // Rate limiting on wrapped commands vs always-show on doctor/stats.
@@ -936,7 +936,7 @@ fn stats_since_rate_presets_and_share_card() {
 
     let neon = parse_rate("neon").unwrap();
     let card = render_share_card(&filtered, None, Some("7d"), &neon);
-    assert!(card.contains("**tokrim (`tkr`) — last 7d**"));
+    assert!(card.contains("**tokrim (`tkr`) · last 7d**"));
     assert!(card.contains("2 runs"));
     assert!(card.contains("`rg`"));
     assert!(card.contains("`cargo`"));

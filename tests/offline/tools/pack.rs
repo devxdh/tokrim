@@ -165,7 +165,7 @@ fn pack_includes_target_full_outlines_neighbors_and_skips_sensitive_files() {
 fn cli_pack_json_and_dynamic_completions_work() {
     let bin = env!("CARGO_BIN_EXE_tkr");
     let out = Command::new(bin)
-        .args(["pack", "src/ui.rs", "--budget", "4k", "--json"])
+        .args(["pack", "src/ui.rs", "--budget=4k", "--ext=rs", "--json"])
         .env("TOKRIM_NO_UPDATE_CHECK", "1")
         .output()
         .unwrap();

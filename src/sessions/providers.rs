@@ -172,7 +172,7 @@ pub fn target_launch_command(
     brief_path: &Path,
 ) -> Option<(String, Vec<String>)> {
     let prompt = format!(
-        "Read {} and continue seamlessly from the current git state.",
+        "Read {} and continue from the current git state.",
         brief_path.display()
     );
     match target_agent {

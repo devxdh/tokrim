@@ -26,7 +26,7 @@ const BUILTINS: &[(&str, &str)] = &[
     ),
     (
         "review",
-        "Zero-LLM pre-commit diff review (secrets, deps, tests, API)",
+        "Check diffs before committing (secrets, deps, tests, API)",
     ),
     ("audit", "Test tkr on your local repo"),
     (
@@ -60,21 +60,22 @@ const HANDOFF_FLAGS: &str =
 const XRAY_FLAGS: &str = "--days --agent -a --svg --out -o --json --no-color --help";
 const REVIEW_FLAGS: &str = "--staged --cached --last --branch --base --strict --fail-on --max-findings --json --no-color --help";
 const AUDIT_FLAGS: &str = "--checks --with-tests --online --sample --share --out --file --rate --timeout --json --no-color --help";
-const DISCOVER_FLAGS: &str = "--replay --since --limit --json --help";
-const OUTLINE_FLAGS: &str = "--max-lines --help";
-const MAP_FLAGS: &str = "--max-bytes --help";
+const DISCOVER_FLAGS: &str = "--days --replay --json --no-color --help";
+const OUTLINE_FLAGS: &str = "--max-symbols --json --help";
+const MAP_FLAGS: &str = "--depth --max-files --max-bytes --json --help";
 const PACK_FLAGS: &str =
     "--budget -b --full --ext --exclude --no-redact --copy -c --write -o --json --help";
 const REDACT_FLAGS: &str = "--check --stats --json --help";
 const FILTER_FLAGS: &str = "list test --help";
 const TRUST_FLAGS: &str = "--revoke --list --help";
-const INIT_FLAGS: &str = "--all --agy --antigravity --claude --codex --opencode --cursor --windsurf --pi --project --hook --code-mode --remove --exclude-rtk --upgrade-existing --yes --dry-run --help";
+const INIT_FLAGS: &str = "--all --agy --antigravity --claude --codex --gemini-cli --copilot --openclaw --cline --opencode --cursor --windsurf --pi --project --hook --code-mode --remove --exclude-rtk --upgrade-existing --yes -y --dry-run --help";
 const STATS_FLAGS: &str = "--tool --since --rate --share --markdown --card --svg --png --out --json --no-color --reset --help";
-const DOCTOR_FLAGS: &str = "--fix --dry-run --json --quiet -q --help";
+const DOCTOR_FLAGS: &str = "--fix --dry-run --json --quiet -q --no-color --help";
 const UPDATE_FLAGS: &str = "--dry-run --check --no-init --help";
 const MCP_FLAGS: &str = "init --agent --dry-run --remove --print --help";
 const PIPE_FLAGS: &str = "--json --html --md --markdown --log --diff --list --help";
-const RECALL_FLAGS: &str = "--help";
+const RECALL_FLAGS: &str =
+    "-e --errors -C --context -L --lines -n --tail --around --json-path --max-bytes --help";
 const COMPLETIONS_ARGS: &str = "bash zsh fish powershell --install --remove --dry-run --help";
 
 const GIT_SUBCOMMANDS: &[&str] = &[
@@ -147,12 +148,17 @@ fn complete_session_ids(cur: &str) {
     };
     let mut all = sessions::discover_all_sessions(&home, None);
     // Prioritize real project directories over `/tmp` scratch runs when completing.
-    let tmp_dir = std::env::temp_dir().to_string_lossy().to_ascii_lowercase();
+    let tmp_dir = std::env::temp_dir()
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
     all.sort_by_key(|s| {
-        let low = s.directory.to_ascii_lowercase();
+        let low = s.directory.replace('\\', "/").to_ascii_lowercase();
         let is_tmp = low.starts_with("/tmp/")
+            || low == "/tmp"
             || low.starts_with("/var/tmp/")
-            || (!tmp_dir.is_empty() && low.starts_with(&tmp_dir));
+            || (!tmp_dir.is_empty() && (low == tmp_dir || low.starts_with(&format!("{tmp_dir}/"))));
         (is_tmp, std::cmp::Reverse(s.updated_unix_s))
     });
     all.truncate(30);
@@ -569,8 +575,13 @@ complete -c tkr -f -n '__tkr_wrapped_cmd' -a '(__tkr_delegate_wrapped)'
 /// Detects the current user's shell name from `$SHELL` (or `pwsh` on Windows).
 pub fn detect_shell() -> Option<&'static str> {
     if let Ok(sh) = std::env::var("SHELL") {
-        let base = sh.rsplit('/').next().unwrap_or(&sh).to_ascii_lowercase();
-        return match base.as_str() {
+        let base = sh
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&sh)
+            .to_ascii_lowercase();
+        let base = base.strip_suffix(".exe").unwrap_or(&base);
+        return match base {
             "bash" => Some("bash"),
             "zsh" => Some("zsh"),
             "fish" => Some("fish"),

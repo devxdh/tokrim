@@ -83,7 +83,7 @@ pub fn run_discover(args: &[String]) -> i32 {
              which commands tkr could have compacted.\n\n\
              Options:\n  \
              --days <N>   Look back N days (default: 7)\n  \
-             --replay     Replay recorded tool outputs offline (24 KB delivered cap, $0 cost)\n  \
+             --replay     Replay recorded tool outputs offline (24 KB delivered cap)\n  \
              --json       Emit machine-readable JSON\n  \
              --no-color   Disable ANSI colors"
         );
