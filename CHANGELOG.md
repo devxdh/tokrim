@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.37.0](https://github.com/devxdh/tokrim/compare/v1.36.1...v1.37.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** add dynamic completions, wrapped-tool delegation, and ux polishes ([#206](https://github.com/devxdh/tokrim/issues/206)) ([207393f](https://github.com/devxdh/tokrim/commit/207393f508d497e1865f3d59fa689b4d406df420))
+
 ## [1.36.1](https://github.com/devxdh/tokrim/compare/v1.36.0...v1.36.1) (2027-01-01)
 
 
