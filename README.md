@@ -59,6 +59,14 @@ Most token-saving tools headline giant "90% smaller output" numbers. **We don't 
   <img src="./assets/images/what-to-expect.png" alt="Honest expectation card: Shell-heavy work saves roughly 11-20% est. USD in live runs with 36/36 pass and zero extra turns; file-editing work stays roughly flat within variance; context and accuracy hit 20/20 same-action match with 0 cut-offs vs 13 raw." width="840">
 </p>
 
+<p align="center">
+  <img src="./assets/images/cost_change_chart.png" alt="Measured task cost change vs. baseline: Quesma rtk DeepSeek V4 Pro (+17.0%), JetBrains rtk low (+7.6%), PointFive (+6.8%), Quesma rtk Fable 5.0 (+1.0%), JetBrains rtk high (+0.1%), tokrim Shell-Heavy Low n=3 (-11.1%), tokrim Shell-Heavy High n=3 (-20.3%)." width="840">
+</p>
+
+*How to read the chart honestly:* the top five bars are **independent third-party reports** (Quesma, JetBrains, PointFive across mixed workloads); the bottom two bars are `tokrim`'s **Shell-Heavy** live bucket (`n = 3` tasks/bucket, directional with `p > 0.05` — **not** an apples-to-apples run on identical tasks). On mixed file-reading work, `tokrim` stayed roughly flat inside baseline variance (`+1.6%` to `+2.6%`).
+
+Want the full breakdown, methodology, and raw numbers? Read the writeup: **[devxdh.github.io/cli-token-savers](https://devxdh.github.io/cli-token-savers/)**.
+
 Not sure which camp your workflow falls into? Run `tkr discover --replay` on your own past sessions — offline, read-only, and free.
 
 ---
