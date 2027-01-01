@@ -78,6 +78,10 @@ pub(in crate::router) fn aws_should_bypass(args: &[String]) -> bool {
             output_fmt = Some(fmt);
             continue;
         }
+        if arg.starts_with("-o") && arg.len() > 2 {
+            output_fmt = Some(&arg[2..]);
+            continue;
+        }
         if matches!(arg.as_str(), "--profile" | "--region" | "--endpoint-url") {
             skip_next = true;
             continue;
@@ -113,7 +117,7 @@ pub(in crate::router) fn gcloud_should_bypass(args: &[String]) -> bool {
     let mut has_json = false;
     let mut positionals: Vec<&str> = Vec::new();
     let mut skip_next = false;
-    for arg in args {
+    for (idx, arg) in args.iter().enumerate() {
         if skip_next {
             skip_next = false;
             continue;
@@ -129,6 +133,14 @@ pub(in crate::router) fn gcloud_should_bypass(args: &[String]) -> bool {
             has_json = true;
             continue;
         } else if arg.starts_with("--format=") {
+            return true;
+        }
+        if arg == "--format" {
+            if args.get(idx + 1).map(String::as_str) == Some("json") {
+                has_json = true;
+                skip_next = true;
+                continue;
+            }
             return true;
         }
         if matches!(
@@ -179,6 +191,10 @@ pub(in crate::router) fn az_should_bypass(args: &[String]) -> bool {
         }
         if let Some(fmt) = arg.strip_prefix("--output=") {
             output_fmt = Some(fmt);
+            continue;
+        }
+        if arg.starts_with("-o") && arg.len() > 2 {
+            output_fmt = Some(&arg[2..]);
             continue;
         }
         if matches!(
@@ -290,6 +306,11 @@ pub(in crate::router) fn cpp_build_should_bypass(tool: &str, args: &[String]) ->
                     | "install"
                     | "uninstall"
                     | "clean"
+                    | "dev"
+                    | "serve"
+                    | "watch"
+                    | "shell"
+                    | "menuconfig"
             )
         {
             return true;

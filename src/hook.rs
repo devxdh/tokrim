@@ -22,7 +22,7 @@ pub mod permissions;
 pub fn run_hook(args: &[String]) -> i32 {
     let Some(target) = args.first().map(String::as_str) else {
         eprintln!(
-            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|post|post-failure|cursor|codex|gemini|copilot|cline>"
+            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|post|post-failure|post-copilot|post-cursor|post-openclaw|post-pi|cursor|codex|gemini|copilot|cline>"
         );
         return 2;
     };
@@ -284,7 +284,11 @@ fn is_narrow_single_test(words: &[&str]) -> bool {
                     continue;
                 }
                 if w == "--" {
-                    return true;
+                    // Only treat as narrow when a real test filter follows (not e.g. `-- --ignored`).
+                    let rest_idx = rest.iter().position(|&x| x == "--").unwrap_or(rest.len());
+                    return rest
+                        .get(rest_idx + 1..)
+                        .is_some_and(|tail| tail.iter().any(|t| !t.starts_with('-')));
                 }
                 if matches!(w, "--test" | "--bin" | "--example" | "--bench") {
                     has_target = true;
@@ -366,7 +370,12 @@ fn handle_claude(val: &Value) {
 
     if let Some(original) = cmd {
         let home = init::home_dir();
-        let cwd = std::env::current_dir().ok();
+        let cwd = val
+            .get("cwd")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::current_dir().ok());
         let verdict =
             permissions::check_claude_permissions(original, home.as_deref(), cwd.as_deref());
         // Never rewrite commands denied or deferred by the user's permission rules.
@@ -564,12 +573,16 @@ fn handle_gemini(val: &Value) {
     if let Some(original) = cmd
         && let Some(rewritten) = rewrite_for_hook(original, val, true)
     {
+        let mut updated_input = val
+            .get("tool_input")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        updated_input.insert("command".to_string(), Value::String(rewritten));
         let out = json!({
             "decision": "allow",
             "hookSpecificOutput": {
-                "tool_input": {
-                    "command": rewritten
-                }
+                "tool_input": updated_input
             }
         });
         println!("{}", out);

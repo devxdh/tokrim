@@ -312,10 +312,10 @@ pub(super) fn file_mtime_unix(path: &Path) -> i64 {
         .unwrap_or(0)
 }
 
-/// Parses RFC3339 / SQLite datetime strings (`YYYY-MM-DD[T ]HH:MM:SS...`) into UTC Unix seconds.
+/// Parses RFC3339 / SQLite datetime strings (`YYYY-MM-DD[T ]HH:MM:SS[Z|+HH:MM|-HH:MM]`) into UTC Unix seconds.
 pub fn parse_timestamp_to_unix(s: &str) -> Option<i64> {
     let b = s.as_bytes();
-    if b.len() < 19 {
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[13] != b':' || b[16] != b':' {
         return None;
     }
     let y: i64 = s.get(0..4)?.parse().ok()?;
@@ -324,8 +324,40 @@ pub fn parse_timestamp_to_unix(s: &str) -> Option<i64> {
     let hh: i64 = s.get(11..13)?.parse().ok()?;
     let mm: i64 = s.get(14..16)?.parse().ok()?;
     let ss: i64 = s.get(17..19)?.parse().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 60 {
+        return None;
+    }
     let days = days_from_civil(y, m, d);
-    Some(days * 86_400 + hh * 3_600 + mm * 60 + ss)
+    let mut epoch = days * 86_400 + hh * 3_600 + mm * 60 + ss;
+
+    // Apply optional RFC 3339 timezone offset (`+05:30`, `-08:00`, `+0530`) after fractional seconds.
+    let mut tail = &s[19..];
+    if let Some(after_dot) = tail.strip_prefix('.') {
+        let frac_len = after_dot.bytes().take_while(u8::is_ascii_digit).count();
+        tail = &after_dot[frac_len..];
+    }
+    if let Some(sign) = tail.as_bytes().first().copied()
+        && (sign == b'+' || sign == b'-')
+    {
+        let off = &tail[1..];
+        let (oh, om): (i64, i64) = if let Some((h, m_str)) = off.split_once(':') {
+            (
+                h.parse().ok()?,
+                m_str.get(..2).unwrap_or(m_str).parse().ok()?,
+            )
+        } else if off.len() >= 4 {
+            (off[..2].parse().ok()?, off[2..4].parse().ok()?)
+        } else {
+            return Some(epoch);
+        };
+        let delta = oh * 3_600 + om * 60;
+        if sign == b'+' {
+            epoch -= delta;
+        } else {
+            epoch += delta;
+        }
+    }
+    Some(epoch)
 }
 
 /// Howard Hinnant's civil-from-days inverse (UTC days since 1970-01-01).

@@ -45,21 +45,40 @@ try {
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     Expand-Archive -Path $ArchivePath -DestinationPath $TmpDir -Force
-    Copy-Item -Path (Join-Path $TmpDir $BinName) -Destination (Join-Path $InstallDir $BinName) -Force
+    $InstalledBin = Join-Path $InstallDir $BinName
+    $OldBin = "$InstalledBin.old"
+    if (Test-Path $OldBin) {
+        Remove-Item -Path $OldBin -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path $InstalledBin) {
+        # Rename running binary aside before copying so `tkr update` succeeds on Windows.
+        Move-Item -Path $InstalledBin -Destination $OldBin -Force
+    }
+    Copy-Item -Path (Join-Path $TmpDir $BinName) -Destination $InstalledBin -Force
+    if (Test-Path $OldBin) {
+        Remove-Item -Path $OldBin -Force -ErrorAction SilentlyContinue
+    }
 
     $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     if (-not $UserPath) { $UserPath = '' }
-    if ($UserPath -split ';' -notcontains $InstallDir) {
+    $NormInstall = $InstallDir.TrimEnd('\')
+    $PathEntries = $UserPath -split ';' | ForEach-Object { $_.TrimEnd('\') }
+    if ($PathEntries -notcontains $NormInstall) {
         $NewPath = if ($UserPath) { "$UserPath;$InstallDir" } else { $InstallDir }
         [Environment]::SetEnvironmentVariable('Path', $NewPath, 'User')
         Write-Host "Added $InstallDir to your User PATH (restart your shell to pick it up)."
     }
 
-    $InstalledBin = Join-Path $InstallDir $BinName
     Write-Host "Installed $BinName to $InstalledBin"
 
     # Install user-level PowerShell Tab completions only (agent configs stay opt-in via `tkr init`).
-    & $InstalledBin completions --install powershell 2>$null | Out-Null
+    try {
+        $PrevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        & $InstalledBin completions --install powershell 2>$null | Out-Null
+    } catch {} finally {
+        $ErrorActionPreference = $PrevEap
+    }
 
     if ($env:TOKRIM_INIT -eq '1') {
         & $InstalledBin init --yes

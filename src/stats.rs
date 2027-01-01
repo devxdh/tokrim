@@ -23,17 +23,27 @@ const EST_DOLLARS_PER_M_TOKENS: f64 = 1.00;
 /// Built-in uncached input-token pricing presets ($ per 1M tokens).
 /// Rates are approximate global standard tier prices and can be overridden with `--rate <$/1M>`.
 pub(crate) const MODEL_RATES: &[(&str, f64)] = &[
-    // Google Gemini
-    ("helium", 1.50),
-    ("hydrogen", 1.50),
-    ("neon", 3.00),
-    ("carbon", 4.00),
     // Anthropic Claude
     ("haiku", 0.10),
     ("sonnet", 2.00),
     ("opus", 4.00),
-    ("fable", 8.00),
+    ("claude-haiku-4-5", 0.80),
+    ("claude-sonnet-4-6", 3.00),
+    ("claude-opus-4-6", 15.00),
+    // Google Gemini
+    ("flash", 0.30),
+    ("pro", 1.25),
+    ("gemini-2.5-flash", 0.30),
+    ("gemini-2.5-pro", 1.25),
+    ("helium", 1.50),
+    ("hydrogen", 1.50),
+    ("neon", 3.00),
+    ("carbon", 4.00),
     // OpenAI GPT
+    ("gpt-5", 1.25),
+    ("gpt-5-mini", 0.25),
+    ("gpt-4o", 2.50),
+    ("fable", 8.00),
     ("luna", 0.10),
     ("sol", 2.00),
     ("astra", 8.00),
@@ -496,16 +506,23 @@ pub fn run_stats(args: &[String]) -> i32 {
             .retain(|t| t.tool.to_ascii_lowercase() == lower);
         let mut total = StatsSummary::default();
         let mut spills = 0u64;
+        let mut recalls = 0u64;
         for t in &stats.by_tool {
             total.runs += t.runs;
             total.raw_bytes += t.raw_bytes;
             total.compacted_bytes += t.compacted_bytes;
             spills += t.spills;
+            recalls += t.recalls;
         }
+        stats.delivered_raw_bytes = total
+            .raw_bytes
+            .min(total.runs.saturating_mul(DELIVERED_CAP_BYTES));
+        stats.delivered_compacted_bytes = total
+            .compacted_bytes
+            .min(total.runs.saturating_mul(DELIVERED_CAP_BYTES));
         stats.total = total;
-        stats.delivered_raw_bytes = 0;
-        stats.delivered_compacted_bytes = 0;
         stats.total_spills = spills;
+        stats.total_recalls = recalls;
         stats.legacy_runs = 0;
         stats.untimestamped_runs = 0;
     }
@@ -581,8 +598,9 @@ pub fn run_stats(args: &[String]) -> i32 {
         return 0;
     }
 
-    let use_color =
-        !no_color && std::env::var_os("NO_COLOR").is_none() && io::stdout().is_terminal();
+    let use_color = !no_color
+        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+        && io::stdout().is_terminal();
     print!(
         "{}",
         render_stats_card_with_opts(
@@ -1022,6 +1040,8 @@ fn export_svg_to_png(svg: &str, dest: &Path) -> Result<&'static str, String> {
                 &dest_s,
             ],
         ),
+        // Never invoke bare `convert` on Windows (`C:\Windows\System32\convert.exe` is FAT->NTFS).
+        #[cfg(not(windows))]
         (
             "convert",
             vec!["-density", "192", "-background", "none", &tmp_s, &dest_s],
@@ -1030,7 +1050,11 @@ fn export_svg_to_png(svg: &str, dest: &Path) -> Result<&'static str, String> {
 
     let mut used = None;
     for (bin, args) in candidates {
-        if let Ok(status) = std::process::Command::new(bin).args(args).status()
+        if let Ok(status) = std::process::Command::new(bin)
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
             && status.success()
         {
             used = Some(*bin);
@@ -1169,6 +1193,15 @@ pub fn parse_rate(raw: &str) -> Result<RateSpec, String> {
             });
         }
         return Err(format!("invalid --rate value '{raw}' (must be >= 0)"));
+    }
+
+    for &(preset, price) in MODEL_RATES {
+        if lower == preset {
+            return Ok(RateSpec {
+                per_m_tokens: price,
+                label: Some(preset),
+            });
+        }
     }
 
     let normalized = lower

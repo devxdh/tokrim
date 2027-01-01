@@ -79,8 +79,8 @@ fn compact_jstest(input: &str, is_bun_context: bool) -> String {
             continue;
         }
 
-        // Drop passing, skipped, and todo individual test rows.
-        if is_passing_or_skipped_line(trimmed) {
+        // Drop passing, skipped, and todo individual test rows (keep `▶ ` suites inside failing section).
+        if is_passing_or_skipped_line(trimmed, in_node_failing_section) {
             continue;
         }
 
@@ -278,7 +278,7 @@ fn is_bun_summary_line(trimmed: &str) -> bool {
             .is_some_and(|n| n.chars().all(|c| c.is_ascii_digit())))
 }
 
-fn is_passing_or_skipped_line(trimmed: &str) -> bool {
+fn is_passing_or_skipped_line(trimmed: &str, in_node_failing_section: bool) -> bool {
     // Keep `✖` / `✗` / `×` / `✘` / `FAIL` lines; drop only pass/skip/todo rows.
     trimmed.starts_with("(pass) ")
         || trimmed.starts_with("(skip) ")
@@ -287,7 +287,7 @@ fn is_passing_or_skipped_line(trimmed: &str) -> bool {
         || trimmed.starts_with("✔ ")
         || trimmed.starts_with("↓ ")
         || trimmed.starts_with("○ ")
-        || (trimmed.starts_with("▶ ") && !trimmed.contains("fail"))
+        || (!in_node_failing_section && trimmed.starts_with("▶ ") && !trimmed.contains("fail"))
         || is_playwright_passing_row(trimmed)
 }
 
@@ -303,15 +303,16 @@ fn is_internal_stack_frame(trimmed: &str) -> bool {
     if !trimmed.starts_with("at ") {
         return false;
     }
-    trimmed.contains("(node:internal/test_runner/")
-        || trimmed.contains("(node:test:")
-        || trimmed.contains("(node:async_hooks:")
-        || trimmed.contains("node_modules/vitest/")
-        || trimmed.contains("node_modules/@vitest/")
-        || trimmed.contains("node_modules/jest-")
-        || trimmed.contains("node_modules/@jest/")
-        || trimmed.contains("node_modules/tinybench/")
-        || trimmed.contains("node_modules/playwright/")
-        || trimmed.contains("node_modules/playwright-core/")
-        || trimmed.contains("node_modules/@playwright/")
+    let norm = trimmed.replace('\\', "/");
+    norm.contains("(node:internal/test_runner/")
+        || norm.contains("(node:test:")
+        || norm.contains("(node:async_hooks:")
+        || norm.contains("node_modules/vitest/")
+        || norm.contains("node_modules/@vitest/")
+        || norm.contains("node_modules/jest-")
+        || norm.contains("node_modules/@jest/")
+        || norm.contains("node_modules/tinybench/")
+        || norm.contains("node_modules/playwright/")
+        || norm.contains("node_modules/playwright-core/")
+        || norm.contains("node_modules/@playwright/")
 }

@@ -128,8 +128,8 @@ fn compact_pytest(input: &str) -> String {
                     let compact = line.strip_prefix("    ").unwrap_or(line);
                     let compact = if let Some(rest) = compact.strip_prefix("> ") {
                         format!("> {}", rest.trim_start())
-                    } else if let Some(rest) = compact.strip_prefix("E ") {
-                        format!("E {}", rest.trim_start())
+                    } else if let Some(rest) = compact.strip_prefix("E   ") {
+                        format!("E {rest}")
                     } else {
                         compact.to_string()
                     };

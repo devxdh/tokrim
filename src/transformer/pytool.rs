@@ -93,7 +93,12 @@ fn compact_ruff(input: &str) -> String {
             continue;
         }
 
-        if trimmed.starts_with("Found ") || trimmed.starts_with("[*] ") {
+        if trimmed.starts_with("Found ")
+            || trimmed.starts_with("[*] ")
+            || trimmed.starts_with("error:")
+            || trimmed.starts_with("warning:")
+            || trimmed.starts_with("ruff failed")
+        {
             footers.push(trimmed.to_string());
         }
         i += 1;
@@ -342,15 +347,15 @@ fn parse_mypy_line(trimmed: &str) -> Option<(&str, &str, &str, &str)> {
 
     let mut parts = loc.rsplit(':');
     let last = parts.next()?;
-    if !last.chars().all(|c| c.is_ascii_digit()) {
+    if last.is_empty() || !last.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
     let second = parts.next()?;
     let (file, line_no) = if second.chars().all(|c| c.is_ascii_digit()) && !second.is_empty() {
-        let f_len = loc.len() - last.len() - 1 - second.len() - 1;
+        let f_len = loc.len().checked_sub(last.len() + 1 + second.len() + 1)?;
         (&loc[..f_len], second)
     } else {
-        let f_len = loc.len() - last.len() - 1;
+        let f_len = loc.len().checked_sub(last.len() + 1)?;
         (&loc[..f_len], last)
     };
     if !file.ends_with(".py") && !file.ends_with(".pyi") {

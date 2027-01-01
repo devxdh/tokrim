@@ -73,6 +73,16 @@ pub fn run_xray(args: &[String]) -> i32 {
                 }
                 i += 1;
             }
+            s if s.starts_with("--days=") => {
+                let v = &s["--days=".len()..];
+                match v.parse::<u64>() {
+                    Ok(n) if n >= 1 => days = n,
+                    _ => {
+                        eprintln!("tkr xray: invalid --days '{v}'");
+                        return 2;
+                    }
+                }
+            }
             "--agent" | "-a" => {
                 let Some(v) = args.get(i + 1) else {
                     eprintln!("tkr xray: missing value for --agent");
@@ -80,6 +90,9 @@ pub fn run_xray(args: &[String]) -> i32 {
                 };
                 agent_filter = Some(sessions::normalize_agent_name(v));
                 i += 1;
+            }
+            s if s.starts_with("--agent=") => {
+                agent_filter = Some(sessions::normalize_agent_name(&s["--agent=".len()..]));
             }
             "--svg" => emit_svg = true,
             "--out" | "-o" => {
@@ -89,6 +102,9 @@ pub fn run_xray(args: &[String]) -> i32 {
                 };
                 out_path = Some(PathBuf::from(v));
                 i += 1;
+            }
+            s if s.starts_with("--out=") => {
+                out_path = Some(PathBuf::from(&s["--out=".len()..]));
             }
             "--json" => as_json = true,
             "--no-color" => no_color = true,
@@ -243,7 +259,9 @@ pub fn run_xray(args: &[String]) -> i32 {
 /// Computes an [`XrayReport`] purely from local session stores under `home`.
 pub fn build_xray_report(home: &Path, days: u64, agent_filter: Option<&str>) -> XrayReport {
     let now_s = sessions::now_unix_s();
-    let cutoff_s = now_s.saturating_sub((days.saturating_mul(86_400)) as i64);
+    // Clamp `days` so `days * 86_400` never wraps to a negative `i64`.
+    let window_s = days.min(365_000).saturating_mul(86_400) as i64;
+    let cutoff_s = now_s.saturating_sub(window_s);
     let metas: Vec<sessions::SessionMeta> = sessions::discover_all_sessions(home, agent_filter)
         .into_iter()
         .filter(|m| m.updated_unix_s == 0 || m.updated_unix_s >= cutoff_s)

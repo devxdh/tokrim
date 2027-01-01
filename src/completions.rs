@@ -57,7 +57,7 @@ const SESSION_LIST_FLAGS: &str =
 const SESSION_RESUME_FLAGS: &str = "--exec -x --help";
 const HANDOFF_FLAGS: &str =
     "--agent -a --to -t --budget -b --copy -c --write -o --launch --last --json --help";
-const XRAY_FLAGS: &str = "--days --agent -a --svg --out -o --json --no-color --help";
+const XRAY_FLAGS: &str = "--days -d --agent -a --svg --out -o --json --no-color --help";
 const REVIEW_FLAGS: &str = "--staged --cached --last --branch --base --strict --fail-on --max-findings --json --no-color --help";
 const AUDIT_FLAGS: &str = "--checks --with-tests --online --sample --share --out --file --rate --timeout --json --no-color --help";
 const DISCOVER_FLAGS: &str = "--days --replay --json --no-color --help";
@@ -68,14 +68,13 @@ const PACK_FLAGS: &str =
 const REDACT_FLAGS: &str = "--check --stats --json --help";
 const FILTER_FLAGS: &str = "list test --help";
 const TRUST_FLAGS: &str = "--revoke --list --help";
-const INIT_FLAGS: &str = "--all --agy --antigravity --claude --codex --gemini-cli --copilot --openclaw --cline --opencode --cursor --windsurf --pi --project --hook --code-mode --remove --exclude-rtk --upgrade-existing --yes -y --dry-run --help";
+const INIT_FLAGS: &str = "--all --agy --antigravity --claude --codex --gemini-cli --gemini --copilot --openclaw --cline --opencode --cursor --windsurf --pi --project --local --hook --code-mode --remove --exclude-rtk --upgrade-existing --yes -y --dry-run --help";
 const STATS_FLAGS: &str = "--tool --since --rate --share --markdown --card --svg --png --out --json --no-color --reset --help";
 const DOCTOR_FLAGS: &str = "--fix --dry-run --json --quiet -q --no-color --help";
 const UPDATE_FLAGS: &str = "--dry-run --check --no-init --help";
 const MCP_FLAGS: &str = "init --agent --dry-run --remove --print --help";
 const PIPE_FLAGS: &str = "--json --html --md --markdown --log --diff --list --help";
-const RECALL_FLAGS: &str =
-    "-e --errors -C --context -L --lines -n --tail --around --json-path --max-bytes --help";
+const RECALL_FLAGS: &str = "list --list -e --errors -C --context -L --lines -n --tail --around --json-path --max-bytes --help";
 const COMPLETIONS_ARGS: &str = "bash zsh fish powershell --install --remove --dry-run --help";
 
 const GIT_SUBCOMMANDS: &[&str] = &[
@@ -281,6 +280,21 @@ pub fn run_complete(args: &[String]) -> i32 {
 
     // Value completion for common flags across subcommands.
     match prev {
+        "--agent" | "-a" if cmd == "mcp" => {
+            let items = [
+                ("claude-desktop", "Claude Desktop MCP"),
+                ("windsurf", "Windsurf MCP"),
+                ("cline", "Cline MCP"),
+                ("zed", "Zed MCP"),
+                ("cursor", "Cursor MCP"),
+                ("all", "All MCP clients"),
+            ]
+            .iter()
+            .map(|(v, d)| ((*v).to_string(), (*d).to_string()))
+            .collect();
+            emit_filtered(items, cur);
+            return 0;
+        }
         "--agent" | "-a" | "--to" | "-t" => {
             let items = sessions::SUPPORTED_SESSION_AGENTS
                 .iter()
@@ -322,7 +336,7 @@ pub fn run_complete(args: &[String]) -> i32 {
             emit_filtered(items, cur);
             return 0;
         }
-        "--days" => {
+        "--days" | "-d" => {
             let items = ["1", "7", "14", "30"]
                 .iter()
                 .map(|v| ((*v).to_string(), "days".to_string()))
@@ -465,7 +479,7 @@ pub fn generate(shell: &str) -> Option<String> {
             ;;
     esac
     local out
-    out="$(tkr __complete -- "${{COMP_WORDS[@]:1}}" 2>/dev/null)"
+    out="$(tkr __complete -- "${{COMP_WORDS[@]:1:COMP_CWORD}}" 2>/dev/null)"
     if [[ "${{out}}" == "__FILES__" ]]; then
         compopt -o default 2>/dev/null
         COMPREPLY=()
@@ -501,7 +515,7 @@ _tkr() {{
       ;;
   esac
   local -a args items
-  args=("${{words[@]:1}}")
+  args=("${{words[@]:1:$((CURRENT-1))}}")
   local out line val desc
   out="$(tkr __complete -- "${{args[@]}}" 2>/dev/null)"
   if [[ "$out" == "__FILES__" ]]; then
@@ -518,7 +532,11 @@ _tkr() {{
   done <<< "$out"
   _describe -t values 'option' items
 }}
-compdef _tkr tkr
+if [[ "${{funcstack[1]:-}}" == "_tkr" ]]; then
+  _tkr "$@"
+else
+  compdef _tkr tkr
+fi
 "#
         )),
         "fish" => Some(format!(
@@ -543,7 +561,7 @@ function __tkr_delegate_wrapped
     set -l tokens (commandline -opc)
     set -e tokens[1]
     set -l cur (commandline -ct)
-    complete -C (string join ' ' -- $tokens $cur)
+    complete -C (string join ' ' -- (string escape -- $tokens) $cur)
 end
 complete -c tkr -f -n 'not __tkr_wrapped_cmd' -a '(__tkr_complete_dynamic)'
 complete -c tkr -f -n '__tkr_wrapped_cmd' -a '(__tkr_delegate_wrapped)'
@@ -557,6 +575,13 @@ complete -c tkr -f -n '__tkr_wrapped_cmd' -a '(__tkr_delegate_wrapped)'
         $tokens += ''
     }
     $lines = & tkr __complete -- @tokens 2>$null
+    if ($lines -contains '__FILES__') {
+        Get-ChildItem -Path "$wordToComplete*" -ErrorAction SilentlyContinue | ForEach-Object {
+            $name = if ($_.PSIsContainer) { "$($_.Name)\" } else { $_.Name }
+            [System.Management.Automation.CompletionResult]::new($name, $name, 'ProviderItem', $name)
+        }
+        return
+    }
     foreach ($line in $lines) {
         if (-not $line -or $line -eq '__FILES__') { continue }
         $parts = $line -split "`t", 2
@@ -591,7 +616,7 @@ pub fn detect_shell() -> Option<&'static str> {
     }
     #[cfg(windows)]
     {
-        return Some("powershell");
+        Some("powershell")
     }
     #[cfg(not(windows))]
     {
@@ -733,7 +758,9 @@ fn upsert_tagged_block(path: &Path, body: &str, dry_run: bool) -> Result<(), Str
         && let Some(end_rel) = existing[start..].find(ZSH_BLOCK_END)
     {
         let mut end = start + end_rel + ZSH_BLOCK_END.len();
-        if existing[end..].starts_with('\n') {
+        if existing[end..].starts_with("\r\n") {
+            end += 2;
+        } else if existing[end..].starts_with('\n') {
             end += 1;
         }
         format!("{}{}{}", &existing[..start], block, &existing[end..])
@@ -791,9 +818,12 @@ pub fn install_for_shell_detailed(
         ));
     };
     if matches!(shell.to_ascii_lowercase().as_str(), "powershell" | "pwsh") {
-        let block = format!("{ZSH_BLOCK_START}\n{script}\n{ZSH_BLOCK_END}\n");
+        let block = format!(
+            "{ZSH_BLOCK_START}\n{}\n{ZSH_BLOCK_END}\n",
+            script.trim_end()
+        );
         let existing = fs::read_to_string(&path).unwrap_or_default();
-        if existing.contains(&block) {
+        if existing.replace("\r\n", "\n").contains(&block) {
             return Ok(CompletionInstallOutcome::AlreadyUpToDate(path));
         }
         upsert_tagged_block(&path, &script, dry_run)?;

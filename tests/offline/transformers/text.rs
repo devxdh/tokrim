@@ -1959,3 +1959,290 @@ draft:\tfalse\n\
         "code block must remain untouched:\n{view_out}"
     );
 }
+
+#[test]
+fn audit_hardening_panics_redaction_and_transformer_accuracy() {
+    use tokrim::router::{JsonProfile, Pipeline};
+    use tokrim::transformer::apply_pipeline_with_pointer;
+    use tokrim::transformer::build::BuildTransformer;
+    use tokrim::transformer::cargo::CargoTransformer;
+    use tokrim::transformer::go::GoTransformer;
+    use tokrim::transformer::infra::InfraTransformer;
+    use tokrim::transformer::jsdiag::JsDiagTransformer;
+    use tokrim::transformer::list::ListTransformer;
+    use tokrim::transformer::logs::LogsTransformer;
+    use tokrim::transformer::markdown::MarkdownTransformer;
+    use tokrim::transformer::pytool::PyToolTransformer;
+    use tokrim::transformer::search::SearchTransformer;
+
+    // 1. UTF-8 panic regression in `strip_ansi` on `\x1b(` followed by multibyte UTF-8.
+    let ansi_out = String::from_utf8(
+        LogsTransformer
+            .transform(
+                "\x1b(éhello\x1b)日world\n".as_bytes(),
+                &TransformContext {
+                    tool: "gh",
+                    args: &s(&["run", "view"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert_eq!(ansi_out.trim(), "helloworld");
+
+    // 2. Integer underflow panic regression in `parse_mypy_line` on `10:20: error: foo`.
+    let mypy_in = "10:20: error: bogus\nsrc/app.py:12:5: error: Incompatible types [assignment]\nFound 1 error in 1 file\n";
+    let mypy_out = String::from_utf8(
+        PyToolTransformer
+            .transform(
+                mypy_in.as_bytes(),
+                &TransformContext {
+                    tool: "mypy",
+                    args: &s(&["src"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(mypy_out.contains("src/app.py"), "{mypy_out}");
+
+    // 3. Centralized secret redaction on compacted non-Logs pipelines (git diff + JSON).
+    let secret = format!("{}{}", "ghp_", "9876543210abcdef1234567890abcdef1234");
+    let mut big_diff = format!(
+        "diff --git a/Cargo.lock b/Cargo.lock\n{}\n\
+         diff --git a/src/cfg.rs b/src/cfg.rs\n--- a/src/cfg.rs\n+++ b/src/cfg.rs\n@@ -1 +1,2 @@\n+const T: &str = \"{secret}\";\n",
+        "+line\n".repeat(400)
+    );
+    big_diff.push('\n');
+    let diff_res =
+        apply_pipeline_with_pointer(Pipeline::Diff, "git", &s(&["diff"]), big_diff.into_bytes());
+    let diff_str = String::from_utf8(diff_res.bytes).unwrap();
+    assert!(
+        !diff_str.contains(&secret),
+        "diff leaked secret:\n{diff_str}"
+    );
+    assert!(diff_str.contains("[REDACTED:GITHUB_TOKEN]"), "{diff_str}");
+
+    let json_secret = serde_json::json!({
+        "token": secret,
+        "pem": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAtruncated",
+        "items": (0..30).map(|i| serde_json::json!({"id": i, "empty": null, "v": "a  b"})).collect::<Vec<_>>()
+    })
+    .to_string();
+    let j_res = apply_pipeline_with_pointer(
+        Pipeline::Json(JsonProfile::Generic),
+        "curl",
+        &[],
+        json_secret.into_bytes(),
+    );
+    let j_str = String::from_utf8(j_res.bytes).unwrap();
+    let j_val: serde_json::Value = serde_json::from_str(&j_str).expect("valid JSON");
+    assert_eq!(j_val["token"], "[REDACTED:GITHUB_TOKEN]");
+    assert_eq!(j_val["pem"], "[REDACTED:PRIVATE_KEY]");
+    assert_eq!(j_val["items"][0]["v"], "a  b");
+
+    // 4. Failing `cargo test` must NOT emit `ok (...)` or hide failures under `passing lines hidden`.
+    let fail_cargo = "\
+   Compiling app v0.1.0\n\
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.23s\n\
+     Running unittests src/lib.rs (target/debug/deps/app-123)\n\
+running 2 tests\n\
+test a ... ok\n\
+test b ... FAILED\n\
+failures:\n\
+---- b stdout ----\n\
+assertion failed\n\
+test result: FAILED. 1 passed; 1 failed; 0 ignored\n";
+    let fail_out = String::from_utf8(
+        CargoTransformer
+            .transform(
+                fail_cargo.as_bytes(),
+                &TransformContext {
+                    tool: "cargo",
+                    args: &s(&["test"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(
+        !fail_out.contains("ok (1.23s)"),
+        "failing cargo emitted ok:\n{fail_out}"
+    );
+    assert!(fail_out.contains("test b ... FAILED"), "{fail_out}");
+
+    // 5. `eslint` preserves errors in file paths containing spaces.
+    let eslint_in =
+        "C:\\Users\\John Doe\\src\\app.ts\n  10:5  error  Bad  spacing  semi\n\n✖ 1 problem\n";
+    let eslint_out = String::from_utf8(
+        JsDiagTransformer
+            .transform(
+                eslint_in.as_bytes(),
+                &TransformContext {
+                    tool: "eslint",
+                    args: &s(&["src"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(eslint_out.contains("John Doe"), "{eslint_out}");
+    assert!(eslint_out.contains("Bad  spacing"), "{eslint_out}");
+
+    // 6. `markdown` protects inline backticks, single-letter generics, comparisons, and `<svg-icon>`.
+    let md_in = "Use `Option<P>` and `<code>x</code>`.\n\
+                 Check Option<P> and if (i < b && b > 0) works.\n\
+                 <svg><path/></svg> Keep trailing text\n\
+                 <svg-icon name=\"ok\"/>\n\
+                 Still here after svg-icon.\n";
+    let md_out = String::from_utf8(
+        MarkdownTransformer
+            .transform(
+                md_in.as_bytes(),
+                &TransformContext {
+                    tool: "gh",
+                    args: &s(&["pr", "view", "1"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(md_out.contains("`Option<P>`"), "{md_out}");
+    assert!(md_out.contains("`<code>x</code>`"), "{md_out}");
+    assert!(md_out.contains("Option<P>"), "{md_out}");
+    assert!(md_out.contains("i < b && b > 0"), "{md_out}");
+    assert!(md_out.contains("Keep trailing text"), "{md_out}");
+    assert!(md_out.contains("Still here after svg-icon."), "{md_out}");
+
+    // 7. `search` preserves filenames with `-<digits>-` dates.
+    let rg_in = "migrations/2026-01-01-init.sql:10:SELECT 1;\nmigrations/2026-01-01-init.sql:20:SELECT 2;\n";
+    let rg_out = String::from_utf8(
+        SearchTransformer
+            .transform(
+                rg_in.as_bytes(),
+                &TransformContext {
+                    tool: "rg",
+                    args: &s(&["-n", "SELECT"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(
+        rg_out.contains("migrations/2026-01-01-init.sql"),
+        "{rg_out}"
+    );
+
+    // 8. `kubectl api-resources` handles empty SHORTNAMES without shifting NAMESPACED into APIVERSION.
+    let api_res = "\
+NAME          SHORTNAMES   APIVERSION   NAMESPACED   KIND\n\
+bindings                   v1           true         Binding\n\
+configmaps    cm           v1           true         ConfigMap\n\
+endpoints     ep           v1           true         Endpoints\n\
+secrets                    v1           true         Secret\n\
+deployments   deploy       apps/v1      true         Deployment\n\
+daemonsets    ds           apps/v1      true         DaemonSet\n";
+    let api_out = String::from_utf8(
+        ListTransformer
+            .transform(
+                api_res.as_bytes(),
+                &TransformContext {
+                    tool: "kubectl",
+                    args: &s(&["api-resources"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(
+        api_out.contains("v1: bindings, configmaps, endpoints, secrets"),
+        "{api_out}"
+    );
+    assert!(!api_out.contains("true:"), "{api_out}");
+
+    // 9. `terraform` resets `diff_nest_depth` on `]` and across resources.
+    let tf_in = "\
+  # aws_s3_bucket.a will be updated in-place\n\
+  ~ resource \"aws_s3_bucket\" \"a\" {\n\
+      ~ tags = [\n\
+          + \"new\",\n\
+        ]\n\
+        unchanged_attr = \"keep_hidden\"\n\
+    }\n\
+  # aws_s3_bucket.b will be updated in-place\n\
+  ~ resource \"aws_s3_bucket\" \"b\" {\n\
+        unchanged_b = \"also_hidden\"\n\
+      ~ acl = \"private\" -> \"public\"\n\
+    }\n\
+Plan: 0 to add, 2 to change, 0 to destroy.\n";
+    let tf_out = String::from_utf8(
+        InfraTransformer
+            .transform(
+                tf_in.as_bytes(),
+                &TransformContext {
+                    tool: "terraform",
+                    args: &s(&["plan"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(!tf_out.contains("unchanged_attr"), "{tf_out}");
+    assert!(!tf_out.contains("unchanged_b"), "{tf_out}");
+
+    // 10. `go test -v` handles nested `t.Run` and `t.Parallel()` without leaking passing logs.
+    let go_in = "\
+=== RUN   TestParent\n\
+=== PAUSE TestParent\n\
+=== CONT  TestParent\n\
+=== RUN   TestParent/sub_ok\n\
+    sub_test.go:10: noisy passing log\n\
+--- PASS: TestParent/sub_ok (0.00s)\n\
+--- PASS: TestParent (0.00s)\n\
+PASS\n\
+ok  \texample.com/pkg\t0.010s\n";
+    let go_out = String::from_utf8(
+        GoTransformer
+            .transform(
+                go_in.as_bytes(),
+                &TransformContext {
+                    tool: "go",
+                    args: &s(&["test", "-v", "./..."]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(!go_out.contains("noisy passing log"), "{go_out}");
+    assert!(!go_out.contains("=== RUN"), "{go_out}");
+
+    // 11. `ctest -V -j2` keeps failing logs under interleaved parallel output & preserves Timeout.
+    let ctest_in = "\
+Start  1: fast_pass\n\
+Start  2: slow_fail\n\
+1: ok detail\n\
+2: fatal mismatch at line 42\n\
+1/2 Test  #1: fast_pass ........   Passed    0.01 sec\n\
+2/2 Test  #2: slow_fail ........***Timeout   5.00 sec\n";
+    let ctest_out = String::from_utf8(
+        BuildTransformer
+            .transform(
+                ctest_in.as_bytes(),
+                &TransformContext {
+                    tool: "ctest",
+                    args: &s(&["-V", "-j2"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(
+        ctest_out.contains("FAIL #2 slow_fail [Timeout   5.00 sec]"),
+        "{ctest_out}"
+    );
+    assert!(
+        ctest_out.contains("fatal mismatch at line 42"),
+        "{ctest_out}"
+    );
+    assert!(!ctest_out.contains("ok detail"), "{ctest_out}");
+}

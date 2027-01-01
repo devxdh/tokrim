@@ -54,14 +54,19 @@ pub fn format_hook_command(bin: &str, hook_target: &str, windows: bool) -> Strin
     }
 }
 
-/// Formats a hook command specifically for PowerShell (prepends `& ` when the binary path is quoted).
+/// Formats a hook command specifically for PowerShell (uses `& '...'` single quotes on Windows
+/// so `$` or backticks in binary paths are never expanded).
 pub(crate) fn format_powershell_hook_command(bin: &str, hook_target: &str) -> String {
-    let cmd = format_hook_command(bin, hook_target, cfg!(windows));
-    if cfg!(windows) && cmd.starts_with('"') {
-        format!("& {cmd}")
-    } else {
-        cmd
+    if cfg!(windows) {
+        let needs_quote = bin.chars().any(|c| {
+            c.is_whitespace() || matches!(c, '"' | '\'' | '$' | '`' | '&' | ';' | '(' | ')')
+        });
+        if needs_quote {
+            let escaped = bin.replace('\'', "''");
+            return format!("& '{}' hook {}", escaped, hook_target);
+        }
     }
+    format_hook_command(bin, hook_target, cfg!(windows))
 }
 
 /// Returns true on Windows when a stored hook command string contains doubled backslashes
@@ -85,16 +90,16 @@ fn find_stable_tkr_path() -> Option<PathBuf> {
     // Prefer `$PATH` first so versioned Homebrew Cellar `argv[0]` paths don't break on upgrade.
     if let Some(path_var) = env::var_os("PATH") {
         for dir in env::split_paths(&path_var) {
-            let direct = dir.join("tkr");
-            if runner::is_executable(&direct) {
-                return Some(direct);
-            }
             #[cfg(windows)]
             {
                 let with_exe = dir.join("tkr.exe");
                 if runner::is_executable(&with_exe) {
                     return Some(with_exe);
                 }
+            }
+            let direct = dir.join("tkr");
+            if runner::is_executable(&direct) {
+                return Some(direct);
             }
         }
     }
@@ -239,32 +244,104 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
     }
 }
 
-/// Returns true when the given agent already has a `tokrim` hook or plugin installed.
+/// Installation state of a `tokrim` hook/plugin for an agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HookState {
+    NotInstalled,
+    InstalledCurrent,
+    InstalledOutdated,
+}
+
+/// Inspects whether `target` has a `tokrim` hook/plugin installed and whether it is current.
+/// Separating `InstalledOutdated` from `NotInstalled` ensures `tkr update`, `tkr doctor --fix`,
+/// and `tkr init --upgrade-existing` upgrade stale hooks and keep slim rules active.
+pub(crate) fn hook_state(home: &Path, target: AgentTarget) -> HookState {
+    let has_any = has_any_tokrim_hook(home, target);
+    if !has_any {
+        return HookState::NotInstalled;
+    }
+    match apply_hook(home, target, true) {
+        Ok(InitOutcome::AlreadyPresent(_)) => HookState::InstalledCurrent,
+        Ok(InitOutcome::WouldModify(_)) => HookState::InstalledOutdated,
+        _ => HookState::InstalledCurrent,
+    }
+}
+
+/// Returns true when the given agent already has a `tokrim` hook or plugin installed
+/// (whether current or outdated).
 pub(crate) fn is_hook_installed(home: &Path, target: AgentTarget) -> bool {
-    // A user-owned `~/.cline/hooks/PreToolUse` script causes `apply_hook(..., true)`
-    // to return `AlreadyPresent` so we never overwrite it; require our marker here
-    // so `tkr doctor` and `tkr init` never report a foreign script as `tokrim`.
-    if target == AgentTarget::Cline {
-        return fs::read_to_string(home.join(CLINE_HOOK_REL_PATH))
-            .is_ok_and(|c| c.contains(CLINE_HOOK_MARKER));
+    hook_state(home, target) != HookState::NotInstalled
+}
+
+fn json_contains_exec_hook(val: &Value, hook_target: &str) -> bool {
+    if is_exec_form_tkr_hook(val, hook_target) {
+        return true;
     }
-    if target == AgentTarget::OpenCode {
-        return home.join(OPENCODE_PLUGIN_REL_PATH).exists();
+    match val {
+        Value::Array(arr) => arr.iter().any(|v| json_contains_exec_hook(v, hook_target)),
+        Value::Object(map) => map
+            .values()
+            .any(|v| json_contains_exec_hook(v, hook_target)),
+        _ => false,
     }
-    matches!(
-        target,
-        AgentTarget::Agy
-            | AgentTarget::Claude
-            | AgentTarget::Cursor
-            | AgentTarget::Codex
-            | AgentTarget::GeminiCli
-            | AgentTarget::Copilot
-            | AgentTarget::OpenClaw
-            | AgentTarget::OpenCode
-            | AgentTarget::Pi
-    ) && apply_hook(home, target, true)
-        .map(|o| matches!(o, InitOutcome::AlreadyPresent(_)))
-        .unwrap_or(false)
+}
+
+fn content_has_tokrim_hook(content: &str, hook_target: &str) -> bool {
+    if has_hook_command(content, hook_target) {
+        return true;
+    }
+    serde_json::from_str::<Value>(content)
+        .ok()
+        .is_some_and(|v| json_contains_exec_hook(&v, hook_target))
+}
+
+fn has_any_tokrim_hook(home: &Path, target: AgentTarget) -> bool {
+    match target {
+        AgentTarget::Agy => {
+            let p = home
+                .join(super::rules::AGY_PLUGIN_REL_DIR)
+                .join("hooks.json");
+            fs::read_to_string(p).is_ok_and(|c| {
+                content_has_tokrim_hook(&c, "antigravity")
+                    || content_has_tokrim_hook(&c, "agy-post")
+            })
+        }
+        AgentTarget::Claude => {
+            let p = home.join(".claude").join("settings.json");
+            fs::read_to_string(p).is_ok_and(|c| {
+                content_has_tokrim_hook(&c, "claude")
+                    || content_has_tokrim_hook(&c, "post")
+                    || content_has_tokrim_hook(&c, "post-failure")
+            })
+        }
+        AgentTarget::Cursor => {
+            let p = home.join(".cursor").join("hooks.json");
+            fs::read_to_string(p).is_ok_and(|c| {
+                content_has_tokrim_hook(&c, "cursor") || content_has_tokrim_hook(&c, "post-cursor")
+            })
+        }
+        AgentTarget::Codex => {
+            let p = home.join(".codex").join("hooks.json");
+            fs::read_to_string(p).is_ok_and(|c| content_has_tokrim_hook(&c, "codex"))
+        }
+        AgentTarget::GeminiCli => {
+            let p = home.join(".gemini").join("settings.json");
+            fs::read_to_string(p).is_ok_and(|c| content_has_tokrim_hook(&c, "gemini"))
+        }
+        AgentTarget::Copilot => {
+            let p = home.join(".copilot").join("hooks").join("tokrim.json");
+            p.is_file()
+        }
+        AgentTarget::OpenClaw => home
+            .join(OPENCLAW_PLUGIN_REL_DIR)
+            .join("index.ts")
+            .is_file(),
+        AgentTarget::Cline => fs::read_to_string(home.join(CLINE_HOOK_REL_PATH))
+            .is_ok_and(|c| c.contains(CLINE_HOOK_MARKER)),
+        AgentTarget::OpenCode => home.join(OPENCODE_PLUGIN_REL_PATH).is_file(),
+        AgentTarget::Pi => home.join(PI_EXTENSION_REL_PATH).is_file(),
+        AgentTarget::Windsurf => false,
+    }
 }
 
 fn remove_file_if_present(path: &Path, dry_run: bool) -> io::Result<InitOutcome> {

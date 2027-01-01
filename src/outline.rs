@@ -504,6 +504,8 @@ fn is_supported_code_ext(ext: &str) -> bool {
             | "pyi"
             | "ts"
             | "tsx"
+            | "mts"
+            | "cts"
             | "js"
             | "jsx"
             | "mjs"
@@ -528,7 +530,7 @@ pub fn extract_symbols(ext: &str, content: &str) -> Vec<SymbolEntry> {
     match ext {
         "rs" => extract_rust(content),
         "py" | "pyi" => extract_python(content),
-        "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" => extract_js_ts(content),
+        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => extract_js_ts(content),
         "go" => extract_go(content),
         "java" | "kt" | "cs" => extract_jvm_cs(content),
         "c" | "h" | "cc" | "cpp" | "hpp" => extract_c_cpp(content),
@@ -555,11 +557,15 @@ fn truncate_sig(s: &str) -> String {
 }
 
 fn leading_indent_level(line: &str) -> usize {
-    let spaces = line
-        .bytes()
-        .take_while(|&b| b == b' ' || b == b'\t')
-        .count();
-    spaces / 4
+    let mut cols = 0usize;
+    for b in line.bytes() {
+        match b {
+            b' ' => cols += 1,
+            b'\t' => cols += 4,
+            _ => break,
+        }
+    }
+    cols / 4
 }
 
 fn first_ident(s: &str) -> String {
@@ -1085,38 +1091,22 @@ pub fn compute_end_lines(ext: &str, content: &str, syms: &mut [SymbolEntry]) {
                     // Track bracketed Rust const/static slices (`= &[ ... ];`) starting after `= &[`
                     // so type annotations like `&[&str]` don't prematurely close depth.
                     let is_bracket_rhs = ext == "rs" && lines[start_idx].contains("= &[");
-                    if is_bracket_rhs {
-                        let scan = if i == start_idx {
+                    let (open_ch, close_ch, scan): (u8, u8, &str) = if is_bracket_rhs {
+                        let s: &str = if i == start_idx {
                             line.find("= &[").map(|pos| &line[pos + 3..]).unwrap_or("")
                         } else {
                             line
                         };
-                        for ch in scan.bytes() {
-                            match ch {
-                                b'[' => {
-                                    depth += 1;
-                                    saw_open = true;
-                                }
-                                b']' if saw_open => {
-                                    depth -= 1;
-                                }
-                                _ => {}
-                            }
-                        }
+                        (b'[', b']', s)
                     } else {
-                        for ch in line.bytes() {
-                            match ch {
-                                b'{' => {
-                                    depth += 1;
-                                    saw_open = true;
-                                }
-                                b'}' if saw_open => {
-                                    depth -= 1;
-                                }
-                                _ => {}
-                            }
-                        }
+                        (b'{', b'}', line)
+                    };
+                    let (delta, opened) =
+                        scan_delimiters_ignoring_literals(scan, open_ch, close_ch);
+                    if opened {
+                        saw_open = true;
                     }
+                    depth += delta;
                     end = i + 1;
                     if saw_open && depth <= 0 {
                         break;
@@ -1131,4 +1121,72 @@ pub fn compute_end_lines(ext: &str, content: &str, syms: &mut [SymbolEntry]) {
             }
         }
     }
+}
+
+/// Counts `open_ch` (+1) and `close_ch` (-1) on a single source line while skipping
+/// double/single-quoted literals and `//` / `/* ... */` comments so `{`/`}` inside
+/// strings or char literals (e.g. `starts_with('{')`) never break end-line detection.
+fn scan_delimiters_ignoring_literals(line: &str, open_ch: u8, close_ch: u8) -> (i32, bool) {
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    let mut delta = 0i32;
+    let mut saw_open = false;
+    let mut in_str: Option<u8> = None;
+    let mut in_block_comment = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_block_comment {
+            if b == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                in_block_comment = false;
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(q) = in_str {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                in_str = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            break;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            in_block_comment = true;
+            i += 2;
+            continue;
+        }
+        if b == b'"' || b == b'`' {
+            in_str = Some(b);
+            i += 1;
+            continue;
+        }
+        // Only treat `'...'` as a char literal (skipping Rust lifetimes like `'a` or `'static`).
+        if b == b'\'' {
+            if bytes.get(i + 1) == Some(&b'\\') && bytes.get(i + 3) == Some(&b'\'') {
+                i += 4;
+                continue;
+            }
+            if bytes.get(i + 2) == Some(&b'\'') {
+                i += 3;
+                continue;
+            }
+        }
+        if b == open_ch {
+            delta += 1;
+            saw_open = true;
+        } else if b == close_ch {
+            delta -= 1;
+        }
+        i += 1;
+    }
+    (delta, saw_open)
 }

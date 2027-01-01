@@ -122,14 +122,22 @@ fn evaluate_command(cmd: &str, rules: &PermissionRules) -> PermissionVerdict {
         }
 
         // Peel `sh -c` / `bash -c` wrappers up to 2 levels deep.
+        let mut queue: Vec<(String, u8)> = Vec::new();
         if let Some(inner) = lexer::extract_shell_wrapper_script(stripped) {
-            for inner_seg in lexer::split_permission_segments(&inner) {
+            queue.push((inner, 1));
+        }
+        while let Some((script, depth)) = queue.pop() {
+            for inner_seg in lexer::split_permission_segments(&script) {
                 let inner_stripped = strip_leading_env(&inner_seg);
-                if matches_any(inner_stripped, &rules.deny) {
+                if matches_any(inner_stripped, &rules.deny)
+                    || matches_any(inner_stripped, &rules.ask)
+                {
                     return PermissionVerdict::Defer;
                 }
-                if matches_any(inner_stripped, &rules.ask) {
-                    return PermissionVerdict::Defer;
+                if depth < 2
+                    && let Some(nested) = lexer::extract_shell_wrapper_script(inner_stripped)
+                {
+                    queue.push((nested, depth + 1));
                 }
             }
         }

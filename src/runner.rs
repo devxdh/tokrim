@@ -122,6 +122,24 @@ pub fn stdout_is_regular_file() -> bool {
     false
 }
 
+/// Locates an upstream binary by explicit path (when `cmd_name` contains a path separator)
+/// or via `$PATH` (avoiding resolving to `tkr` itself), probing `.exe`/`.cmd`/`.bat` on Windows.
+pub fn resolve_upstream_binary(cmd_name: &str) -> Option<PathBuf> {
+    if cmd_name.contains(['/', '\\']) {
+        let p = std::path::Path::new(cmd_name);
+        let parent = p.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let parent = if parent.as_os_str().is_empty() {
+            std::path::Path::new(".")
+        } else {
+            parent
+        };
+        let fname = p.file_name()?.to_str()?;
+        let cand = resolve_candidate(parent, fname)?;
+        return is_executable(&cand).then_some(cand);
+    }
+    find_upstream_binary(cmd_name)
+}
+
 /// Locates the real target binary (e.g. `gh`, `curl`, `wget`) in `$PATH`
 /// while avoiding resolving to `tkr` itself.
 pub fn find_upstream_binary(target_name: &str) -> Option<PathBuf> {
@@ -251,7 +269,7 @@ pub fn read_pipe_bounded_with_timeout<R: Read + Send + 'static>(
         Err(io::Error),
     }
 
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(8);
     let reader = std::thread::spawn(move || {
         let mut buf = [0u8; 65_536];
         loop {
@@ -280,17 +298,19 @@ pub fn read_pipe_bounded_with_timeout<R: Read + Send + 'static>(
         match rx.recv_timeout(idle_timeout) {
             Ok(Chunk::Data(chunk)) => {
                 if streaming {
-                    if let Err(e) = write_raw_chunk(is_stderr, &chunk)
-                        && e.kind() != io::ErrorKind::BrokenPipe
-                    {
+                    if let Err(e) = write_raw_chunk(is_stderr, &chunk) {
+                        if e.kind() == io::ErrorKind::BrokenPipe {
+                            break Ok((Vec::new(), true));
+                        }
                         break Err(e);
                     }
                     continue;
                 }
                 if captured.len() + chunk.len() > MAX_CAPTURE_BYTES {
-                    if let Err(e) = write_raw_buffered(is_stderr, &captured, &chunk)
-                        && e.kind() != io::ErrorKind::BrokenPipe
-                    {
+                    if let Err(e) = write_raw_buffered(is_stderr, &captured, &chunk) {
+                        if e.kind() == io::ErrorKind::BrokenPipe {
+                            break Ok((Vec::new(), true));
+                        }
                         break Err(e);
                     }
                     captured.clear();
@@ -312,9 +332,10 @@ pub fn read_pipe_bounded_with_timeout<R: Read + Send + 'static>(
             Err(RecvTimeoutError::Timeout) => {
                 // Only flush & stream when partial output has already arrived and stalled.
                 if !streaming && !captured.is_empty() {
-                    if let Err(e) = write_raw_buffered(is_stderr, &captured, &[])
-                        && e.kind() != io::ErrorKind::BrokenPipe
-                    {
+                    if let Err(e) = write_raw_buffered(is_stderr, &captured, &[]) {
+                        if e.kind() == io::ErrorKind::BrokenPipe {
+                            break Ok((Vec::new(), true));
+                        }
                         break Err(e);
                     }
                     captured.clear();
@@ -324,6 +345,8 @@ pub fn read_pipe_bounded_with_timeout<R: Read + Send + 'static>(
         }
     };
 
+    // Drop `rx` before joining so an early break (e.g. BrokenPipe) unblocks `tx.send(...)`.
+    drop(rx);
     let _ = reader.join();
     result
 }

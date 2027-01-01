@@ -362,7 +362,16 @@ fn load_diff(
     }
     if let Some(n) = last_n {
         if n == 1 {
-            let out = run_git_diff(&["show", "--no-color", "--no-ext-diff", "--format=", "HEAD"])?;
+            // `-m --first-parent` guarantees standard unified diffs even on merge commits.
+            let out = run_git_diff(&[
+                "show",
+                "-m",
+                "--first-parent",
+                "--no-color",
+                "--no-ext-diff",
+                "--format=",
+                "HEAD",
+            ])?;
             return Ok((!out.trim().is_empty()).then_some((out, "HEAD".to_string())));
         }
         let count_out = run_git_diff(&["rev-list", "--count", "HEAD"])?;
@@ -371,8 +380,14 @@ fn load_diff(
             return Ok(None);
         }
         let (range, label) = if total <= n {
+            // Resolve the repo's empty tree hash dynamically (works on both SHA-1 and SHA-256 repos).
+            let empty_tree = run_git_diff(&["hash-object", "-t", "tree", "/dev/null"])
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| s.len() >= 40)
+                .unwrap_or_else(|| "4b825dc642cb6eb9a060e54bf8d69288fbee4904".to_string());
             (
-                "4b825dc642cb6eb9a060e54bf8d69288fbee4904..HEAD".to_string(),
+                format!("{empty_tree}..HEAD"),
                 format!("last {total} commit(s)"),
             )
         } else {
@@ -579,11 +594,17 @@ pub fn analyze_diff(diff_text: &str, source_label: &str) -> ReviewReport {
             }
         }
 
-        if let Some(new_start) = parse_hunk_new_start(line) {
+        if let Some((new_start, hunk_ctx)) = parse_hunk_new_start_and_context(line) {
             st.in_hunk = true;
             st.new_line = new_start;
             st.prev_added_except = None;
             st.prev_added_empty_catch = None;
+            if let Some(ctx) = hunk_ctx {
+                update_manifest_state(st, ctx);
+                if st.ext == "rs" && ctx.contains("mod tests") {
+                    st.in_rust_cfg_test = true;
+                }
+            }
             continue;
         }
         if !st.in_hunk {
@@ -955,8 +976,9 @@ fn inspect_added_line(
     }
 
     // 5. Public API / exported symbol extraction (reuses `src/outline.rs`).
+    // Pass raw `content` (preserving leading indentation) so Python class methods aren't misclassified as module exports.
     if !st.is_test && !st.in_rust_cfg_test && is_code_ext(&st.ext) {
-        for sym in outline::extract_symbols(&st.ext, trimmed) {
+        for sym in outline::extract_symbols(&st.ext, content) {
             if sym.exported && !sym.name.is_empty() {
                 st.added_pub_syms.entry(sym.name).or_insert(line_no);
             }
@@ -1047,6 +1069,7 @@ fn inspect_removed_line(st: &mut FileState, content: &str) {
     if let Some(dep) = detect_added_dependency(st, content) {
         st.deps_removed.insert(dep);
     }
+    update_manifest_state(st, content);
     let trimmed = content.trim();
     if trimmed.is_empty() || is_comment_line(trimmed) {
         return;
@@ -1058,7 +1081,7 @@ fn inspect_removed_line(st: &mut FileState, content: &str) {
         st.asserts_removed += 1;
     }
     if !st.is_test && !st.in_rust_cfg_test && is_code_ext(&st.ext) {
-        for sym in outline::extract_symbols(&st.ext, trimmed) {
+        for sym in outline::extract_symbols(&st.ext, content) {
             if sym.exported && !sym.name.is_empty() {
                 st.removed_pub_syms.insert(sym.name);
             }

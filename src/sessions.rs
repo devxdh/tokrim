@@ -443,8 +443,9 @@ pub fn build_handoff_brief(
         out.push_str(footer);
     }
 
-    // Mandatory secret redaction on every handoff brief before it leaves `tkr`.
-    redact::redact_secrets(&out).into_owned()
+    // Mandatory secret redaction on every handoff brief before it leaves `tkr`
+    // (ignores `TOKRIM_REDACT=0` so handoffs never leak credentials).
+    redact::redact_secrets_always(&out).into_owned()
 }
 
 fn format_relative_or_display(path: &str, base_dir: &str, home: Option<&Path>) -> String {
@@ -610,7 +611,7 @@ pub fn copy_to_clipboard(text: &str) -> Result<&'static str, String> {
 
 /// CLI entrypoint for `tkr session <list|resume|handoff>`.
 pub fn run_session(args: &[String]) -> i32 {
-    if args.is_empty() || args.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
+    if args.is_empty() || matches!(args[0].as_str(), "--help" | "-h") {
         print_session_help();
         return 0;
     }
@@ -752,16 +753,22 @@ fn run_session_list(args: &[String]) -> i32 {
         eprintln!("tkr session list: unable to resolve HOME directory");
         return 1;
     };
-    let cwd_str = std::env::current_dir()
-        .ok()
-        .map(|p| p.to_string_lossy().into_owned());
+    let cwd_path = std::env::current_dir().ok();
 
     let mut sessions = discover_all_sessions(&home, agent_filter.as_deref());
     if no_tmp {
         sessions.retain(|s| !is_temp_session_dir(&s.directory));
     }
-    if only_here && let Some(ref cwd) = cwd_str {
-        sessions.retain(|s| s.directory == *cwd || s.directory.starts_with(&format!("{cwd}/")));
+    if only_here && let Some(ref cwd) = cwd_path {
+        let canon_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.clone());
+        sessions.retain(|s| {
+            if s.directory.is_empty() {
+                return false;
+            }
+            let dir = Path::new(&s.directory);
+            let canon_dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+            canon_dir == canon_cwd || canon_dir.starts_with(&canon_cwd)
+        });
     }
     if let Some(ref q) = search {
         sessions.retain(|s| {
@@ -1089,7 +1096,17 @@ pub fn run_handoff(args: &[String]) -> i32 {
                     eprintln!("tkr handoff: failed to prepare private dir: {e}");
                     return 1;
                 }
-                let p = dir.join(format!("handoff-{}.md", short_display_id(&meta.id)));
+                let safe_id: String = short_display_id(&meta.id)
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                let p = dir.join(format!("handoff-{safe_id}.md"));
                 if let Err(e) = spill::write_private_file_atomic(&p, brief.as_bytes()) {
                     eprintln!("tkr handoff: failed to save temp brief: {e}");
                     return 1;

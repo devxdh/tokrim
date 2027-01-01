@@ -113,12 +113,19 @@ impl AgentTarget {
     }
 
     /// Returns true when the agent looks installed under `home`.
-    /// `GeminiCli` checks `~/.gemini/settings.json` so it does not falsely match Antigravity-only installs.
+    /// `GeminiCli` checks `~/.gemini/settings.json`; `Agy` checks `~/.gemini/antigravity` or
+    /// `~/.gemini/config/plugins` (or bare `~/.gemini` when Gemini CLI's `settings.json` is absent)
+    /// so Gemini-CLI-only users are never misdetected as Antigravity.
     pub fn is_detected(&self, home: &Path) -> bool {
-        if *self == AgentTarget::GeminiCli {
-            home.join(".gemini").join("settings.json").exists()
-        } else {
-            home.join(self.detect_dir()).exists()
+        match *self {
+            AgentTarget::GeminiCli => home.join(".gemini").join("settings.json").exists(),
+            AgentTarget::Agy => {
+                let gemini = home.join(".gemini");
+                gemini.join("antigravity").exists()
+                    || gemini.join("config").join("plugins").exists()
+                    || (gemini.exists() && !gemini.join("settings.json").exists())
+            }
+            _ => home.join(self.detect_dir()).exists(),
         }
     }
 }

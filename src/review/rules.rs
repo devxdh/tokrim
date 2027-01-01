@@ -272,8 +272,13 @@ pub(super) fn detect_debug_leftover(ext: &str, trimmed: &str) -> Option<&'static
 
 pub(super) fn is_test_decl(ext: &str, trimmed: &str) -> bool {
     match ext {
+        // Match the test attribute (`#[test]` / `#[tokio::test]`) rather than both attribute and
+        // `fn test_` so each Rust test isn't double-counted.
         "rs" => {
-            trimmed == "#[test]" || trimmed == "#[tokio::test]" || trimmed.starts_with("fn test_")
+            trimmed == "#[test]"
+                || trimmed == "#[tokio::test]"
+                || trimmed.starts_with("#[test]")
+                || trimmed.starts_with("#[tokio::test")
         }
         "py" => trimmed.starts_with("def test_") || trimmed.starts_with("async def test_"),
         "go" => trimmed.starts_with("func Test"),
@@ -319,9 +324,11 @@ pub(super) fn is_test_skip_marker(trimmed: &str) -> bool {
 
 pub(super) fn is_comment_line(trimmed: &str) -> bool {
     trimmed.starts_with("//")
-        || trimmed.starts_with('#') && !trimmed.starts_with("#[")
+        || (trimmed.starts_with('#') && !trimmed.starts_with("#[") && !trimmed.starts_with("#!["))
         || trimmed.starts_with("/*")
-        || trimmed.starts_with('*')
+        || trimmed == "*"
+        || trimmed.starts_with("* ")
+        || trimmed.starts_with("*/")
         || trimmed.starts_with("<!--")
 }
 
@@ -498,12 +505,14 @@ pub(super) fn unquote_git_path(raw: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub(super) fn parse_hunk_new_start(line: &str) -> Option<usize> {
+pub(super) fn parse_hunk_new_start_and_context(line: &str) -> Option<(usize, Option<&str>)> {
     let rest = line.strip_prefix("@@ ")?;
     let (_, after_old) = rest.split_once(" +")?;
-    let (new_part, _) = after_old.split_once(" @@")?;
+    let (new_part, tail) = after_old.split_once(" @@")?;
     let start_str = new_part.split(',').next()?;
-    start_str.trim().parse().ok()
+    let start = start_str.trim().parse().ok()?;
+    let ctx = tail.trim();
+    Some((start, (!ctx.is_empty()).then_some(ctx)))
 }
 
 pub(super) fn truncate_bytes(s: &str, max_bytes: usize) -> String {

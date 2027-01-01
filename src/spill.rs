@@ -71,13 +71,13 @@ pub struct SpillConfig {
     pub cap_utf8_on_overflow: bool,
 }
 
-/// Resolves the output byte budget: explicit `TOKRIM_MAX_BYTES` env override, then
-/// thread-local host budget (from `PostToolUse`), then `--max-bytes`, else `16_384`.
+/// Resolves the output byte budget: explicit `TOKRIM_MAX_BYTES` env override (floored at 1 KB),
+/// then thread-local host budget (from `PostToolUse`), then `--max-bytes`, else `16_384`.
 pub fn default_max_output_bytes() -> usize {
     if let Ok(v) = std::env::var("TOKRIM_MAX_BYTES")
         && let Ok(parsed) = v.parse::<usize>()
     {
-        return parsed;
+        return parsed.max(MIN_CLI_MAX_OUTPUT_BYTES);
     }
     if let Some(scoped) = SCOPED_MAX_OUTPUT_BYTES.with(Cell::get) {
         return scoped;
@@ -188,9 +188,18 @@ pub fn maybe_spill_with_hint(
     // byte-identical recovery pointers (better disk dedup and LLM prompt-cache stability).
     let hash = fnv1a_64(raw);
     let path = cfg.dir.join(format!("{safe_tool}-{hash:016x}.raw"));
-    let reuse_existing = fs::symlink_metadata(&path)
-        .ok()
-        .is_some_and(|m| m.is_file() && m.len() == raw.len() as u64);
+    let reuse_existing = fs::symlink_metadata(&path).ok().is_some_and(|m| {
+        if !m.is_file() || m.len() != raw.len() as u64 {
+            return false;
+        }
+        // Rewrite if older than half the TTL so reused spills aren't pruned right after printing.
+        let age = m
+            .modified()
+            .ok()
+            .and_then(|t| SystemTime::now().duration_since(t).ok())
+            .unwrap_or_default();
+        age < Duration::from_secs(cfg.ttl_secs / 2)
+    });
     if !reuse_existing {
         let tmp_path = cfg
             .dir
@@ -345,7 +354,12 @@ pub(crate) fn ensure_private_dir(dir: &Path) -> io::Result<()> {
             }
         }
         #[cfg(not(unix))]
-        let _ = meta;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("spill path '{}' is not a real directory", dir.display()),
+            ));
+        }
         return Ok(());
     }
     let mut builder = fs::DirBuilder::new();
@@ -558,7 +572,10 @@ pub fn is_error_line(line: &str) -> bool {
         || contains_ascii_icase(b, b"fatal:")
         || contains_ascii_icase(b, b"traceback (most recent")
         || line.contains("FAIL ")
+        || line.contains("FAIL\t")
+        || line.contains("--- FAIL:")
         || line.contains("FAILED")
+        || line.contains("error TS")
 }
 
 fn contains_ascii_icase(haystack: &[u8], needle: &[u8]) -> bool {

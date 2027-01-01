@@ -732,11 +732,7 @@ pub fn dual_stream_pipeline(tool: TargetTool, args: &[String]) -> Option<Pipelin
         | TargetTool::Prettier
         | TargetTool::Oxfmt => Some(Pipeline::JsDiag),
         TargetTool::Bun => {
-            let sub = args
-                .iter()
-                .find(|a| !a.starts_with('-'))
-                .map(String::as_str);
-            if sub == Some("test") {
+            if bun_subcommand(args) == Some("test") {
                 Some(Pipeline::JsTest)
             } else {
                 Some(Pipeline::JsPkg)
@@ -939,11 +935,7 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
         | TargetTool::Esbuild
         | TargetTool::Next => Pipeline::JsPkg,
         TargetTool::Bun => {
-            let sub = args
-                .iter()
-                .find(|a| !a.starts_with('-'))
-                .map(String::as_str);
-            if sub == Some("test") {
+            if bun_subcommand(args) == Some("test") {
                 Pipeline::JsTest
             } else {
                 Pipeline::JsPkg
@@ -979,9 +971,7 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
             Pipeline::Passthrough
         }
         TargetTool::Rg => {
-            let is_file_list = args
-                .iter()
-                .any(|a| matches!(a.as_str(), "--files" | "-l" | "--files-with-matches"));
+            let is_file_list = rg_has_file_list_flag(args);
             if is_file_list {
                 Pipeline::Fs
             } else {
@@ -1092,6 +1082,77 @@ fn trim_ascii_start(bytes: &[u8]) -> &[u8] {
         .position(|b| !b.is_ascii_whitespace())
         .unwrap_or(bytes.len());
     &bytes[idx..]
+}
+
+fn bun_subcommand(args: &[String]) -> Option<&str> {
+    let mut skip_next = false;
+    for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if matches!(arg.as_str(), "--cwd" | "--filter" | "-c" | "--config") {
+            skip_next = true;
+            continue;
+        }
+        if !arg.starts_with('-') {
+            return Some(arg.as_str());
+        }
+    }
+    None
+}
+
+fn rg_has_file_list_flag(args: &[String]) -> bool {
+    let mut skip_next = false;
+    for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if arg == "--" {
+            break;
+        }
+        if matches!(arg.as_str(), "--files" | "-l" | "--files-with-matches") {
+            return true;
+        }
+        if matches!(
+            arg.as_str(),
+            "-e" | "--regexp"
+                | "-f"
+                | "--file"
+                | "-g"
+                | "--glob"
+                | "-t"
+                | "--type"
+                | "-T"
+                | "--type-not"
+                | "-r"
+                | "--replace"
+                | "-A"
+                | "-B"
+                | "-C"
+                | "-d"
+                | "-M"
+                | "-j"
+        ) {
+            skip_next = true;
+            continue;
+        }
+        if arg.starts_with('-') && !arg.starts_with("--") && arg.len() > 1 {
+            for ch in arg[1..].chars() {
+                if ch == 'l' {
+                    return true;
+                }
+                if matches!(
+                    ch,
+                    'e' | 'f' | 'g' | 't' | 'T' | 'A' | 'B' | 'C' | 'd' | 'M' | 'j' | 'r'
+                ) {
+                    break;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Checks the first 1 KB (case-insensitively) for common root or block HTML tags.

@@ -269,7 +269,7 @@ jobs:
           mkdir -p Formula
           cat > Formula/tkr.rb <<EOF
           class Tkr < Formula
-            desc "Trim noisy gh CLI and curl/wget output for AI coding agents"
+            desc "Local DevTools for AI coding: compact noisy CLI output, review diffs, hand off sessions, and pack code"
             homepage "https://github.com/devxdh/tokrim"
             version "${VERSION}"
             license "MIT"

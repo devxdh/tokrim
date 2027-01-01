@@ -33,6 +33,8 @@ pub struct FilterDef {
     pub description: String,
     pub match_command: String,
     #[serde(default)]
+    pub bypass_flags: Vec<String>,
+    #[serde(default)]
     pub strip_ansi: bool,
     #[serde(default)]
     pub strip_lines_matching: Vec<String>,
@@ -117,17 +119,38 @@ impl CompiledFilter {
         self.match_re.is_match(command_line)
     }
 
-    /// Applies the filter's declarative rules to `input`.
+    /// Returns true if any arg matches a configured `bypass_flags` entry (exact or `--flag=...`).
+    pub fn should_bypass_args(&self, args: &[String]) -> bool {
+        if self.def.bypass_flags.is_empty() {
+            return false;
+        }
+        args.iter().any(|arg| {
+            self.def
+                .bypass_flags
+                .iter()
+                .any(|bf| arg == bf || (bf.starts_with("--") && arg.starts_with(&format!("{bf}="))))
+        })
+    }
+
+    /// Applies the filter's declarative rules to `input` (assuming success exit code).
     pub fn apply(&self, input: &str) -> String {
+        self.apply_with_exit(input, true)
+    }
+
+    /// Applies the filter's declarative rules to `input`, gating `short_circuit_on_match`
+    /// on `exit_ok` so non-zero failures are never masked as a clean success summary.
+    pub fn apply_with_exit(&self, input: &str, exit_ok: bool) -> String {
         let normalized = if self.def.strip_ansi {
             strip_ansi(input)
         } else {
             std::borrow::Cow::Borrowed(input)
         };
 
-        for (re, msg) in &self.short_circuits {
-            if re.is_match(&normalized) {
-                return msg.clone();
+        if exit_ok {
+            for (re, msg) in &self.short_circuits {
+                if re.is_match(&normalized) {
+                    return msg.clone();
+                }
             }
         }
 

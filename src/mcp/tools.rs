@@ -377,7 +377,8 @@ fn call_run_compact(args: &Map<String, Value>) -> Value {
         } else {
             compacted_stderr
         };
-        let mut err_text = String::from_utf8_lossy(&err_bytes).into_owned();
+        let raw_err_text = String::from_utf8_lossy(&err_bytes);
+        let mut err_text = transformer::redact::redact_secrets(&raw_err_text).into_owned();
         if stderr_truncated {
             err_text.push_str("\n[tkr mcp: stderr truncated at 32 MB capture limit]");
         }
@@ -449,6 +450,19 @@ fn execute_with_timeout(
         cmd.current_dir(dir);
     }
 
+    // Isolate the child in its own process group on Unix so timeout kills grandchildren too
+    // (preventing `stdout_handle.join()` from wedging the single-threaded stdio MCP server).
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setpgid(0, 0);
+                Ok(())
+            });
+        }
+    }
+
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("failed to execute '{}': {e}", bin.display()))?;
@@ -469,10 +483,18 @@ fn execute_with_timeout(
             Ok(Some(st)) => break st,
             Ok(None) => {
                 if start.elapsed() >= timeout {
+                    #[cfg(unix)]
+                    unsafe {
+                        let pgid = child.id() as libc::pid_t;
+                        if pgid > 0 {
+                            libc::kill(-pgid, libc::SIGKILL);
+                        }
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = stdout_handle.join();
-                    let _ = stderr_handle.join();
+                    // Detach reader threads on timeout so an orphan holding pipes cannot deadlock MCP.
+                    drop(stdout_handle);
+                    drop(stderr_handle);
                     return Err(format!(
                         "command '{}' timed out after {}s",
                         bin.display(),
@@ -589,9 +611,17 @@ fn call_recall_raw(args: &Map<String, Value>) -> Value {
         Err(e) => return tool_text(format!("failed to open {}: {e}", file_arg), true),
     };
 
+    let tool_label = canon_file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(crate::recall::parse_spill_tool)
+        .unwrap_or("unknown");
+    let _ = stats::record_recall_to_path(&stats::default_stats_path(), tool_label);
+
     let mut out = String::new();
     let mut returned = 0usize;
     let mut truncated = false;
+    let mut non_utf8_stop = false;
     let reader = BufReader::new(file);
 
     for (idx, line_res) in reader.lines().enumerate() {
@@ -602,7 +632,7 @@ fn call_recall_raw(args: &Map<String, Value>) -> Value {
         let line = match line_res {
             Ok(l) => l,
             Err(_) => {
-                truncated = true;
+                non_utf8_stop = true;
                 out.push_str("[tkr mcp: stopped reading non-UTF-8 content]\n");
                 break;
             }
@@ -616,6 +646,18 @@ fn call_recall_raw(args: &Map<String, Value>) -> Value {
 
         let formatted = format!("{line_no}: {line}\n");
         if out.len() + formatted.len() > MAX_RECALL_BYTES || returned >= max_lines {
+            if out.is_empty() && returned < max_lines {
+                let budget = MAX_RECALL_BYTES.saturating_sub(96);
+                let mut end_b = budget.min(formatted.len());
+                while end_b > 0 && !formatted.is_char_boundary(end_b) {
+                    end_b -= 1;
+                }
+                out.push_str(&formatted[..end_b]);
+                if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                returned += 1;
+            }
             truncated = true;
             break;
         }
@@ -623,7 +665,7 @@ fn call_recall_raw(args: &Map<String, Value>) -> Value {
         returned += 1;
     }
 
-    if out.is_empty() && !truncated {
+    if out.is_empty() && !truncated && !non_utf8_stop {
         return tool_text("(no matching lines)".to_string(), false);
     }
     if truncated {
@@ -632,7 +674,8 @@ fn call_recall_raw(args: &Map<String, Value>) -> Value {
         ));
     }
 
-    tool_text(out, false)
+    let redacted = transformer::redact::redact_secrets(&out).into_owned();
+    tool_text(redacted, false)
 }
 
 fn call_stats(args: &Map<String, Value>) -> Value {

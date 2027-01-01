@@ -182,10 +182,15 @@ pub fn handle_copilot_post(val: &Value, record_stats: bool) -> Option<String> {
         spill::default_max_output_bytes(),
         record_stats,
     )?;
+    let result_type = val
+        .get("toolResult")
+        .and_then(|r| r.get("resultType"))
+        .and_then(Value::as_str)
+        .unwrap_or("success");
     Some(
         json!({
             "modifiedResult": {
-                "resultType": "success",
+                "resultType": result_type,
                 "textResultForLlm": updated,
             }
         })
@@ -382,31 +387,68 @@ fn load_antigravity_truncated_output(raw: &str) -> Option<String> {
     // command stdout) within the first 512 bytes.
     let header = raw
         .split_once("Command output:\n")
-        .map_or(raw, |(head, _)| head);
+        .map_or_else(|| &raw[..raw.len().min(512)], |(head, _)| head);
     let pos = header.find(PREFIX)?;
     if pos > 512 {
         return None;
     }
     let rest = &header[pos + PREFIX.len()..];
-    let mut path_str = rest
-        .split(|c: char| c.is_whitespace() || c == '\n' || c == '\r')
+    let raw_uri = rest
+        .split(['\n', '\r'])
         .next()?
+        .split(". ")
+        .next()?
+        .trim()
         .trim_end_matches('.');
+    let decoded = percent_decode_uri_path(raw_uri);
+    let mut path_str = decoded.as_str();
     // Handle Windows `file:///C:/...` URIs (strip the leading `/` before the drive letter).
     let bytes = path_str.as_bytes();
     if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
         path_str = &path_str[1..];
     }
-    // Only trust Antigravity's own generated step output files (cross-platform slash check).
+    // Reject path traversal (`..`) and symlinks; only trust Antigravity's own generated step files.
     let normalized = path_str.replace('\\', "/");
-    if !normalized.contains("/.system_generated/steps/") || !normalized.ends_with("/output.txt") {
+    if normalized.contains("/../")
+        || normalized.starts_with("../")
+        || !normalized.contains("/.system_generated/steps/")
+        || !normalized.ends_with("/output.txt")
+    {
         return None;
     }
-    let meta = std::fs::metadata(path_str).ok()?;
-    if !meta.is_file() || meta.len() > 4 * 1024 * 1024 {
+    let meta = std::fs::symlink_metadata(path_str).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 4 * 1024 * 1024 {
         return None;
     }
     std::fs::read_to_string(path_str).ok()
+}
+
+fn percent_decode_uri_path(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn split_antigravity_cmd_preamble(raw: &str) -> (&str, &str) {
@@ -500,7 +542,9 @@ fn compact_post_payload(
         )
     });
     let mut final_text = String::from_utf8(out.bytes).ok()?;
-    if let Some(ptr) = out.stderr_pointer {
+    if !matches!(pipeline, Pipeline::Json(_))
+        && let Some(ptr) = out.stderr_pointer
+    {
         if !final_text.ends_with('\n') {
             final_text.push('\n');
         }
@@ -553,8 +597,11 @@ fn handle_post_bash(
         return did_redact.then(|| redacted.into_owned());
     }
 
-    // Session-scoped repeat-run dedup for repeated uncovered scripts (e.g. `python3 test.py`).
-    if let Some(sid) = session_id
+    // Session-scoped repeat-run dedup for repeated uncovered non-JSON text scripts.
+    let trimmed_working = working.trim_start();
+    let looks_json = trimmed_working.starts_with('{') || trimmed_working.starts_with('[');
+    if !looks_json
+        && let Some(sid) = session_id
         && !cmd.is_empty()
         && let Some(cfg) = DedupConfig::for_session(format!("post-{sid}"))
     {
@@ -602,7 +649,9 @@ fn handle_post_bash(
         )
     });
     let mut final_text = String::from_utf8(out.bytes).ok()?;
-    if let Some(ptr) = out.stderr_pointer {
+    if !matches!(pipeline, Pipeline::Json(_))
+        && let Some(ptr) = out.stderr_pointer
+    {
         if !final_text.ends_with('\n') {
             final_text.push('\n');
         }

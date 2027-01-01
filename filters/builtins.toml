@@ -135,8 +135,9 @@ expected = "OK (10 tests, 24 assertions)"
 
 [[filters]]
 name = "helm"
-description = "Compact helm list/status/template boilerplate"
+description = "Compact helm list/status/history boilerplate"
 match_command = '^helm\s+(list|status|history|ls)\b'
+bypass_flags = ["-o", "--output", "--template"]
 strip_ansi = true
 strip_lines_matching = ['^\s*$']
 group_repeated = true
@@ -152,8 +153,9 @@ expected_contains = "deployed"
 
 [[filters]]
 name = "pulumi-preview"
-description = "Compact pulumi preview — hide unchanged resources"
-match_command = '^pulumi\s+(preview|up)\b'
+description = "Compact pulumi preview - hide unchanged resources"
+match_command = '^pulumi\s+preview\b'
+bypass_flags = ["-j", "--json"]
 strip_ansi = true
 strip_lines_matching = ['^\s*$', '^\s+pulumi:pulumi:Stack\b', '^\s{2,}.*\bunchanged\b']
 group_repeated = true
@@ -170,8 +172,8 @@ expected_contains = "+ 1 to create"
 
 [[filters]]
 name = "just"
-description = "Compact just recipe output"
-match_command = '^just\b'
+description = "Compact read-only just listing output"
+match_command = '^just\s+(--list|-l|--summary|--show)\b'
 strip_ansi = true
 strip_lines_matching = ['^\s*$']
 group_repeated = true
@@ -184,8 +186,9 @@ expected = "build ok"
 
 [[filters]]
 name = "shellcheck"
-description = "Compact shellcheck output — strip blank lines and group repeats"
+description = "Compact shellcheck output - strip blank lines and group repeats"
 match_command = '^shellcheck\b'
+bypass_flags = ["-f", "--format"]
 strip_ansi = true
 strip_lines_matching = ['^\s*$']
 group_repeated = true
