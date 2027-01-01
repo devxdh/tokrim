@@ -66,8 +66,15 @@ db_path, sql = sys.argv[1], sys.argv[2]
 uri = 'file:' + urllib.parse.quote(db_path) + '?mode=ro'
 con = sqlite3.connect(uri, uri=True, timeout=2.0)
 con.row_factory = sqlite3.Row
+def clean(v):
+    if isinstance(v, (bytes, bytearray)):
+        try:
+            return v.decode('utf-8')
+        except UnicodeDecodeError:
+            return None
+    return v
 try:
-    rows = [dict(r) for r in con.execute(sql).fetchall()]
+    rows = [{k: clean(r[k]) for k in r.keys()} for r in con.execute(sql).fetchall()]
     sys.stdout.write(json.dumps(rows, ensure_ascii=False))
 finally:
     con.close()

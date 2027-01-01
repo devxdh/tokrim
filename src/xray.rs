@@ -269,7 +269,7 @@ pub fn build_xray_report(home: &Path, days: u64, agent_filter: Option<&str>) -> 
         report.posthook_eligible = disc.posthook_eligible;
 
         let rp = discover::replay_session_files(&jsonl_files);
-        report.large_reads = rp.large_read_results;
+        report.large_reads = report.large_reads.max(rp.large_read_results);
         report.truncations_in_logs = report.truncations_in_logs.max(rp.harness_truncated_in_log);
         report.raw_recalls = rp.raw_recalls;
         report.raw_recalls_by_tool = rp.raw_recalls_by_tool;
@@ -294,6 +294,19 @@ fn scan_waste_signals(path: &Path, report: &mut XrayReport) {
         let Ok(val) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
+        // Detect large full-file reads directly from `Showing lines S-E of T` headers on real
+        // `GENERIC` tool outputs (never prose/scripts inside `PLANNER_RESPONSE`/`USER_INPUT`),
+        // even when compact transcripts trim the raw body below 12 KB.
+        if val.get("type").and_then(serde_json::Value::as_str) == Some("GENERIC")
+            && let Some(content) = val.get("content").and_then(serde_json::Value::as_str)
+            && content
+                .lines()
+                .take(4)
+                .filter_map(parse_showing_lines_span)
+                .any(|span| span >= 300)
+        {
+            report.large_reads += 1;
+        }
         if val.get("status").and_then(serde_json::Value::as_str) == Some("ERROR")
             && val
                 .get("error")
@@ -391,4 +404,14 @@ fn escape_xml(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+/// Parses `Showing lines S-E of T` and returns the returned line span `E - S + 1`.
+fn parse_showing_lines_span(line: &str) -> Option<usize> {
+    let rest = line.strip_prefix("Showing lines ")?;
+    let (range, _after) = rest.split_once(" of ")?;
+    let (s, e) = range.split_once('-')?;
+    let start: usize = s.trim().parse().ok()?;
+    let end: usize = e.trim().parse().ok()?;
+    (end >= start).then_some(end - start + 1)
 }

@@ -5,10 +5,21 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 use tokrim::sessions::{
-    build_handoff_brief, discover_all_sessions, format_display_dir, format_human_time,
-    load_session_transcript, parse_budget_bytes, resolve_session_by_id,
+    SessionMeta, build_handoff_brief, discover_all_sessions, format_display_dir, format_human_time,
+    load_session_transcript, native_resume_command, parse_budget_bytes, resolve_session_by_id,
+    target_launch_command, unique_short_ids,
 };
 use tokrim::xray::{build_xray_report, render_xray_svg};
+
+fn run_python(script: &str, arg: &std::path::Path) -> bool {
+    let bin = if cfg!(windows) { "python" } else { "python3" };
+    Command::new(bin)
+        .arg("-c")
+        .arg(script)
+        .arg(arg)
+        .status()
+        .is_ok_and(|s| s.success())
+}
 
 #[test]
 fn human_timestamps_and_display_dirs_format_cleanly() {
@@ -225,6 +236,275 @@ fn discovers_sessions_across_harnesses_and_builds_redacted_handoff() {
         written.contains("Add responses api passthrough"),
         "{written}"
     );
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn loads_real_cline_3077_fixture_and_builds_handoff() {
+    let home = std::env::temp_dir().join(format!("tkr-cline-test-{:016x}", fastrand::u64(..)));
+    let id = "1798808266343_ek7z2";
+    let sess_dir = home.join(".cline/data/sessions").join(id);
+    fs::create_dir_all(&sess_dir).unwrap();
+
+    let fx_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    fs::copy(
+        fx_dir.join("cline_session.json"),
+        sess_dir.join(format!("{id}.json")),
+    )
+    .unwrap();
+    fs::copy(
+        fx_dir.join("cline_messages.json"),
+        sess_dir.join(format!("{id}.messages.json")),
+    )
+    .unwrap();
+
+    let all = discover_all_sessions(&home, Some("cline"));
+    assert_eq!(all.len(), 1, "{all:?}");
+    let meta = &all[0];
+    assert_eq!(meta.agent, "cline");
+    assert_eq!(meta.id, id);
+    assert_eq!(meta.directory, "/home/dev/demo");
+    assert!(meta.title.contains("Read hello.txt"), "{}", meta.title);
+
+    let tr = load_session_transcript(meta);
+    assert_eq!(
+        tr.turns.first().map(|t| t.text.as_str()),
+        Some("Read hello.txt and reply with its content only.")
+    );
+    assert!(
+        !tr.turns
+            .iter()
+            .any(|t| t.text.contains("<user_input") || t.text.contains("[SYSTEM] This run")),
+        "wrapper tags and system nag must be stripped: {:?}",
+        tr.turns
+    );
+    assert!(
+        tr.turns.iter().any(|t| t.text.contains("hello world")),
+        "submit_and_exit summary missing: {:?}",
+        tr.turns
+    );
+    assert!(
+        tr.recent_commands
+            .iter()
+            .any(|c| c == "ls -la /home/dev/demo"),
+        "{:?}",
+        tr.recent_commands
+    );
+    assert!(
+        tr.files_read
+            .iter()
+            .any(|f| f == "/home/dev/demo/hello.txt"),
+        "{:?}",
+        tr.files_read
+    );
+
+    let brief = build_handoff_brief(meta, &tr, None, 1_800_000_000, 16_000, Some("claude"));
+    assert!(brief.contains("`cline`"), "{brief}");
+    assert!(brief.contains("/home/dev/demo"), "{brief}");
+    assert_eq!(
+        native_resume_command("cline", id),
+        Some(format!("cline --id {id}"))
+    );
+    assert_eq!(
+        target_launch_command("cline", std::path::Path::new("/tmp/HANDOFF.md")),
+        Some((
+            "cline".to_string(),
+            vec![
+                "--auto-approve".to_string(),
+                "false".to_string(),
+                "Read /tmp/HANDOFF.md and continue seamlessly from the current git state."
+                    .to_string(),
+            ]
+        ))
+    );
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn loads_cursor_store_db_and_handles_binary_blobs() {
+    let home = std::env::temp_dir().join(format!("tkr-cursor-test-{:016x}", fastrand::u64(..)));
+    let chat_dir = home.join(".cursor/chats/abc123/agent-cursor-1");
+    fs::create_dir_all(&chat_dir).unwrap();
+    fs::write(
+        chat_dir.join("meta.json"),
+        json!({ "cwd": "/home/dev/cursor-app", "name": "Fallback title" }).to_string(),
+    )
+    .unwrap();
+
+    let db_path = chat_dir.join("store.db");
+    let script = r#"
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+con.execute("CREATE TABLE blobs (id TEXT PRIMARY KEY, data BLOB)")
+meta_hex = json.dumps({"agentId": "cur-998877", "name": "Fix cursor parser", "createdAtMs": 1767225500000}).encode("utf-8").hex()
+con.execute("INSERT INTO meta VALUES ('0', ?)", (meta_hex,))
+con.execute("INSERT INTO blobs VALUES ('b0', ?)", (b"\x0a\x02\x00\xffprotobuf",))
+con.execute("INSERT INTO blobs VALUES ('b1', ?)", (json.dumps({"role": "user", "content": "Fix parser using ghp_abcdefghijklmnopqrstuvwxyz123456"}).encode("utf-8"),))
+con.execute("INSERT INTO blobs VALUES ('b2', ?)", (json.dumps({"role": "assistant", "content": [{"type": "text", "text": "Inspecting parser."}, {"type": "tool-call", "toolName": "read_file", "args": {"path": "/home/dev/cursor-app/src/main.rs"}}, {"type": "tool-call", "toolName": "run", "args": {"command": "cargo test"}}]}).encode("utf-8"),))
+con.execute("INSERT INTO blobs VALUES ('b3', ?)", (json.dumps({"role": "tool", "content": [{"type": "tool-result", "isError": True, "result": "assertion failed"}]}).encode("utf-8"),))
+con.commit()
+con.close()
+"#;
+    assert!(run_python(script, &db_path), "python sqlite3 unavailable");
+
+    let all = discover_all_sessions(&home, Some("cursor"));
+    assert_eq!(all.len(), 1, "{all:?}");
+    let meta = &all[0];
+    assert_eq!(meta.id, "cur-998877");
+    assert_eq!(meta.directory, "/home/dev/cursor-app");
+    assert_eq!(meta.title, "Fix cursor parser");
+
+    let tr = load_session_transcript(meta);
+    assert_eq!(tr.turns.len(), 2, "{:?}", tr.turns);
+    assert_eq!(tr.files_read, vec!["/home/dev/cursor-app/src/main.rs"]);
+    assert_eq!(tr.recent_commands, vec!["cargo test"]);
+    assert_eq!(tr.recent_errors, vec!["assertion failed"]);
+
+    let brief = build_handoff_brief(meta, &tr, None, 1_767_225_600, 16_000, Some("codex"));
+    assert!(brief.contains("[REDACTED:GITHUB_TOKEN]"), "{brief}");
+    assert!(!brief.contains("ghp_abcd"), "{brief}");
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn loads_openclaw_sqlite_and_skips_zstd_rows() {
+    let home = std::env::temp_dir().join(format!("tkr-openclaw-test-{:016x}", fastrand::u64(..)));
+    let agent_dir = home.join(".openclaw/agents/default/agent");
+    fs::create_dir_all(&agent_dir).unwrap();
+    let db_path = agent_dir.join("openclaw-agent.sqlite");
+
+    let script = r#"
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE session_windows (session_id TEXT, session_key TEXT, display_name TEXT, created_at INTEGER, updated_at INTEGER, transcript_updated_at INTEGER)")
+con.execute("CREATE TABLE transcript_events (session_id TEXT, seq INTEGER, event_json TEXT, message_role TEXT, created_at INTEGER, event_zstd BLOB)")
+con.execute("INSERT INTO session_windows VALUES ('oc-sess-1', 'default:main', 'Audit gateway', 1767225000000, 1767225400000, 1767225500000)")
+con.execute("INSERT INTO transcript_events VALUES ('oc-sess-1', 1, ?, 'user', 1767225000000, NULL)", (json.dumps({"role": "user", "content": "Check webhook retry logic"}),))
+con.execute("INSERT INTO transcript_events VALUES ('oc-sess-1', 2, NULL, 'assistant', 1767225100000, ?)", (b"\x28\xb5\x2f\xfdcompressed",))
+con.execute("INSERT INTO transcript_events VALUES ('oc-sess-1', 3, ?, 'assistant', 1767225200000, NULL)", (json.dumps({"message": {"content": "Found retry bug."}}),))
+con.commit()
+con.close()
+"#;
+    assert!(run_python(script, &db_path), "python sqlite3 unavailable");
+
+    let all = discover_all_sessions(&home, Some("openclaw"));
+    assert_eq!(all.len(), 1, "{all:?}");
+    let meta = &all[0];
+    assert_eq!(meta.id, "oc-sess-1");
+    assert_eq!(meta.title, "Audit gateway");
+
+    let tr = load_session_transcript(meta);
+    assert_eq!(tr.turns.len(), 2, "{:?}", tr.turns);
+    assert_eq!(tr.turns[0].text, "Check webhook retry logic");
+    assert_eq!(tr.turns[1].text, "Found retry bug.");
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn fault_tolerance_cline_failures_and_short_id_collisions() {
+    let home = std::env::temp_dir().join(format!("tkr-fault-test-{:016x}", fastrand::u64(..)));
+    // Corrupt JSONL
+    let claude_dir = home.join(".claude/projects/-bad");
+    fs::create_dir_all(&claude_dir).unwrap();
+    fs::write(claude_dir.join("bad.jsonl"), "{truncated\nnot-json\n").unwrap();
+    // Corrupt SQLite & empty meta.json
+    let cursor_dir = home.join(".cursor/chats/h/bad");
+    fs::create_dir_all(&cursor_dir).unwrap();
+    fs::write(cursor_dir.join("meta.json"), "").unwrap();
+    fs::write(cursor_dir.join("store.db"), "not a sqlite database").unwrap();
+    // Missing table in Cline sessions.db
+    let cline_db_dir = home.join(".cline/data/db");
+    fs::create_dir_all(&cline_db_dir).unwrap();
+    let cline_db = cline_db_dir.join("sessions.db");
+    assert!(run_python(
+        "import sqlite3, sys; c=sqlite3.connect(sys.argv[1]); c.execute('CREATE TABLE other (x INT)'); c.commit(); c.close()",
+        &cline_db
+    ));
+
+    // Must never panic on corrupt stores.
+    let _ = discover_all_sessions(&home, None);
+
+    // Cline per-item `success: false` error extraction
+    let cline_sess = home.join(".cline/data/sessions/err_1");
+    fs::create_dir_all(&cline_sess).unwrap();
+    fs::write(
+        cline_sess.join("err_1.json"),
+        json!({ "session_id": "err_1", "cwd": "/tmp/x", "prompt": "Run test" }).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        cline_sess.join("err_1.messages.json"),
+        json!({
+            "messages": [{
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "name": "run_commands",
+                    "content": [{ "query": "false", "result": "exit status 1", "success": false }]
+                }]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let cline = discover_all_sessions(&home, Some("cline"));
+    assert_eq!(cline.len(), 1);
+    let tr = load_session_transcript(&cline[0]);
+    assert_eq!(tr.recent_errors, vec!["exit status 1"]);
+
+    // Unique short-ID expansion on colliding OpenCode `ses_*` prefixes
+    let dummy = |id: &str| SessionMeta {
+        agent: "opencode".to_string(),
+        id: id.to_string(),
+        directory: String::new(),
+        title: String::new(),
+        updated_unix_s: 0,
+        step_count: 0,
+        source_path: home.join("none"),
+        tokens_in: 0,
+        tokens_out: 0,
+        tokens_cache_read: 0,
+    };
+    let ids = unique_short_ids(&[dummy("ses_d2ec11223344aabb"), dummy("ses_d2ec11223344ccdd")]);
+    assert_ne!(ids[0], ids[1], "{ids:?}");
+    assert!(ids[0].len() > 12, "{ids:?}");
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn xray_counts_showing_lines_only_on_generic_tool_outputs() {
+    let home = std::env::temp_dir().join(format!("tkr-xray-lines-{:016x}", fastrand::u64(..)));
+    let agy_dir = home.join(
+        ".gemini/antigravity-cli/brain/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/.system_generated/logs",
+    );
+    fs::create_dir_all(&agy_dir).unwrap();
+    let lines = [
+        json!({
+            "type": "GENERIC",
+            "content": "Created At: 2026-12-30T10:00:00Z\nCompleted At: 2026-12-30T10:00:01Z\nShowing lines 1-420 of 420\nshortened"
+        })
+        .to_string(),
+        json!({
+            "type": "GENERIC",
+            "content": "Created At: 2026-12-30T10:00:02Z\nShowing lines 1-40 of 420\nsmall slice"
+        })
+        .to_string(),
+        json!({
+            "type": "PLANNER_RESPONSE",
+            "content": "Example header:\nShowing lines 1-500 of 500\nin prose must not count"
+        })
+        .to_string(),
+    ];
+    fs::write(agy_dir.join("transcript.jsonl"), lines.join("\n")).unwrap();
+
+    let xr = build_xray_report(&home, 3650, Some("agy"));
+    assert_eq!(xr.large_reads, 1, "{xr:?}");
 
     let _ = fs::remove_dir_all(&home);
 }
