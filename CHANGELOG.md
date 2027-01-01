@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.36.1](https://github.com/devxdh/tokrim/compare/v1.36.0...v1.36.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **handoff:** enforce budget, redact titles, dedup errors, add git log ([#204](https://github.com/devxdh/tokrim/issues/204)) ([195cf67](https://github.com/devxdh/tokrim/commit/195cf6704ad0513c7f858f5616b5a47d4cc82054))
+
 ## [1.36.0](https://github.com/devxdh/tokrim/compare/v1.35.0...v1.36.0) (2027-01-01)
 
 
