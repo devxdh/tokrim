@@ -60,7 +60,7 @@ Most token-saving tools headline giant "90% smaller output" numbers. **We don't 
 </p>
 
 <p align="center">
-  <img src="./assets/images/cost_change_chart.png" alt="Measured task cost change vs. baseline: Quesma rtk DeepSeek V4 Pro (+17.0%), JetBrains rtk low (+7.6%), PointFive (+6.8%), Quesma rtk Fable 5.0 (+1.0%), JetBrains rtk high (+0.1%), tokrim Shell-Heavy Low n=3 (-11.1%), tokrim Shell-Heavy High n=3 (-20.3%)." width="840">
+  <img src="./assets/images/cost_change_chart.png" alt="Measured task cost change vs. baseline: Quesma rtk DeepSeek V4 Pro (+17.0%), JetBrains rtk low (+7.6%), PointFive (+6.8%), Quesma rtk Fable 5.0 (+1.0%), JetBrains rtk high (+0.1%), tokrim Shell-Heavy Low (-11.1%), tokrim Shell-Heavy High (-20.3%)." width="840">
 </p>
 
 *How to read the chart honestly:* the top five bars are **independent third-party reports** (Quesma, JetBrains, PointFive across mixed workloads); the bottom two bars are `tokrim`'s **Shell-Heavy** live bucket (`n = 3` tasks/bucket, directional with `p > 0.05` — **not** an apples-to-apples run on identical tasks). On mixed file-reading work, `tokrim` stayed roughly flat inside baseline variance (`+1.6%` to `+2.6%`).
