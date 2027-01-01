@@ -462,4 +462,17 @@ diff --git \"a/my dir/caf\u{00e9}.rs\" \"b/my dir/caf\u{00e9}.rs\"
         report.findings
     );
     assert!(report.findings.iter().any(|f| f.category == "hygiene"));
+
+    // Color output uses restrained ANSI codes; plain output has zero escapes.
+    let colored = tokrim::review::format_review_text(&report, 20, true);
+    assert!(
+        colored.contains("\x1b[33m") && colored.contains("\x1b[36m"),
+        "{colored:?}"
+    );
+    // Ensure dim closes before the verdict badge so it renders crisp, never dimmed.
+    assert!(colored.contains(")\x1b[0m  \x1b[1m"), "{colored:?}");
+    assert!(colored.contains("│ "), "{colored}");
+    let plain = tokrim::review::format_review_text(&report, 20, false);
+    assert!(!plain.contains("\x1b["), "{plain:?}");
+    assert!(plain.contains("▲ WARN"), "{plain}");
 }

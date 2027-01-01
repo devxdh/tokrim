@@ -11,12 +11,25 @@ use crate::ui;
 
 pub(super) fn render_text(report: &ReviewReport, max_findings: usize, no_color: bool) -> String {
     let p = ui::Palette::for_stdout(no_color);
+    render_text_with_palette(report, max_findings, p)
+}
+
+pub(super) fn render_text_with_palette(
+    report: &ReviewReport,
+    max_findings: usize,
+    p: ui::Palette,
+) -> String {
     let r = &report.radius;
     let verdict = report.verdict();
     let v_color = match report.max_severity() {
         None => p.green,
         Some(Severity::Warn) => p.yellow,
         Some(Severity::High) | Some(Severity::Critical) => p.red,
+    };
+    let v_glyph = match report.max_severity() {
+        None => "✓",
+        Some(Severity::Warn) => "▲",
+        Some(Severity::High) | Some(Severity::Critical) => "✖",
     };
 
     let mut extras = Vec::new();
@@ -36,24 +49,36 @@ pub(super) fn render_text(report: &ReviewReport, max_findings: usize, no_color: 
     };
 
     let mut out = format!(
-        "{}tkr review{} ({} · {} file(s), +{}/-{}{}) · verdict: {}{}{}{}\n",
+        "{}tkr review{} {}({} · {} file(s),{} {}+{}{}{}/{}{}-{}{}{}{}){}  {}{}{} {}{}\n",
         p.bold,
         p.reset,
+        p.dim,
         report.source,
         r.files_changed,
+        p.reset,
+        p.green,
         r.lines_added,
+        p.reset,
+        p.dim,
+        p.reset,
+        p.red,
         r.lines_removed,
+        p.reset,
+        p.dim,
         extra_str,
+        p.reset,
         p.bold,
         v_color,
+        v_glyph,
         verdict,
-        p.reset
+        p.reset,
     );
 
     if report.findings.is_empty() {
-        out.push_str(
-            "\n  No secrets, new deps, weakened tests, unsafe patterns, or debug leftovers found.\n",
-        );
+        out.push_str(&format!(
+            "\n  {}✓{} No secrets, new deps, weakened tests, unsafe patterns, or debug leftovers found.\n",
+            p.green, p.reset
+        ));
     } else {
         for (sev, label, color) in [
             (Severity::Critical, "Critical", p.red),
@@ -87,17 +112,19 @@ pub(super) fn render_text(report: &ReviewReport, max_findings: usize, no_color: 
                     None => f.file.clone(),
                 };
                 out.push_str(&format!(
-                    "  {}[{:<11}]{} {}  {}\n",
-                    p.dim, f.category, p.reset, loc, f.message
+                    "  {}[{:<11}]{} {}{}{}  {}\n",
+                    color, f.category, p.reset, p.cyan, loc, p.reset, f.message
                 ));
                 if let Some(ref snip) = f.snippet {
-                    out.push_str(&format!("                {}{}{}\n", p.dim, snip, p.reset));
+                    out.push_str(&format!("                {}│ {}{}\n", p.dim, snip, p.reset));
                 }
             }
             if group.len() > limit {
                 out.push_str(&format!(
-                    "  ... {} more {label} finding(s) (pass --max-findings 0 to show all)\n",
-                    group.len() - limit
+                    "  {}... {} more {label} finding(s) (pass --max-findings 0 to show all){}\n",
+                    p.dim,
+                    group.len() - limit,
+                    p.reset
                 ));
             }
         }
@@ -106,14 +133,24 @@ pub(super) fn render_text(report: &ReviewReport, max_findings: usize, no_color: 
     // Compact blast-radius summary
     out.push_str(&format!("\n{}Blast Radius{}\n", p.bold, p.reset));
     out.push_str(&format!(
-        "  Files:        {} total ({} source, {} test)\n",
-        r.files_changed, r.source_files_changed, r.test_files_changed
+        "  {}Files:{}        {} total ({} source, {} test)\n",
+        p.dim, p.reset, r.files_changed, r.source_files_changed, r.test_files_changed
     ));
     if !r.public_added.is_empty() || !r.public_removed.is_empty() {
         out.push_str(&format!(
-            "  Public API:   +{} added, -{} removed\n",
+            "  {}Public API:{}   {}+{} added{}, {}-{} removed{}\n",
+            p.dim,
+            p.reset,
+            p.green,
             r.public_added.len(),
-            r.public_removed.len()
+            p.reset,
+            if r.public_removed.is_empty() {
+                p.dim
+            } else {
+                p.yellow
+            },
+            r.public_removed.len(),
+            p.reset
         ));
     }
     if !r.deps_added.is_empty() {
@@ -124,21 +161,36 @@ pub(super) fn render_text(report: &ReviewReport, max_findings: usize, no_color: 
             .map(|(_, d)| d.as_str())
             .collect();
         out.push_str(&format!(
-            "  Dependencies: +{} ({})\n",
+            "  {}Dependencies:{} {}+{} ({}){}\n",
+            p.dim,
+            p.reset,
+            p.yellow,
             r.deps_added.len(),
-            names.join(", ")
+            names.join(", "),
+            p.reset
         ));
     }
     if r.tests_added > 0 || r.tests_removed > 0 || r.tests_skipped > 0 {
         out.push_str(&format!(
-            "  Tests:        +{} added, -{} removed, {} skipped/ignored\n",
-            r.tests_added, r.tests_removed, r.tests_skipped
+            "  {}Tests:{}        {}+{} added{}, {}-{} removed{}, {}{} skipped/ignored{}\n",
+            p.dim,
+            p.reset,
+            p.green,
+            r.tests_added,
+            p.reset,
+            if r.tests_removed > 0 { p.red } else { p.dim },
+            r.tests_removed,
+            p.reset,
+            if r.tests_skipped > 0 { p.red } else { p.dim },
+            r.tests_skipped,
+            p.reset
         ));
     }
     if report.max_severity().is_some_and(|s| s >= Severity::High) {
-        out.push_str(
-            "\nNext: review Critical/High items before committing (use `--strict` in pre-commit/CI).\n",
-        );
+        out.push_str(&format!(
+            "\n{}Next: review Critical/High items before committing (use `--strict` in pre-commit/CI).{}\n",
+            p.dim, p.reset
+        ));
     }
     out
 }

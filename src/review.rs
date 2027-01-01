@@ -17,8 +17,13 @@ use crate::ui;
 mod render;
 mod rules;
 
-use render::{render_json, render_text};
+use render::{render_json, render_text, render_text_with_palette};
 use rules::*;
+
+/// Formats a [`ReviewReport`] for terminal output with explicit color control.
+pub fn format_review_text(report: &ReviewReport, max_findings: usize, use_color: bool) -> String {
+    render_text_with_palette(report, max_findings, ui::Palette::new(use_color))
+}
 
 const DEFAULT_MAX_FINDINGS: usize = 20;
 const LARGE_DIFF_LINES: usize = 500;
