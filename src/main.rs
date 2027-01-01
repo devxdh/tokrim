@@ -21,6 +21,7 @@ use tokrim::init;
 use tokrim::mcp;
 use tokrim::outline;
 use tokrim::recall;
+use tokrim::review;
 use tokrim::router::{self, Pipeline, TargetTool};
 use tokrim::runner;
 use tokrim::sessions;
@@ -101,6 +102,7 @@ fn main() {
             "audit" => exit(audit::run_audit(&argv[2..])),
             "discover" => exit(discover::run_discover(&argv[2..])),
             "xray" => exit(xray::run_xray(&argv[2..])),
+            "review" => exit(review::run_review(&argv[2..])),
             "session" | "sessions" => exit(sessions::run_session(&argv[2..])),
             "handoff" => exit(sessions::run_handoff(&argv[2..])),
             "outline" => exit(outline::run_outline(&argv[2..])),
@@ -177,6 +179,7 @@ fn main() {
                 "audit",
                 "discover",
                 "xray",
+                "review",
                 "session",
                 "sessions",
                 "handoff",
@@ -872,6 +875,7 @@ fn print_help() {
            session      List or resume local sessions across all coding agents\n  \
            handoff      Build/copy a compact, redacted, git-anchored handoff brief\n  \
            xray         Show where tokens, truncations, and retry turns go (+ --svg)\n  \
+           review       Zero-LLM pre-commit diff review (secrets, deps, tests, API, risks)\n  \
            discover     Scan local session logs & replay 24 KB-capped savings ($0)\n  \
            filter       Inspect and test built-in or project TOML filters\n  \
            trust        Trust or revoke a repo's .tokrim/filters.toml\n  \

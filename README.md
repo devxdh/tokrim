@@ -298,6 +298,11 @@ tkr handoff <id-prefix> --to claude --launch   # save brief and launch the targe
 
 tkr xray --days 7                              # show large reads, truncations, edit retries, secrets, and .raw recalls
 tkr xray --days 7 --svg --out tkr-xray.svg     # export a shareable dark-mode SVG summary card
+
+tkr review                                     # zero-LLM pre-commit diff check (stdin -> staged -> working tree)
+tkr review --last 3                            # review the last 3 commits combined (default: 1)
+tkr review --branch --strict                   # review all commits ahead of default branch (exit 1 on high/critical)
+git diff HEAD~1 | tkr review --json            # machine-readable report for CI or agent self-checks
 ```
 
 All handoff briefs pass through `tkr`'s secret redactor before printing, copying, or writing to disk, and include live `git status` when the session directory still exists. SQLite stores are queried read-only (`sqlite3 -readonly -json` or `python3` stdlib `sqlite3` `mode=ro`).

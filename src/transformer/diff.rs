@@ -516,7 +516,7 @@ fn cap_diff_chunk(chunk: &str, path: &str, head_lines: usize, tail_lines: usize)
     out
 }
 
-fn is_lockfile_path(path: &str) -> bool {
+pub(crate) fn is_lockfile_path(path: &str) -> bool {
     let filename = path.rsplit('/').next().unwrap_or(path);
     matches!(
         filename,
@@ -544,7 +544,7 @@ fn is_lockfile_path(path: &str) -> bool {
 }
 
 /// Returns true when the path is a minified bundle, source map, snapshot, or generated artifact.
-fn is_generated_noise_path(path: &str) -> bool {
+pub(crate) fn is_generated_noise_path(path: &str) -> bool {
     path.ends_with(".min.js")
         || path.ends_with(".min.mjs")
         || path.ends_with(".min.cjs")

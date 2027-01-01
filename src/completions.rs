@@ -24,6 +24,10 @@ const BUILTINS: &[(&str, &str)] = &[
         "xray",
         "Show token, truncation, retry, and secret waste signals",
     ),
+    (
+        "review",
+        "Zero-LLM pre-commit diff review (secrets, deps, tests, API)",
+    ),
     ("audit", "Test tkr on your local repo"),
     (
         "discover",
@@ -52,6 +56,7 @@ const SESSION_RESUME_FLAGS: &str = "--exec -x --help";
 const HANDOFF_FLAGS: &str =
     "--agent -a --to -t --budget -b --copy -c --write -o --launch --last --json --help";
 const XRAY_FLAGS: &str = "--days --agent -a --svg --out -o --json --no-color --help";
+const REVIEW_FLAGS: &str = "--staged --cached --last --branch --base --strict --fail-on --max-findings --json --no-color --help";
 const AUDIT_FLAGS: &str = "--checks --with-tests --online --sample --share --out --file --rate --timeout --json --no-color --help";
 const DISCOVER_FLAGS: &str = "--replay --since --limit --json --help";
 const OUTLINE_FLAGS: &str = "--max-lines --help";
@@ -314,6 +319,19 @@ pub fn run_complete(args: &[String]) -> i32 {
             emit_filtered(items, cur);
             return 0;
         }
+        "--fail-on" => {
+            let items = [
+                ("critical", "fail on critical only"),
+                ("high", "fail on high or critical"),
+                ("warn", "fail on any warning"),
+                ("none", "never fail (default)"),
+            ]
+            .iter()
+            .map(|(v, d)| ((*v).to_string(), (*d).to_string()))
+            .collect();
+            emit_filtered(items, cur);
+            return 0;
+        }
         "--write" | "-o" | "--out" | "--file" => {
             println!("__FILES__");
             return 0;
@@ -360,6 +378,7 @@ pub fn run_complete(args: &[String]) -> i32 {
             }
         }
         "xray" => complete_flag_list(XRAY_FLAGS, cur),
+        "review" => complete_flag_list(REVIEW_FLAGS, cur),
         "audit" => complete_flag_list(AUDIT_FLAGS, cur),
         "discover" => complete_flag_list(DISCOVER_FLAGS, cur),
         "outline" | "map" => {

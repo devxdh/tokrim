@@ -47,6 +47,9 @@ src/
   sessions/providers.rs     # Read-only session discovery & transcript loaders (10 harnesses)
   sessions/sqlite.rs        # Zero-dep WAL-safe read-only SQLite JSON query helper (`sqlite3` / `python3`)
   xray.rs                   # Read-only `tkr xray` waste/truncation/retry/secret report and SVG card
+  review.rs                 # Zero-LLM pre-commit `tkr review` diff risk, supply-chain, test & API analyzer
+  review/rules.rs           # Deterministic diff parsing, manifest, secret, test & risk rules
+  review/render.rs          # Terminal and JSON report renderers for `tkr review`
   completions.rs            # Shell completion scripts (bash, zsh, fish, powershell) generated from `PRIMARY_BINARIES`
   transformer.rs            # `Transformer` trait, `TransformContext`, `TransformResult`, shared helpers
   transformer/
