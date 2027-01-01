@@ -43,6 +43,10 @@ src/
   mcp.rs                    # Zero-dependency stdio JSON-RPC 2.0 MCP server (`tkr mcp`)
   mcp/tools.rs              # Hardened MCP tools (`run_compact`, `recall_raw`, `stats`)
   mcp/init.rs               # Capability-based `tkr mcp init` installer (Tier 2 default)
+  sessions.rs               # Cross-harness `tkr session list|resume` and redacted git-anchored `tkr handoff`
+  sessions/providers.rs     # Read-only session discovery & transcript loaders (10 harnesses)
+  sessions/sqlite.rs        # Zero-dep WAL-safe read-only SQLite JSON query helper (`sqlite3` / `python3`)
+  xray.rs                   # Read-only `tkr xray` waste/truncation/retry/secret report and SVG card
   completions.rs            # Shell completion scripts (bash, zsh, fish, powershell) generated from `PRIMARY_BINARIES`
   transformer.rs            # `Transformer` trait, `TransformContext`, `TransformResult`, shared helpers
   transformer/
@@ -73,7 +77,7 @@ tests/
     hooks/                          # Harness hooks, PostToolUse & recall, lexer/permissions, rewrite fuzz, output floor
     transformers/                   # Text, structured (JSON/HTML), and language/build transformers
     safety/                         # Spill persistence, init/doctor, declarative TOML filters
-    tools/                          # MCP server, audit, discover, outline/map
+    tools/                          # MCP server, audit, discover, outline/map, sessions/handoff/xray
   live_integration_tests.rs         # `#[ignore]` live network/CLI integration tests
   fixtures/                         # Captured real-world `gh`, `curl`, and CLI payloads
 install.sh / install.ps1    # SHA-256 verified installers for Linux/macOS and Windows

@@ -283,6 +283,27 @@ Every report records the exact `tkr`/`rtk` version measured. You can reproduce t
 
 ---
 
+## Sessions, handoff & xray
+
+Browse local coding-agent sessions across **Antigravity (`agy`), Claude Code, Codex CLI, OpenCode, Copilot CLI, Gemini CLI, Pi, Cursor, OpenClaw, and Cline**, hand off any session cleanly to another agent, or inspect where tokens and retry turns went — all read-only and offline:
+
+```bash
+tkr session list -n 20                         # list recent sessions (agent, updated, id, dir, title)
+tkr session list --agent claude --here         # filter by harness or current directory
+tkr session resume <id-prefix> [--exec]        # print (or exec) the native resume command
+
+tkr handoff <id-prefix> --to codex --copy      # copy a compact, secret-redacted, git-anchored brief
+tkr handoff --agent claude --budget 4k --write HANDOFF.md
+tkr handoff <id-prefix> --to claude --launch   # save brief and launch the target agent in that dir
+
+tkr xray --days 7                              # show large reads, truncations, edit retries, secrets, and .raw recalls
+tkr xray --days 7 --svg --out tkr-xray.svg     # export a shareable dark-mode SVG summary card
+```
+
+All handoff briefs pass through `tkr`'s secret redactor before printing, copying, or writing to disk, and include live `git status` when the session directory still exists. SQLite stores are queried read-only (`sqlite3 -readonly -json` or `python3` stdlib `sqlite3` `mode=ro`).
+
+---
+
 ## Supported tools
 
 You can run `tkr` automatically via `tkr init`, or put `tkr` in front of any command below:
