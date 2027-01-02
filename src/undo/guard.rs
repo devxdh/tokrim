@@ -88,7 +88,7 @@ pub fn check_dangerous_command(cmd: &str) -> Option<BlockVerdict> {
         if let Some(v) = check_rm(&bin, args)
             .or_else(|| check_git_force_push(&bin, args))
             .or_else(|| check_destructive_sql(&bin, args))
-            .or_else(|| check_secret_upload(&bin, args))
+            .or_else(|| check_sensitive_upload(&bin, args))
             .or_else(|| check_disk_destroy(&bin, args))
         {
             return Some(v);
@@ -283,7 +283,7 @@ fn check_destructive_sql(bin: &str, args: &[String]) -> Option<BlockVerdict> {
     None
 }
 
-fn check_secret_upload(bin: &str, args: &[String]) -> Option<BlockVerdict> {
+fn check_sensitive_upload(bin: &str, args: &[String]) -> Option<BlockVerdict> {
     if !matches!(bin, "curl" | "wget") {
         return None;
     }
