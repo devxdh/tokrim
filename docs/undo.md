@@ -35,8 +35,9 @@ tkr undo
 tkr undo 2
 tkr undo a1b2c3d4
 
-# Restore a single file only
-tkr undo --file src/auth.rs
+# Restore a single file or an entire folder only
+tkr undo --path src/auth.rs
+tkr undo --path src/auth/
 
 # Check snapshot count and guard status
 tkr undo --status
@@ -91,7 +92,7 @@ This guard is not meant to replace your agent's own permission prompts or sandbo
 | `[step\|id\|latest]` | Step number from `--list`, commit prefix, or `latest` |
 | `-l`, `--list` | List recorded snapshots (including agent column) |
 | `--diff` | Show line diff between target snapshot and working tree |
-| `--file <path>` | Restore only one file from the target snapshot |
+| `--path <path>` | Restore one file or folder from the target snapshot |
 | `--dry-run` | Preview files that would be restored or removed |
 | `--session <id>` | Filter snapshots to one agent session |
 | `--all` | Show all snapshots instead of the latest 20 |

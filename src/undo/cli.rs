@@ -6,8 +6,8 @@ use serde_json::json;
 
 use super::guard::{check_dangerous_command, is_guard_enabled, is_retry_enabled};
 use super::snapshot::{
-    diff_snapshot, file_exists_in_snapshot, find_git_root, is_safe_repo_rel_path, is_undo_enabled,
-    list_snapshots, plan_restore, prune_snapshots, restore_single_file, restore_snapshot,
+    diff_snapshot, find_git_root, is_undo_enabled, list_snapshots, plan_restore, plan_restore_path,
+    prune_snapshots, restore_path, restore_snapshot,
 };
 use crate::ui;
 
@@ -20,7 +20,7 @@ pub fn run_undo(args: &[String]) -> i32 {
     let mut show_all = false;
     let mut prune = false;
     let mut prune_days: Option<u64> = None;
-    let mut single_file: Option<PathBuf> = None;
+    let mut target_path: Option<PathBuf> = None;
     let mut session_filter: Option<String> = None;
     let mut check_cmd: Option<String> = None;
     let mut as_json = false;
@@ -56,21 +56,25 @@ pub fn run_undo(args: &[String]) -> i32 {
                 }
                 i += 1;
             }
-            "--file" => {
+            "--path" => {
                 let Some(v) = args.get(i + 1) else {
-                    eprintln!("tkr undo: missing value for --file");
+                    eprintln!("tkr undo: missing value for --path");
                     return 2;
                 };
-                single_file = Some(PathBuf::from(v));
-                i += 1;
-            }
-            s if s.starts_with("--file=") => {
-                let v = &s["--file=".len()..];
                 if v.is_empty() {
-                    eprintln!("tkr undo: missing value for --file");
+                    eprintln!("tkr undo: missing value for --path");
                     return 2;
                 }
-                single_file = Some(PathBuf::from(v));
+                target_path = Some(PathBuf::from(v));
+                i += 1;
+            }
+            s if s.starts_with("--path=") => {
+                let v = &s["--path=".len()..];
+                if v.is_empty() {
+                    eprintln!("tkr undo: missing value for --path");
+                    return 2;
+                }
+                target_path = Some(PathBuf::from(v));
             }
             "--session" => {
                 let Some(v) = args.get(i + 1) else {
@@ -112,7 +116,7 @@ pub fn run_undo(args: &[String]) -> i32 {
                     "--all",
                     "--prune",
                     "--days",
-                    "--file",
+                    "--path",
                     "--session",
                     "--check",
                     "--json",
@@ -289,7 +293,7 @@ pub fn run_undo(args: &[String]) -> i32 {
             );
         }
         println!(
-            "\nRun {}tkr undo --diff{} to inspect changes, {}tkr undo{} to revert #1, or {}tkr undo --file <path>{}.",
+            "\nRun {}tkr undo --diff{} to inspect changes, {}tkr undo{} to revert #1, or {}tkr undo --path <path>{}.",
             p.bold, p.reset, p.bold, p.reset, p.bold, p.reset
         );
         return 0;
@@ -322,9 +326,11 @@ pub fn run_undo(args: &[String]) -> i32 {
         &records[0]
     };
 
+    let path_str = target_path.as_ref().map(|p| p.to_string_lossy());
+
     if show_diff {
         let use_color = !no_color && !as_json && !p.bold.is_empty();
-        return match diff_snapshot(&repo_root, &chosen.commit, use_color) {
+        return match diff_snapshot(&repo_root, &chosen.commit, path_str.as_deref(), use_color) {
             Ok(diff) => {
                 if as_json {
                     println!(
@@ -352,68 +358,12 @@ pub fn run_undo(args: &[String]) -> i32 {
         };
     }
 
-    if let Some(ref file) = single_file {
-        let rel = file.to_string_lossy();
-        let Some(safe_rel) = is_safe_repo_rel_path(&rel) else {
-            eprintln!("tkr undo: invalid repository-relative path '{rel}'");
-            return 1;
-        };
-        if dry_run {
-            let exists = file_exists_in_snapshot(&repo_root, &chosen.commit, &safe_rel);
-            let live_exists = repo_root.join(&safe_rel).exists();
-            let action = if exists {
-                "restore"
-            } else if live_exists {
-                "remove"
-            } else {
-                "missing"
-            };
-            if as_json {
-                println!(
-                    "{}",
-                    json!({
-                        "commit": chosen.commit,
-                        "short_id": chosen.short_id,
-                        "file": rel.as_ref(),
-                        "action": action
-                    })
-                );
-            } else if exists {
-                println!(
-                    "Would restore '{rel}' from snapshot {} ({}).",
-                    chosen.short_id, chosen.when
-                );
-            } else if live_exists {
-                println!(
-                    "Would remove '{rel}' (not present in snapshot {} ({})).",
-                    chosen.short_id, chosen.when
-                );
-            } else {
-                eprintln!(
-                    "tkr undo: file '{rel}' does not exist in snapshot {}",
-                    chosen.short_id
-                );
-                return 1;
-            }
-            return 0;
-        }
-        return match restore_single_file(&repo_root, &chosen.commit, &rel) {
-            Ok(()) => {
-                println!(
-                    "{}Restored{} {rel} from {} ({})",
-                    p.green, p.reset, chosen.short_id, chosen.when
-                );
-                0
-            }
-            Err(e) => {
-                eprintln!("tkr undo: {e}");
-                1
-            }
-        };
-    }
-
     if dry_run {
-        return match plan_restore(&repo_root, &chosen.commit) {
+        let plan_res = match path_str.as_deref() {
+            Some(rel) => plan_restore_path(&repo_root, &chosen.commit, rel),
+            None => plan_restore(&repo_root, &chosen.commit),
+        };
+        return match plan_res {
             Ok(plan) => {
                 if as_json {
                     println!(
@@ -443,7 +393,11 @@ pub fn run_undo(args: &[String]) -> i32 {
         };
     }
 
-    match restore_snapshot(&repo_root, &chosen.commit) {
+    let restore_res = match path_str.as_deref() {
+        Some(rel) => restore_path(&repo_root, &chosen.commit, rel),
+        None => restore_snapshot(&repo_root, &chosen.commit),
+    };
+    match restore_res {
         Ok(plan) => {
             if as_json {
                 println!(
@@ -486,7 +440,7 @@ fn print_undo_help() {
          Options:\n  \
            -l, --list        Show recorded snapshots for this repo\n  \
            --diff            Show line diff between snapshot and working tree\n  \
-           --file <path>     Restore only one file from the target snapshot\n  \
+           --path <path>     Restore a single file or folder from the target snapshot\n  \
            --dry-run         Preview files that would be restored or removed\n  \
            --session <id>    Filter snapshots to one agent session\n  \
            --all             Show all snapshots instead of the latest 20\n  \
@@ -506,6 +460,7 @@ fn print_undo_help() {
            tkr undo --diff\n  \
            tkr undo\n  \
            tkr undo 2 --dry-run\n  \
-           tkr undo --file src/auth.rs"
+           tkr undo --path src/auth.rs\n  \
+           tkr undo --path src/auth/"
     );
 }

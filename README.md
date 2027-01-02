@@ -266,7 +266,7 @@ tkr undo --list                          # browse snapshots saved before shell c
 tkr undo --diff                          # inspect line changes since the latest snapshot
 tkr undo --dry-run                       # preview files that would change
 tkr undo                                 # revert the latest step (saves a backup first)
-tkr undo --file src/auth.rs              # restore one file only
+tkr undo --path src/auth.rs              # restore one file or folder (e.g. src/auth/)
 tkr undo --check "git push --force"      # test whether the opt-in guard blocks a command
 ```
 

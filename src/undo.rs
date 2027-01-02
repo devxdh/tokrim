@@ -15,8 +15,8 @@ pub use guard::{
 };
 pub use snapshot::{
     RestorePlan, SnapshotMeta, SnapshotOutcome, SnapshotRecord, UNDO_REF_PREFIX, diff_snapshot,
-    find_git_root, is_undo_enabled, list_snapshots, plan_restore, prune_snapshots,
-    restore_single_file, restore_snapshot, take_snapshot, take_snapshot_at_root,
+    find_git_root, is_undo_enabled, list_snapshots, plan_restore, plan_restore_path,
+    prune_snapshots, restore_path, restore_snapshot, take_snapshot, take_snapshot_at_root,
 };
 
 pub(super) fn truncate_chars(s: &str, max: usize) -> String {

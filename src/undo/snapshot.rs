@@ -391,8 +391,21 @@ pub(super) fn is_safe_repo_rel_path(rel: &str) -> Option<PathBuf> {
 }
 
 /// Returns the unified diff between `target_commit` and the current working tree
-/// (without modifying `.git/index`). Returns an empty string when trees match.
-pub fn diff_snapshot(repo_root: &Path, target_commit: &str, color: bool) -> Result<String, String> {
+/// (optionally scoped to a file or directory `path_filter`), without modifying `.git/index`.
+pub fn diff_snapshot(
+    repo_root: &Path,
+    target_commit: &str,
+    path_filter: Option<&str>,
+    color: bool,
+) -> Result<String, String> {
+    let clean_filter = match path_filter {
+        Some(raw) => {
+            let safe = is_safe_repo_rel_path(raw)
+                .ok_or_else(|| format!("invalid repository-relative path '{raw}'"))?;
+            Some(rel_path_to_git(&safe))
+        }
+        None => None,
+    };
     let git_dir = resolve_git_dir(repo_root);
     let target_tree = resolve_ref(repo_root, &format!("{target_commit}^{{tree}}"))
         .ok_or_else(|| format!("snapshot '{}' not found", short_hash(target_commit)))?;
@@ -406,18 +419,22 @@ pub fn diff_snapshot(repo_root: &Path, target_commit: &str, color: bool) -> Resu
     } else {
         "--color=never"
     };
-    let out = git_cmd(repo_root)
-        .args([
-            "-c",
-            "core.quotepath=false",
-            "diff-tree",
-            "-r",
-            "-p",
-            "--no-renames",
-            color_flag,
-            &target_tree,
-            &current_tree,
-        ])
+    let mut cmd = git_cmd(repo_root);
+    cmd.args([
+        "-c",
+        "core.quotepath=false",
+        "diff-tree",
+        "-r",
+        "-p",
+        "--no-renames",
+        color_flag,
+        &target_tree,
+        &current_tree,
+    ]);
+    if let Some(ref rel) = clean_filter {
+        cmd.args(["--", rel]);
+    }
+    let out = cmd
         .output()
         .map_err(|e| format!("git diff-tree failed: {e}"))?;
     if !out.status.success() {
@@ -429,17 +446,58 @@ pub fn diff_snapshot(repo_root: &Path, target_commit: &str, color: bool) -> Resu
 /// Computes which files would be restored or removed when reverting to `target_commit`.
 pub fn plan_restore(repo_root: &Path, target_commit: &str) -> Result<RestorePlan, String> {
     let git_dir = resolve_git_dir(repo_root);
-    let (plan, _) = plan_restore_with_tree(repo_root, git_dir.as_deref(), target_commit)?;
+    let (plan, _) = plan_restore_with_tree(repo_root, git_dir.as_deref(), target_commit, None)?;
     Ok(plan)
+}
+
+/// Same as [`plan_restore`], scoped to a single file or directory path.
+pub fn plan_restore_path(
+    repo_root: &Path,
+    target_commit: &str,
+    rel_path: &str,
+) -> Result<RestorePlan, String> {
+    let safe_rel = is_safe_repo_rel_path(rel_path)
+        .ok_or_else(|| format!("invalid repository-relative path '{rel_path}'"))?;
+    let git_rel = rel_path_to_git(&safe_rel);
+    let git_dir = resolve_git_dir(repo_root);
+    let (plan, _) =
+        plan_restore_with_tree(repo_root, git_dir.as_deref(), target_commit, Some(&git_rel))?;
+    if plan.modified_or_deleted.is_empty()
+        && plan.added_after.is_empty()
+        && !path_exists_in_snapshot(repo_root, target_commit, &git_rel)
+        && !repo_root.join(&safe_rel).exists()
+    {
+        return Err(format!(
+            "path '{git_rel}' does not exist in snapshot {}",
+            short_hash(target_commit)
+        ));
+    }
+    Ok(plan)
+}
+
+fn path_matches_filter(candidate: &str, filter: &str) -> bool {
+    candidate == filter
+        || candidate
+            .strip_prefix(filter)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn path_exists_in_snapshot(repo_root: &Path, target_commit: &str, git_rel: &str) -> bool {
+    let spec = format!("{target_commit}:{git_rel}");
+    git_cmd(repo_root)
+        .args(["cat-file", "-e", &spec])
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 fn plan_restore_with_tree(
     repo_root: &Path,
     git_dir: Option<&Path>,
     target_commit: &str,
+    path_filter: Option<&str>,
 ) -> Result<(RestorePlan, String), String> {
     let target_tree = resolve_ref(repo_root, &format!("{target_commit}^{{tree}}"))
-        .ok_or_else(|| format!("snapshot '{target_commit}' not found"))?;
+        .ok_or_else(|| format!("snapshot '{}' not found", short_hash(target_commit)))?;
     let current_tree = build_working_tree(repo_root, git_dir)
         .ok_or_else(|| "failed to inspect working tree".to_string())?;
 
@@ -476,6 +534,11 @@ fn plan_restore_with_tree(
             if is_safe_repo_rel_path(path).is_none() {
                 continue;
             }
+            if let Some(filter) = path_filter
+                && !path_matches_filter(path, filter)
+            {
+                continue;
+            }
             if status == "A" {
                 added_after.push(path.to_string());
             } else {
@@ -498,50 +561,106 @@ fn plan_restore_with_tree(
 /// Restores the entire working tree to `target_commit`, saving a `pre-undo` safety
 /// snapshot first so the user can always undo the undo. Never mutates `.git/index`.
 pub fn restore_snapshot(repo_root: &Path, target_commit: &str) -> Result<RestorePlan, String> {
+    restore_inner(repo_root, target_commit, None)
+}
+
+/// Restores a single file or directory `rel_path` from `target_commit` (removing files added
+/// under it after the snapshot and leaving `.git/index` and unrelated paths untouched).
+pub fn restore_path(
+    repo_root: &Path,
+    target_commit: &str,
+    rel_path: &str,
+) -> Result<RestorePlan, String> {
+    let safe_rel = is_safe_repo_rel_path(rel_path)
+        .ok_or_else(|| format!("invalid repository-relative path '{rel_path}'"))?;
+    let git_rel = rel_path_to_git(&safe_rel);
+    restore_inner(repo_root, target_commit, Some(&git_rel))
+}
+
+fn restore_inner(
+    repo_root: &Path,
+    target_commit: &str,
+    path_filter: Option<&str>,
+) -> Result<RestorePlan, String> {
+    if resolve_ref(repo_root, &format!("{target_commit}^{{commit}}")).is_none() {
+        return Err(format!(
+            "snapshot '{}' does not exist",
+            short_hash(target_commit)
+        ));
+    }
     if has_oversized_untracked(repo_root) {
         return Err(
-            "refusing to overwrite working tree: untracked file exceeds 50 MB backup cap (move it or use --file <path>)"
+            "refusing to overwrite working tree: untracked file exceeds 50 MB backup cap (move it or retry with TOKRIM_UNDO=0)"
                 .to_string(),
         );
     }
 
     let git_dir = resolve_git_dir(repo_root);
-    let (plan, target_tree) = plan_restore_with_tree(repo_root, git_dir.as_deref(), target_commit)?;
+    let (plan, target_tree) =
+        plan_restore_with_tree(repo_root, git_dir.as_deref(), target_commit, path_filter)?;
     if plan.modified_or_deleted.is_empty() && plan.added_after.is_empty() {
+        if let Some(git_rel) = path_filter
+            && !path_exists_in_snapshot(repo_root, target_commit, git_rel)
+            && !repo_root.join(git_rel).exists()
+        {
+            return Err(format!(
+                "path '{git_rel}' does not exist in snapshot {}",
+                short_hash(target_commit)
+            ));
+        }
         return Ok(plan);
     }
 
     // Save current state before overwriting so the user can revert an accidental undo.
-    if let SnapshotOutcome::Skipped(reason) = take_snapshot_inner(
-        repo_root,
-        git_dir.as_deref(),
-        "tkr undo backup",
-        "undo",
-        Some("undo-backup"),
-        "pre-undo",
-    ) {
+    let backup_label = match path_filter {
+        Some(rel) => format!("tkr undo --path {rel}"),
+        None => "tkr undo backup".to_string(),
+    };
+    if is_undo_enabled()
+        && let SnapshotOutcome::Skipped(reason) = take_snapshot_inner(
+            repo_root,
+            git_dir.as_deref(),
+            &backup_label,
+            "undo",
+            Some("undo-backup"),
+            "pre-undo",
+        )
+    {
         return Err(format!(
             "backup snapshot failed ({reason}); nothing changed"
         ));
     }
 
-    // Restore modified & deleted files via a temporary shadow index so `.git/index` is untouched.
-    let temp_idx = TempIndex::new(git_dir.as_deref());
-    let read_ok = git_cmd(repo_root)
-        .env("GIT_INDEX_FILE", temp_idx.path())
-        .args(["read-tree", &target_tree])
-        .status()
-        .is_ok_and(|s| s.success());
-    if !read_ok {
-        return Err("git read-tree failed".to_string());
-    }
-    let co_ok = git_cmd(repo_root)
-        .env("GIT_INDEX_FILE", temp_idx.path())
-        .args(["checkout-index", "-a", "-f"])
-        .status()
-        .is_ok_and(|s| s.success());
-    if !co_ok {
-        return Err("git checkout-index failed".to_string());
+    // Restore only changed files via a temporary shadow index so `.git/index` is untouched.
+    if !plan.modified_or_deleted.is_empty() {
+        let temp_idx = TempIndex::new(git_dir.as_deref());
+        let read_ok = git_cmd(repo_root)
+            .env("GIT_INDEX_FILE", temp_idx.path())
+            .args(["read-tree", &target_tree])
+            .status()
+            .is_ok_and(|s| s.success());
+        if !read_ok {
+            return Err("git read-tree failed".to_string());
+        }
+        let mut child = git_cmd(repo_root)
+            .env("GIT_INDEX_FILE", temp_idx.path())
+            .stdin(Stdio::piped())
+            .args(["checkout-index", "-f", "-z", "--stdin"])
+            .spawn()
+            .map_err(|e| format!("git checkout-index failed: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            let payload = format!("{}\0", plan.modified_or_deleted.join("\0"));
+            stdin
+                .write_all(payload.as_bytes())
+                .map_err(|e| format!("git checkout-index stdin failed: {e}"))?;
+        }
+        let status = child
+            .wait()
+            .map_err(|e| format!("git checkout-index wait failed: {e}"))?;
+        if !status.success() {
+            return Err("git checkout-index failed".to_string());
+        }
     }
 
     // Remove files created after the target snapshot (strictly inside repo root, never via symlinks).
@@ -560,82 +679,6 @@ pub fn restore_snapshot(repo_root: &Path, target_commit: &str) -> Result<Restore
     }
 
     Ok(plan)
-}
-
-/// Checks whether `rel_path` exists in `target_commit`.
-pub(super) fn file_exists_in_snapshot(
-    repo_root: &Path,
-    target_commit: &str,
-    rel_path: &Path,
-) -> bool {
-    let spec = format!("{target_commit}:{}", rel_path_to_git(rel_path));
-    git_cmd(repo_root)
-        .args(["cat-file", "-e", &spec])
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-/// Restores a single file `rel_path` from `target_commit` (leaving `.git/index` untouched).
-pub fn restore_single_file(
-    repo_root: &Path,
-    target_commit: &str,
-    rel_path: &str,
-) -> Result<(), String> {
-    let Some(safe_rel) = is_safe_repo_rel_path(rel_path) else {
-        return Err(format!("invalid repository-relative path '{rel_path}'"));
-    };
-    let git_rel = rel_path_to_git(&safe_rel);
-    if resolve_ref(repo_root, &format!("{target_commit}^{{commit}}")).is_none() {
-        return Err(format!(
-            "snapshot '{}' does not exist",
-            short_hash(target_commit)
-        ));
-    }
-
-    let git_dir = resolve_git_dir(repo_root);
-    if is_undo_enabled()
-        && let SnapshotOutcome::Skipped(reason) = take_snapshot_inner(
-            repo_root,
-            git_dir.as_deref(),
-            &format!("tkr undo --file {git_rel}"),
-            "undo",
-            Some("undo-backup"),
-            "pre-undo",
-        )
-    {
-        return Err(format!(
-            "backup snapshot failed ({reason}); nothing changed"
-        ));
-    }
-
-    let canonical_root = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let dest = canonical_root.join(&safe_rel);
-    if !ancestor_inside_root(&dest, &canonical_root) {
-        return Err(format!(
-            "refusing to write outside repository for '{git_rel}'"
-        ));
-    }
-
-    let spec = format!("{target_commit}:{git_rel}");
-    let out = git_cmd(repo_root)
-        .args(["show", &spec])
-        .output()
-        .map_err(|e| format!("git show failed: {e}"))?;
-    if out.status.success() {
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("failed to create dir: {e}"))?;
-        }
-        fs::write(&dest, &out.stdout).map_err(|e| format!("failed to write '{git_rel}': {e}"))?;
-        Ok(())
-    } else if dest.is_file() || dest.is_symlink() {
-        fs::remove_file(&dest).map_err(|e| format!("failed to remove '{git_rel}': {e}"))?;
-        Ok(())
-    } else {
-        Err(format!(
-            "file '{git_rel}' does not exist in snapshot {}",
-            short_hash(target_commit)
-        ))
-    }
 }
 
 fn rel_path_to_git(rel: &Path) -> String {

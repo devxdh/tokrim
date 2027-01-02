@@ -8,8 +8,8 @@ use tokrim::hook::load_learned_rules_for_hook;
 use tokrim::learn::{format_pure_rules_markdown, repo_rules_path};
 use tokrim::undo::{
     SnapshotOutcome, check_command_with_retry, check_dangerous_command, diff_snapshot,
-    is_guard_enabled, list_snapshots, plan_restore, prune_snapshots, restore_single_file,
-    restore_snapshot, should_snapshot_command, take_snapshot_at_root,
+    is_guard_enabled, list_snapshots, plan_restore, plan_restore_path, prune_snapshots,
+    restore_path, restore_snapshot, should_snapshot_command, take_snapshot_at_root,
 };
 
 fn git(dir: &std::path::Path, args: &[&str]) -> String {
@@ -91,7 +91,7 @@ fn shadow_snapshot_restores_deleted_modified_and_new_files_without_git_pollution
     assert!(plan.modified_or_deleted.iter().any(|p| p == "notes.txt"));
     assert!(plan.added_after.iter().any(|p| p == "junk.tmp"));
 
-    let diff = diff_snapshot(&repo, &commit, false).unwrap();
+    let diff = diff_snapshot(&repo, &commit, None, false).unwrap();
     assert!(diff.contains("src/main.rs"), "{diff}");
     assert!(diff.contains("corrupted"), "{diff}");
     assert!(diff.contains("garbage"), "{diff}");
@@ -122,7 +122,7 @@ fn shadow_snapshot_restores_deleted_modified_and_new_files_without_git_pollution
     assert!(list.iter().any(|r| r.kind == "pre-undo"));
 
     fs::write(repo.join("src/lib.rs"), "pub fn broken() {}\n").unwrap();
-    restore_single_file(&repo, &commit, "src/lib.rs").unwrap();
+    restore_path(&repo, &commit, "src/lib.rs").unwrap();
     assert_eq!(
         fs::read_to_string(repo.join("src/lib.rs")).unwrap(),
         "pub fn ok() -> i32 { 1 }\n"
@@ -288,9 +288,12 @@ fn session_start_loader_reads_only_matching_repo_learned_file() {
 }
 
 #[test]
-fn restore_single_file_enforces_path_safety_and_allows_double_dot_names() {
+fn restore_path_handles_files_folders_and_path_safety() {
     let repo = init_temp_repo();
+    fs::create_dir_all(repo.join("src/sub")).unwrap();
     fs::write(repo.join("src/foo..bar.rs"), "pub fn v() -> u8 { 1 }\n").unwrap();
+    fs::write(repo.join("src/sub/a.rs"), "pub fn a() -> u8 { 1 }\n").unwrap();
+    fs::write(repo.join("keep.txt"), "original\n").unwrap();
     let commit = match take_snapshot_at_root(&repo, "edit", "claude", Some("p1"), "pre") {
         SnapshotOutcome::Created(c) => c,
         other => panic!("expected Created, got {other:?}"),
@@ -298,19 +301,45 @@ fn restore_single_file_enforces_path_safety_and_allows_double_dot_names() {
 
     // Legitimate filename containing `..` must restore cleanly.
     fs::write(repo.join("src/foo..bar.rs"), "broken\n").unwrap();
-    restore_single_file(&repo, &commit, "src/foo..bar.rs").unwrap();
+    restore_path(&repo, &commit, "src/foo..bar.rs").unwrap();
     assert_eq!(
         fs::read_to_string(repo.join("src/foo..bar.rs")).unwrap(),
         "pub fn v() -> u8 { 1 }\n"
     );
 
+    // Folder restore recovers deleted/edited files and removes new files inside that folder,
+    // without touching unrelated files outside it.
+    fs::write(repo.join("keep.txt"), "do not revert me\n").unwrap();
+    fs::remove_file(repo.join("src/sub/a.rs")).unwrap();
+    fs::write(repo.join("src/sub/extra.rs"), "junk\n").unwrap();
+    let plan = plan_restore_path(&repo, &commit, "src/sub/").unwrap();
+    assert_eq!(plan.modified_or_deleted, vec!["src/sub/a.rs"]);
+    assert_eq!(plan.added_after, vec!["src/sub/extra.rs"]);
+    let scoped_diff = diff_snapshot(&repo, &commit, Some("src/sub/"), false).unwrap();
+    assert!(scoped_diff.contains("src/sub/a.rs"));
+    assert!(!scoped_diff.contains("keep.txt"));
+
+    restore_path(&repo, &commit, "src/sub/").unwrap();
+    assert_eq!(
+        fs::read_to_string(repo.join("src/sub/a.rs")).unwrap(),
+        "pub fn a() -> u8 { 1 }\n"
+    );
+    assert!(!repo.join("src/sub/extra.rs").exists());
+    assert_eq!(
+        fs::read_to_string(repo.join("keep.txt")).unwrap(),
+        "do not revert me\n"
+    );
+
+    // Missing path must error instead of reporting success.
+    assert!(restore_path(&repo, &commit, "src/missing.rs").is_err());
+
     // Unsafe paths must be rejected (including .git/, traversal, and Windows drive prefixes).
-    assert!(restore_single_file(&repo, &commit, ".git/config").is_err());
-    assert!(restore_single_file(&repo, &commit, "../outside.txt").is_err());
-    assert!(restore_single_file(&repo, &commit, "C:/Windows/System32/drivers/etc/hosts").is_err());
+    assert!(restore_path(&repo, &commit, ".git/config").is_err());
+    assert!(restore_path(&repo, &commit, "../outside.txt").is_err());
+    assert!(restore_path(&repo, &commit, "C:/Windows/System32/drivers/etc/hosts").is_err());
 
     // Invalid/non-ASCII commit prefix must not panic or delete live files.
-    let err = restore_single_file(&repo, "áéíóúáéíóú", "src/lib.rs").unwrap_err();
+    let err = restore_path(&repo, "áéíóúáéíóú", "src/lib.rs").unwrap_err();
     assert!(err.contains("does not exist"), "unexpected err: {err}");
     assert!(repo.join("src/lib.rs").is_file());
 
