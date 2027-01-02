@@ -47,9 +47,9 @@ src/
   sessions/providers.rs     # Public discovery/loader dispatch & shared transcript helpers (10 harnesses)
   sessions/providers/       # Split loaders: `primary.rs` (`agy`/`claude`/`codex`/`opencode`), `secondary.rs` (6 others)
   sessions/sqlite.rs        # Zero-dep WAL-safe read-only SQLite JSON query helper (`sqlite3` / `python3`)
-  sessions/events.rs        # Normalized ordered `SessionTimeline` loader (batched SQLite, 10 harnesses)
-  learn.rs                  # Offline `tkr learn` mistake miner, AGENTS.md bloat/ghost-path audit, SVG card
-  autopsy.rs                # Single-session `tkr autopsy` terminal, SVG card, and standalone HTML waterfall
+  sessions/events.rs        # Normalized `SessionTimeline` loader + `events/{primary,secondary}.rs` (10 harnesses)
+  learn.rs                  # `tkr learn` CLI + `learn/{mine,insights,commands,store,render}.rs`
+  autopsy.rs                # `tkr autopsy` CLI + `autopsy/render.rs` (terminal, SVG, standalone HTML)
   xray.rs                   # Read-only `tkr xray` waste/truncation/retry/secret report and SVG card
   review.rs                 # Pre-commit `tkr review` diff risk, supply-chain, test & API analyzer
   review/rules.rs           # Deterministic diff parsing, manifest, secret, test & risk rules
