@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
-use super::guard::{check_dangerous_command, is_guard_enabled};
+use super::guard::{check_dangerous_command, is_guard_enabled, is_retry_enabled};
 use super::snapshot::{
-    file_exists_in_snapshot, find_git_root, is_safe_repo_rel_path, is_undo_enabled, list_snapshots,
-    plan_restore, prune_snapshots, restore_single_file, restore_snapshot,
+    diff_snapshot, file_exists_in_snapshot, find_git_root, is_safe_repo_rel_path, is_undo_enabled,
+    list_snapshots, plan_restore, prune_snapshots, restore_single_file, restore_snapshot,
 };
 use crate::ui;
 
@@ -15,6 +15,7 @@ use crate::ui;
 pub fn run_undo(args: &[String]) -> i32 {
     let mut show_list = false;
     let mut show_status = false;
+    let mut show_diff = false;
     let mut dry_run = false;
     let mut show_all = false;
     let mut prune = false;
@@ -35,6 +36,7 @@ pub fn run_undo(args: &[String]) -> i32 {
             }
             "--list" | "-l" | "list" | "ls" => show_list = true,
             "--status" | "status" => show_status = true,
+            "--diff" | "diff" => show_diff = true,
             "--dry-run" => dry_run = true,
             "--all" => show_all = true,
             "--prune" | "prune" => prune = true,
@@ -104,6 +106,7 @@ pub fn run_undo(args: &[String]) -> i32 {
             other if other.starts_with('-') => {
                 let flags = [
                     "--list",
+                    "--diff",
                     "--status",
                     "--dry-run",
                     "--all",
@@ -140,10 +143,18 @@ pub fn run_undo(args: &[String]) -> i32 {
                 if as_json {
                     println!(
                         "{}",
-                        json!({ "blocked": true, "rule": v.rule, "reason": v.reason })
+                        json!({
+                            "blocked": true,
+                            "enforced": is_guard_enabled(),
+                            "rule": v.rule,
+                            "reason": v.reason
+                        })
                     );
                 } else {
-                    eprintln!("BLOCKED [{}]: {}", v.rule, v.reason);
+                    eprintln!("WOULD BLOCK [{}]: {}", v.rule, v.reason);
+                    if !is_guard_enabled() {
+                        eprintln!("Note: set TOKRIM_GUARD=1 to enforce static command blocks.");
+                    }
                 }
                 1
             }
@@ -197,6 +208,7 @@ pub fn run_undo(args: &[String]) -> i32 {
                     "repo": repo_root.to_string_lossy(),
                     "snapshots": records.len(),
                     "undo_enabled": is_undo_enabled(),
+                    "retry_breaker_enabled": is_retry_enabled(),
                     "guard_enabled": is_guard_enabled(),
                     "latest": records.first(),
                 })
@@ -210,16 +222,21 @@ pub fn run_undo(args: &[String]) -> i32 {
                 records.len()
             );
             println!(
-                "  Snapshots: {}  ·  Guard: {}",
+                "  Snapshots: {}  ·  Retry breaker: {}  ·  Guard: {}",
                 if is_undo_enabled() {
                     "on"
                 } else {
                     "off (TOKRIM_UNDO=0)"
                 },
-                if is_guard_enabled() {
+                if is_retry_enabled() {
                     "on"
                 } else {
-                    "off (TOKRIM_GUARD=0)"
+                    "off (TOKRIM_RETRY=0)"
+                },
+                if is_guard_enabled() {
+                    "on (TOKRIM_GUARD=1)"
+                } else {
+                    "off (opt-in: TOKRIM_GUARD=1)"
                 }
             );
             if let Some(latest) = records.first() {
@@ -248,7 +265,7 @@ pub fn run_undo(args: &[String]) -> i32 {
             return 0;
         }
         println!(
-            "{}#   ID        WHEN        KIND      COMMAND{}",
+            "{}#   ID        WHEN        AGENT     KIND      COMMAND{}",
             p.bold, p.reset
         );
         for rec in &records {
@@ -257,14 +274,22 @@ pub fn run_undo(args: &[String]) -> i32 {
             } else {
                 rec.kind.as_str()
             };
-            let cmd_preview: String = rec.cmd.chars().take(60).collect();
+            let agent_preview: String = rec.tool.chars().take(9).collect();
+            let cmd_preview: String = rec.cmd.chars().take(52).collect();
             println!(
-                "{:<3} {}{:<9}{} {:<11} {:<9} {}",
-                rec.index, p.cyan, rec.short_id, p.reset, rec.when, kind, cmd_preview
+                "{:<3} {}{:<9}{} {:<11} {:<9} {:<9} {}",
+                rec.index,
+                p.cyan,
+                rec.short_id,
+                p.reset,
+                rec.when,
+                agent_preview,
+                kind,
+                cmd_preview
             );
         }
         println!(
-            "\nRun {}tkr undo{} to revert #1, {}tkr undo <id|#>{} for a specific step, or {}tkr undo --file <path>{}.",
+            "\nRun {}tkr undo --diff{} to inspect changes, {}tkr undo{} to revert #1, or {}tkr undo --file <path>{}.",
             p.bold, p.reset, p.bold, p.reset, p.bold, p.reset
         );
         return 0;
@@ -296,6 +321,36 @@ pub fn run_undo(args: &[String]) -> i32 {
         // explicitly targeting another index; #1 lets undo-the-undo toggle naturally).
         &records[0]
     };
+
+    if show_diff {
+        let use_color = !no_color && !as_json && !p.bold.is_empty();
+        return match diff_snapshot(&repo_root, &chosen.commit, use_color) {
+            Ok(diff) => {
+                if as_json {
+                    println!(
+                        "{}",
+                        json!({
+                            "commit": chosen.commit,
+                            "short_id": chosen.short_id,
+                            "diff": diff,
+                        })
+                    );
+                } else if diff.is_empty() {
+                    println!(
+                        "Working tree matches snapshot {} ({}).",
+                        chosen.short_id, chosen.when
+                    );
+                } else {
+                    print!("{diff}");
+                }
+                0
+            }
+            Err(e) => {
+                eprintln!("tkr undo: {e}");
+                1
+            }
+        };
+    }
 
     if let Some(ref file) = single_file {
         let rel = file.to_string_lossy();
@@ -430,6 +485,7 @@ fn print_undo_help() {
          agent shell commands (never touches git log, git branch, or git stash).\n\n\
          Options:\n  \
            -l, --list        Show recorded snapshots for this repo\n  \
+           --diff            Show line diff between snapshot and working tree\n  \
            --file <path>     Restore only one file from the target snapshot\n  \
            --dry-run         Preview files that would be restored or removed\n  \
            --session <id>    Filter snapshots to one agent session\n  \
@@ -441,12 +497,14 @@ fn print_undo_help() {
            --json            Print JSON output\n  \
            --no-color        Disable ANSI colors\n  \
            -h, --help        Print this help\n\n\
-         Env opt-outs:\n  \
-           TOKRIM_UNDO=0     Disable shadow Git snapshots\n  \
-           TOKRIM_GUARD=0    Disable irreversible-command blocks and retry breaker\n\n\
+         Env controls:\n  \
+           TOKRIM_UNDO=0     Disable shadow Git snapshots (auto-prunes >14d daily)\n  \
+           TOKRIM_RETRY=0    Disable 4x repeated-command pause\n  \
+           TOKRIM_GUARD=1    Enable opt-in irreversible-command blocks\n\n\
          Examples:\n  \
-           tkr undo\n  \
            tkr undo --list\n  \
+           tkr undo --diff\n  \
+           tkr undo\n  \
            tkr undo 2 --dry-run\n  \
            tkr undo --file src/auth.rs"
     );

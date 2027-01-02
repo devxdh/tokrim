@@ -38,14 +38,19 @@ struct RetryState {
     last_ts: i64,
 }
 
-/// Returns `false` when `TOKRIM_GUARD=0` is explicitly set.
+/// Returns `true` only when `TOKRIM_GUARD=1` is explicitly set (static command blocks are opt-in).
 pub fn is_guard_enabled() -> bool {
-    std::env::var_os("TOKRIM_GUARD").is_none_or(|v| v != "0")
+    std::env::var_os("TOKRIM_GUARD").is_some_and(|v| v == "1")
 }
 
-/// Checks `cmd` against irreversible-action rules (does not touch retry state).
+/// Returns `false` when `TOKRIM_RETRY=0` is set (repeated-command loop breaker is on by default).
+pub fn is_retry_enabled() -> bool {
+    std::env::var_os("TOKRIM_RETRY").is_none_or(|v| v != "0")
+}
+
+/// Evaluates `cmd` against the irreversible-action rules (does not check `TOKRIM_GUARD` or retry state).
 pub fn check_dangerous_command(cmd: &str) -> Option<BlockVerdict> {
-    if !is_guard_enabled() || cmd.trim().is_empty() {
+    if cmd.trim().is_empty() {
         return None;
     }
 
@@ -53,7 +58,7 @@ pub fn check_dangerous_command(cmd: &str) -> Option<BlockVerdict> {
     if cmd.contains(":(){") && cmd.contains(":|:") {
         return Some(BlockVerdict {
             rule: "fork-bomb",
-            reason: "Blocked fork bomb pattern. Pass TOKRIM_GUARD=0 to override.".to_string(),
+            reason: "Blocked fork bomb pattern (unset TOKRIM_GUARD=1 to allow).".to_string(),
         });
     }
 
@@ -92,13 +97,15 @@ pub fn check_dangerous_command(cmd: &str) -> Option<BlockVerdict> {
     None
 }
 
-/// Checks both the guard rules and the per-session repeated-command breaker.
+/// Checks the opt-in command guard (`TOKRIM_GUARD=1`) and the default-on retry breaker (`TOKRIM_RETRY=0` to disable).
 pub fn check_command_with_retry(cmd: &str, session_id: Option<&str>) -> Option<BlockVerdict> {
-    if !is_guard_enabled() {
-        return None;
-    }
-    if let Some(verdict) = check_dangerous_command(cmd) {
+    if is_guard_enabled()
+        && let Some(verdict) = check_dangerous_command(cmd)
+    {
         return Some(verdict);
+    }
+    if !is_retry_enabled() {
+        return None;
     }
     let sid = session_id.filter(|s| !s.is_empty())?;
     check_retry_loop(cmd, sid)
@@ -420,7 +427,7 @@ fn check_retry_loop(cmd: &str, session_id: &str) -> Option<BlockVerdict> {
         return Some(BlockVerdict {
             rule: "retry-loop",
             reason: format!(
-                "Paused repeated command ({}x in {RETRY_WINDOW_SECS}s): `{}`. Inspect the error or change approach before retrying (or set TOKRIM_GUARD=0).",
+                "Paused repeated command ({}x in {RETRY_WINDOW_SECS}s): `{}`. Inspect the error, run `tkr undo --diff`, or change approach before retrying (or set TOKRIM_RETRY=0).",
                 next.count,
                 truncate_chars(&norm, 80)
             ),

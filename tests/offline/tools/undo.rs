@@ -7,9 +7,9 @@ use serde_json::json;
 use tokrim::hook::load_learned_rules_for_hook;
 use tokrim::learn::{format_pure_rules_markdown, repo_rules_path};
 use tokrim::undo::{
-    SnapshotOutcome, check_command_with_retry, check_dangerous_command, list_snapshots,
-    plan_restore, prune_snapshots, restore_single_file, restore_snapshot, should_snapshot_command,
-    take_snapshot_at_root,
+    SnapshotOutcome, check_command_with_retry, check_dangerous_command, diff_snapshot,
+    is_guard_enabled, list_snapshots, plan_restore, prune_snapshots, restore_single_file,
+    restore_snapshot, should_snapshot_command, take_snapshot_at_root,
 };
 
 fn git(dir: &std::path::Path, args: &[&str]) -> String {
@@ -90,6 +90,11 @@ fn shadow_snapshot_restores_deleted_modified_and_new_files_without_git_pollution
     assert!(plan.modified_or_deleted.iter().any(|p| p == "src/lib.rs"));
     assert!(plan.modified_or_deleted.iter().any(|p| p == "notes.txt"));
     assert!(plan.added_after.iter().any(|p| p == "junk.tmp"));
+
+    let diff = diff_snapshot(&repo, &commit, false).unwrap();
+    assert!(diff.contains("src/main.rs"), "{diff}");
+    assert!(diff.contains("corrupted"), "{diff}");
+    assert!(diff.contains("garbage"), "{diff}");
 
     // 5. Restore snapshot; verify all files restored, junk removed, ignored kept.
     restore_snapshot(&repo, &commit).unwrap();
@@ -247,6 +252,12 @@ fn retry_circuit_breaker_trips_on_fourth_identical_mutating_command() {
     assert!(check_command_with_retry(cmd, Some(&sid)).is_none());
     let tripped = check_command_with_retry(cmd, Some(&sid)).expect("4th repeat must pause");
     assert_eq!(tripped.rule, "retry-loop");
+
+    // Static command guard is opt-in (TOKRIM_GUARD=1) unless explicitly set in env.
+    if !is_guard_enabled() {
+        let g_sid = format!("undo-optin-{:016x}", fastrand::u64(..));
+        assert!(check_command_with_retry("rm -rf ~", Some(&g_sid)).is_none());
+    }
 
     // Different command resets streak.
     assert!(check_command_with_retry("python3 fixed_script.py", Some(&sid)).is_none());

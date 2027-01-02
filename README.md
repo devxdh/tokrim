@@ -259,14 +259,15 @@ When `tkr init --hook` is installed (Antigravity, Claude Code, Codex, Gemini CLI
 
 ### Undo agent shell changes (`tkr undo`)
 
-Built-in `/rewind` usually misses shell edits (`rm`, `mv`, `sed -i`, scripts, formatters). When `tkr init --hook` is active, `tkr` saves a hidden shadow Git snapshot (`refs/tkr/undo/<session>`) before mutating agent shell commands, capturing tracked edits and untracked files without touching `git log`, `git branch`, `git stash`, or `.git/index`. It also pauses 4x identical repeated-command loops (plus a fallback guard for auto-approve runs without a sandbox; disable with `TOKRIM_GUARD=0`). See [docs/undo.md](./docs/undo.md).
+Built-in `/rewind` usually misses shell edits (`rm`, `mv`, `sed -i`, scripts, formatters). When `tkr init --hook` is active, `tkr` saves a hidden shadow Git snapshot (`refs/tkr/undo/<session>`) before mutating agent shell commands (auto-pruned after 14 days), capturing tracked edits and untracked files without touching `git log`, `git branch`, `git stash`, or `.git/index`. It also pauses 4x identical repeated-command loops (`TOKRIM_RETRY=0` to disable), with an opt-in fallback command guard (`TOKRIM_GUARD=1`) for auto-approve runs without a sandbox. See [docs/undo.md](./docs/undo.md).
 
 ```bash
 tkr undo --list                          # browse snapshots saved before shell commands
+tkr undo --diff                          # inspect line changes since the latest snapshot
 tkr undo --dry-run                       # preview files that would change
 tkr undo                                 # revert the latest step (saves a backup first)
 tkr undo --file src/auth.rs              # restore one file only
-tkr undo --check "git push --force"      # test whether the guard blocks a command
+tkr undo --check "git push --force"      # test whether the opt-in guard blocks a command
 ```
 
 ### Inspect any session visually (`tkr autopsy`)

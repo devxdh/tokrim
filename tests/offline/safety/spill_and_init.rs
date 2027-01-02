@@ -839,10 +839,10 @@ fn cursor_codex_opencode_hooks_install_merge_remove_and_slim_rules() {
     assert!(oc_plugin.contains("async setup(ctx: any)"));
     assert!(oc_plugin.contains("ctx.tool.hook(\"execute.before\""));
     assert!(oc_plugin.contains("event?.tool !== \"shell\""));
-    assert!(oc_plugin.contains("event.input = { ...event.input, command: rewritten };"));
+    assert!(oc_plugin.contains("event.input = { ...event.input, command: decision.command };"));
     assert!(oc_plugin.contains("async server()"));
     assert!(oc_plugin.contains("tool.execute.before"));
-    assert!(oc_plugin.contains("\"rewrite\""));
+    assert!(oc_plugin.contains("\"hook\", \"opencode\""));
     assert!(!oc_plugin.contains("TokrimPlugin"));
 
     // Slim rules automatically activate once a hook/plugin is installed.
@@ -1456,8 +1456,8 @@ fn pi_init_rules_extension_dry_run_idempotency_and_remove() {
     let ext_src = fs::read_to_string(&ext_path).unwrap();
     assert!(ext_src.contains("pi.on(\"tool_call\""));
     assert!(ext_src.contains("execFileSync"));
-    assert!(ext_src.contains("event.input.command = rewritten"));
-    assert!(ext_src.contains("\"rewrite\""));
+    assert!(ext_src.contains("event.input.command = decision.command"));
+    assert!(ext_src.contains("\"hook\", \"pi\""));
 
     // Idempotent second run.
     let again = apply_hook(&home, AgentTarget::Pi, false).unwrap();

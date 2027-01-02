@@ -11,12 +11,12 @@ mod snapshot;
 pub use cli::run_undo;
 pub use guard::{
     BlockVerdict, check_command_with_retry, check_dangerous_command, is_guard_enabled,
-    should_snapshot_command,
+    is_retry_enabled, should_snapshot_command,
 };
 pub use snapshot::{
-    RestorePlan, SnapshotMeta, SnapshotOutcome, SnapshotRecord, UNDO_REF_PREFIX, find_git_root,
-    is_undo_enabled, list_snapshots, plan_restore, prune_snapshots, restore_single_file,
-    restore_snapshot, take_snapshot, take_snapshot_at_root,
+    RestorePlan, SnapshotMeta, SnapshotOutcome, SnapshotRecord, UNDO_REF_PREFIX, diff_snapshot,
+    find_git_root, is_undo_enabled, list_snapshots, plan_restore, prune_snapshots,
+    restore_single_file, restore_snapshot, take_snapshot, take_snapshot_at_root,
 };
 
 pub(super) fn truncate_chars(s: &str, max: usize) -> String {

@@ -22,7 +22,7 @@ pub mod permissions;
 pub fn run_hook(args: &[String]) -> i32 {
     let Some(target) = args.first().map(String::as_str) else {
         eprintln!(
-            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|post|post-failure|post-copilot|post-cursor|post-openclaw|post-pi|cursor|codex|gemini|copilot|cline|session-start>"
+            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|post|post-failure|post-copilot|post-cursor|post-openclaw|post-pi|cursor|codex|gemini|copilot|cline|opencode|pi|session-start>"
         );
         return 2;
     };
@@ -35,7 +35,12 @@ pub fn run_hook(args: &[String]) -> i32 {
     let Ok(val) = serde_json::from_str::<Value>(&input) else {
         match target {
             "antigravity" | "gemini" => println!("{{\"decision\":\"allow\"}}"),
-            "agy-post" | "post-antigravity" | "agy-post-invalidate" | "session-start" => {
+            "agy-post"
+            | "post-antigravity"
+            | "agy-post-invalidate"
+            | "opencode"
+            | "pi"
+            | "session-start" => {
                 println!("{{}}")
             }
             "cursor" => println!("{{\"permission\":\"allow\"}}"),
@@ -98,13 +103,14 @@ pub fn run_hook(args: &[String]) -> i32 {
         "gemini" => handle_gemini(&val),
         "copilot" => handle_copilot(&val),
         "cline" => handle_cline(&val),
+        "opencode" | "pi" => handle_plugin_pretool(&val, target),
         "session-start" => {
             let sub = args.get(1).map(String::as_str).unwrap_or("claude");
             handle_session_start(sub, &val);
         }
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-failure, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, cline, or session-start)",
+                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-failure, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, cline, opencode, pi, or session-start)",
                 other
             );
             return 2;
@@ -726,6 +732,23 @@ fn handle_cline(val: &Value) {
         }
     }
     println!("{{\"cancel\":false}}");
+}
+
+/// Handles OpenCode and Pi plugin `pre-tool` JSON (`{ command, session_id?, cwd? }`),
+/// running snapshots, the retry breaker, optional guard checks, and command rewriting
+/// in one subprocess call.
+fn handle_plugin_pretool(val: &Value, tool_label: &str) {
+    if let Some(original) = val.get("command").and_then(Value::as_str) {
+        if let Some(block) = guard_and_snapshot(original, val, tool_label) {
+            println!("{}", json!({ "block": true, "reason": block.reason }));
+            return;
+        }
+        if let Some(rewritten) = rewrite_for_hook(original, val, true) {
+            println!("{}", json!({ "command": rewritten }));
+            return;
+        }
+    }
+    println!("{{}}");
 }
 
 /// Extracts the working directory reported by a harness hook payload (falling back to cwd).

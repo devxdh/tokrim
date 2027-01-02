@@ -20,6 +20,12 @@ pub const UNDO_REF_PREFIX: &str = "refs/tkr/undo/";
 /// Skip snapshot if any single untracked file exceeds this size (avoids `.git/objects` bloat).
 const MAX_UNTRACKED_FILE_BYTES: u64 = 50 * 1024 * 1024;
 
+/// Automatically prune refs older than this many days on a throttled 24h schedule.
+const AUTO_PRUNE_DAYS: u64 = 14;
+
+/// Minimum interval between automatic prune passes inside a repo.
+const AUTO_PRUNE_INTERVAL_SECS: i64 = 86_400;
+
 /// Metadata stored as JSON inside each shadow commit message.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapshotMeta {
@@ -230,7 +236,28 @@ fn take_snapshot_inner(
     if !ok {
         return SnapshotOutcome::Skipped("git update-ref failed");
     }
+    if kind == "pre" {
+        maybe_auto_prune(repo_root, git_dir);
+    }
     SnapshotOutcome::Created(commit_hash)
+}
+
+/// Drops undo refs older than `AUTO_PRUNE_DAYS` at most once per day per repo.
+fn maybe_auto_prune(repo_root: &Path, git_dir: Option<&Path>) {
+    let Some(gd) = git_dir.filter(|d| d.is_dir()) else {
+        return;
+    };
+    let marker = gd.join("tkr-undo-last-prune");
+    let now_s = sessions::now_unix_s();
+    let last_s = fs::read_to_string(&marker)
+        .ok()
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .unwrap_or(0);
+    if now_s.saturating_sub(last_s) < AUTO_PRUNE_INTERVAL_SECS {
+        return;
+    }
+    let _ = fs::write(&marker, format!("{now_s}\n"));
+    let _ = prune_snapshots(repo_root, Some(AUTO_PRUNE_DAYS));
 }
 
 /// Lists snapshots across `refs/tkr/undo/*` (or one `--session`), newest first.
@@ -361,6 +388,42 @@ pub(super) fn is_safe_repo_rel_path(rel: &str) -> Option<PathBuf> {
         }
     }
     (!clean.as_os_str().is_empty()).then_some(clean)
+}
+
+/// Returns the unified diff between `target_commit` and the current working tree
+/// (without modifying `.git/index`). Returns an empty string when trees match.
+pub fn diff_snapshot(repo_root: &Path, target_commit: &str, color: bool) -> Result<String, String> {
+    let git_dir = resolve_git_dir(repo_root);
+    let target_tree = resolve_ref(repo_root, &format!("{target_commit}^{{tree}}"))
+        .ok_or_else(|| format!("snapshot '{}' not found", short_hash(target_commit)))?;
+    let current_tree = build_working_tree(repo_root, git_dir.as_deref())
+        .ok_or_else(|| "failed to inspect working tree".to_string())?;
+    if target_tree == current_tree {
+        return Ok(String::new());
+    }
+    let color_flag = if color {
+        "--color=always"
+    } else {
+        "--color=never"
+    };
+    let out = git_cmd(repo_root)
+        .args([
+            "-c",
+            "core.quotepath=false",
+            "diff-tree",
+            "-r",
+            "-p",
+            "--no-renames",
+            color_flag,
+            &target_tree,
+            &current_tree,
+        ])
+        .output()
+        .map_err(|e| format!("git diff-tree failed: {e}"))?;
+    if !out.status.success() {
+        return Err("git diff-tree failed".to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// Computes which files would be restored or removed when reverting to `target_commit`.
