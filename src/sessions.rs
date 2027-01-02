@@ -17,9 +17,14 @@ use crate::transformer::logs::LogsTransformer;
 use crate::transformer::{TransformContext, Transformer, redact};
 use crate::ui;
 
+mod events;
 mod providers;
 mod sqlite;
 
+pub use events::{
+    EventKind, SessionTimeline, TimelineEvent, ToolCategory, ToolEvent, load_session_timeline,
+    load_session_timelines,
+};
 pub use providers::{
     SUPPORTED_SESSION_AGENTS, SessionMeta, SessionTranscript, SessionTurn, discover_all_sessions,
     load_session_transcript, native_resume_command, normalize_agent_name, now_unix_s,

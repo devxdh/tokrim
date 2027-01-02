@@ -736,8 +736,17 @@ pub(super) fn load_opencode_transcript(db_path: &Path, session_id: &str) -> Sess
             }
             if state.and_then(|s| s.get("status")).and_then(Value::as_str) == Some("error")
                 && let Some(err) = state
-                    .and_then(|s| s.get("content"))
-                    .and_then(|c| extract_content_value_text(Some(c)))
+                    .and_then(|s| s.get("error"))
+                    .and_then(|e| {
+                        e.as_str().map(str::to_string).or_else(|| {
+                            e.get("message").and_then(Value::as_str).map(str::to_string)
+                        })
+                    })
+                    .or_else(|| {
+                        state
+                            .and_then(|s| s.get("content"))
+                            .and_then(|c| extract_content_value_text(Some(c)))
+                    })
             {
                 tr.recent_errors.push(err);
             }

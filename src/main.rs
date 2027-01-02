@@ -12,12 +12,14 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, exit};
 
 use tokrim::audit;
+use tokrim::autopsy;
 use tokrim::completions;
 use tokrim::dedup;
 use tokrim::discover;
 use tokrim::filters;
 use tokrim::hook;
 use tokrim::init;
+use tokrim::learn;
 use tokrim::mcp;
 use tokrim::outline;
 use tokrim::pack;
@@ -112,7 +114,9 @@ fn main() {
             "init" => exit(init::run_init(&argv[2..])),
             "mcp" => exit(mcp::run_mcp(&argv[2..])),
             "audit" => exit(audit::run_audit(&argv[2..])),
+            "autopsy" => exit(autopsy::run_autopsy(&argv[2..])),
             "discover" => exit(discover::run_discover(&argv[2..])),
+            "learn" => exit(learn::run_learn(&argv[2..])),
             "xray" => exit(xray::run_xray(&argv[2..])),
             "review" => exit(review::run_review(&argv[2..])),
             "session" | "sessions" => exit(sessions::run_session(&argv[2..])),
@@ -191,7 +195,9 @@ fn main() {
             let mut candidates: Vec<&str> = router::PRIMARY_BINARIES.to_vec();
             candidates.extend_from_slice(&[
                 "audit",
+                "autopsy",
                 "discover",
+                "learn",
                 "xray",
                 "review",
                 "session",
@@ -940,6 +946,8 @@ fn print_help() {
            {c}init{r}         Connect tkr to your AI agents (hooks, rules, Tab completion)\n  \
            {c}review{r}       Check diffs before committing (secrets, deps, tests, API, risks)\n  \
            {c}handoff{r}      Copy a redacted, git-anchored brief to switch agents\n  \
+           {c}learn{r}        Mine recurring agent mistakes into AGENTS.md rules\n  \
+           {c}autopsy{r}      Inspect a session waterfall (terminal, --html, --svg)\n  \
            {c}session{r}      List, resume, or hand off local sessions across 10 agents\n  \
            {c}pack{r}         Bundle code within a token budget (redacts secrets)\n  \
            {c}redact{r}       Scrub secrets and keys from stdin or files\n  \
@@ -976,6 +984,8 @@ fn print_help() {
            -v, -V, --version   Print version\n\n\
          {b}Quick Start:{r}\n  \
            {d}$ tkr init --hook{r}                    connect tkr to your AI agents\n  \
+           {d}$ tkr learn .{r}                        check mistakes in this repo\n  \
+           {d}$ tkr autopsy -w --html --open{r}       inspect your worst session visually\n  \
            {d}$ tkr review --branch{r}                check your branch before a PR\n  \
            {d}$ tkr handoff --copy{r}                 switch agents without losing context\n  \
            {d}$ tkr pack src --budget 8k --copy{r}    pack code safely for web chat\n  \
