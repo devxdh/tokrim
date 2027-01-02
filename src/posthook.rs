@@ -328,7 +328,13 @@ pub fn handle_antigravity_post(val: &Value, record_stats: bool) -> Option<String
 
     // Antigravity wraps `run_command` stdout with `"Command exited with code N.\n\nCommand output:\n"`.
     // Split and re-attach the preamble so format sniffers see the real output start (JSON/HTML/Diff).
-    let (preamble, body) = split_antigravity_cmd_preamble(effective_raw);
+    let (raw_preamble, _) = split_antigravity_cmd_preamble(&raw_text);
+    let (eff_preamble, body) = split_antigravity_cmd_preamble(effective_raw);
+    let preamble = if eff_preamble.is_empty() {
+        raw_preamble
+    } else {
+        eff_preamble
+    };
     let agy_max_bytes = spill::with_max_output_bytes(spill::AGY_MAX_OUTPUT_BYTES, || {
         spill::default_max_output_bytes()
     });
@@ -385,9 +391,10 @@ fn load_antigravity_truncated_output(raw: &str) -> Option<String> {
     // Antigravity may prepend timestamps and `"A pre-tool hook changed the arguments..."` before
     // the truncation banner, so search only the preamble before `"Command output:\n"` (never
     // command stdout) within the first 512 bytes.
-    let header = raw
-        .split_once("Command output:\n")
-        .map_or_else(|| &raw[..raw.len().min(512)], |(head, _)| head);
+    let header = raw.split_once("Command output:\n").map_or_else(
+        || &raw[..crate::spill::floor_char_boundary(raw, raw.len().min(512))],
+        |(head, _)| head,
+    );
     let pos = header.find(PREFIX)?;
     if pos > 512 {
         return None;
@@ -521,11 +528,10 @@ fn compact_post_payload(
     }
 
     let pipeline = select_post_pipeline_for_text(tool_name, raw_text)?;
-    let redacted = redact::redact_secrets(raw_text);
-    let did_redact = matches!(redacted, std::borrow::Cow::Owned(_));
+    let (pre_text, did_redact) = redact_post_text(pipeline, raw_text);
 
     if raw_text.len() < MIN_POST_BYTES {
-        return did_redact.then(|| redacted.into_owned());
+        return did_redact.then_some(pre_text);
     }
 
     let safe_tool = if tool_name.starts_with("mcp__") {
@@ -538,7 +544,7 @@ fn compact_post_payload(
             pipeline,
             safe_tool,
             &[],
-            redacted.as_bytes().to_vec(),
+            pre_text.as_bytes().to_vec(),
         )
     });
     let mut final_text = String::from_utf8(out.bytes).ok()?;
@@ -552,7 +558,7 @@ fn compact_post_payload(
     }
 
     if final_text.len() >= raw_text.len() {
-        return did_redact.then(|| redacted.into_owned());
+        return did_redact.then_some(pre_text);
     }
 
     if record_stats {
@@ -570,6 +576,20 @@ fn compact_post_payload(
 /// Compacts large (`>= 4 KB`) outputs from uncovered shell commands (`python3`, scripts,
 /// pipes, loops) that `PreToolUse` intentionally left untouched, and redacts high-confidence
 /// leaked secrets regardless of size.
+fn redact_post_text(pipeline: Pipeline, raw_text: &str) -> (String, bool) {
+    match redact::redact_secrets(raw_text) {
+        std::borrow::Cow::Borrowed(_) => (raw_text.to_string(), false),
+        std::borrow::Cow::Owned(redacted) => {
+            if matches!(pipeline, Pipeline::Json(_))
+                && serde_json::from_str::<Value>(&redacted).is_err()
+            {
+                return (raw_text.to_string(), false);
+            }
+            (redacted, true)
+        }
+    }
+}
+
 fn handle_post_bash(
     cmd: &str,
     raw_text: &str,
@@ -830,10 +850,22 @@ fn already_tkr_wrapped(cmd: &str, raw_text: &str) -> bool {
     if raw_text.contains("[tkr: ") {
         return true;
     }
-    cmd.split_whitespace().any(|tok| {
-        let base = tok.rsplit(['/', '\\']).next().unwrap_or(tok);
-        base == "tkr" || base == "tkr.exe"
-    })
+    let trimmed = cmd.trim();
+    for seg in trimmed.split([';', '\n']) {
+        for part in seg.split("&&") {
+            for tok in part.split_whitespace() {
+                if tok.contains('=') && !tok.starts_with('-') {
+                    continue;
+                }
+                let base = tok.rsplit(['/', '\\']).next().unwrap_or(tok);
+                if base == "tkr" || base == "tkr.exe" {
+                    return true;
+                }
+                break;
+            }
+        }
+    }
+    false
 }
 
 fn sniff_post_bash_pipeline(raw_text: &str) -> Option<Pipeline> {

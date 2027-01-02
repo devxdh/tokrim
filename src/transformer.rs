@@ -301,8 +301,8 @@ fn is_clean_pass_summary(out: &[u8]) -> bool {
 }
 
 /// Redacts credentials even when a transformation is discarded by the low-ROI raw fallback.
-/// Preserves the valid-JSON `stdout` invariant: if redacting a `Pipeline::Json(_)` payload
-/// would produce invalid JSON (e.g., an unterminated PEM block redacted to EOF), keeps `raw`.
+/// Preserves the valid-JSON `stdout` invariant by redacting JSON leaf strings structurally
+/// when direct text redaction would break JSON (e.g., unterminated PEM or paginated arrays).
 fn redact_low_roi_bytes(pipeline: crate::router::Pipeline, raw: Vec<u8>) -> Vec<u8> {
     if !redact::is_enabled() {
         return raw;
@@ -311,16 +311,57 @@ fn redact_low_roi_bytes(pipeline: crate::router::Pipeline, raw: Vec<u8>) -> Vec<
         Ok(text) => match redact::redact_secrets(text) {
             std::borrow::Cow::Borrowed(_) => raw,
             std::borrow::Cow::Owned(redacted) => {
+                if !matches!(pipeline, crate::router::Pipeline::Json(_)) {
+                    return redacted.into_bytes();
+                }
                 let bytes = redacted.into_bytes();
-                if matches!(pipeline, crate::router::Pipeline::Json(_))
-                    && serde_json::from_slice::<serde_json::Value>(&bytes).is_err()
-                {
-                    return raw;
+                if serde_json::from_slice::<serde_json::Value>(&bytes).is_ok() {
+                    return bytes;
+                }
+                if let Ok(mut val) = serde_json::from_slice::<serde_json::Value>(&raw) {
+                    redact_json_strings(&mut val);
+                    if let Ok(out) = serde_json::to_vec(&val) {
+                        return out;
+                    }
+                }
+                // Fallback for concatenated paginated JSON arrays (`[{...}][{...}]`).
+                let mut stream =
+                    serde_json::Deserializer::from_str(text).into_iter::<serde_json::Value>();
+                let mut docs = Vec::new();
+                while let Some(Ok(mut v)) = stream.next() {
+                    redact_json_strings(&mut v);
+                    if let Ok(s) = serde_json::to_string(&v) {
+                        docs.push(s);
+                    }
+                }
+                if !docs.is_empty() {
+                    return docs.join("\n").into_bytes();
                 }
                 bytes
             }
         },
         Err(_) => raw,
+    }
+}
+
+fn redact_json_strings(val: &mut serde_json::Value) {
+    match val {
+        serde_json::Value::String(s) => {
+            if let std::borrow::Cow::Owned(r) = redact::redact_secrets(s) {
+                *s = r;
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            for v in arr {
+                redact_json_strings(v);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for v in map.values_mut() {
+                redact_json_strings(v);
+            }
+        }
+        _ => {}
     }
 }
 

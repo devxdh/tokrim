@@ -319,12 +319,18 @@ fn scan_waste_signals(path: &Path, report: &mut XrayReport) {
     let mut last_cmd: Option<String> = None;
     let mut prev_was_edit_err = false;
     for line in content.lines() {
-        if line.contains("[REDACTED:") {
-            report.secret_redactions += 1;
-        }
         let Ok(val) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
+        // Only count redaction markers inside tool outputs, not prompts or source reads.
+        if val.get("type").and_then(serde_json::Value::as_str) == Some("GENERIC")
+            && val
+                .get("content")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|c| c.contains("[REDACTED:"))
+        {
+            report.secret_redactions += 1;
+        }
         // Detect large full-file reads directly from `Showing lines S-E of T` headers on real
         // `GENERIC` tool outputs (never prose/scripts inside `PLANNER_RESPONSE`/`USER_INPUT`),
         // even when compact transcripts trim the raw body below 12 KB.

@@ -49,7 +49,11 @@ fn compact_pytest(input: &str) -> String {
     let mut out = String::with_capacity(input.len() / 2);
     let mut summary_line = String::new();
     let mut warnings: Vec<(String, usize)> = Vec::new();
+    let mut warning_idx: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
     let mut has_failures_or_errors = false;
+    let mut saw_summary_failures = false;
+    let mut header_failures: Vec<String> = Vec::new();
 
     for raw_line in input.lines() {
         // Handle carriage-return progress overwrites (`collecting ... \rcollected 37 items`).
@@ -99,6 +103,11 @@ fn compact_pytest(input: &str) -> String {
 
         match section {
             Section::Header => {
+                // Buffer verbose FAILED/ERROR lines in case `--tb=no -rN` or timeout omits later sections.
+                if is_verbose_failure_line(trimmed) {
+                    header_failures.push(trimmed.to_string());
+                    continue;
+                }
                 // Skip session metadata, collecting progress, verbose pass/skip/xfail lines, and dot rows.
                 if trimmed.is_empty()
                     || is_header_noise(trimmed)
@@ -142,17 +151,11 @@ fn compact_pytest(input: &str) -> String {
                     continue;
                 }
                 // Keep warning message lines folded with `(xN)` and skip verbose traceback/source-hint lines.
-                if let Some(last) = warnings.last_mut()
-                    && last.0 == trimmed
-                {
-                    last.1 += 1;
+                if let Some(&idx) = warning_idx.get(trimmed) {
+                    warnings[idx].1 += 1;
                 } else {
-                    // Only keep the first line per warning or dedupe identical lines.
-                    if let Some(existing) = warnings.iter_mut().find(|(w, _)| w == trimmed) {
-                        existing.1 += 1;
-                    } else {
-                        warnings.push((trimmed.to_string(), 1));
-                    }
+                    warning_idx.insert(trimmed.to_string(), warnings.len());
+                    warnings.push((trimmed.to_string(), 1));
                 }
             }
             Section::SummaryInfo => {
@@ -161,6 +164,7 @@ fn compact_pytest(input: &str) -> String {
                 if !has_failures_or_errors
                     && (trimmed.starts_with("FAILED ") || trimmed.starts_with("ERROR "))
                 {
+                    saw_summary_failures = true;
                     out.push_str(trimmed);
                     out.push('\n');
                 }
@@ -171,6 +175,13 @@ fn compact_pytest(input: &str) -> String {
                     out.push('\n');
                 }
             }
+        }
+    }
+
+    if !has_failures_or_errors && !saw_summary_failures && !header_failures.is_empty() {
+        for f in &header_failures {
+            out.push_str(f);
+            out.push('\n');
         }
     }
 
@@ -317,6 +328,10 @@ fn is_progress_dot_line(trimmed: &str) -> bool {
         && dots
             .chars()
             .all(|c| matches!(c, '.' | 'F' | 'E' | 's' | 'x' | 'X' | 'w'))
+}
+
+fn is_verbose_failure_line(trimmed: &str) -> bool {
+    trimmed.contains("::") && (trimmed.contains(" FAILED") || trimmed.contains(" ERROR"))
 }
 
 /// Matches verbose outcome rows like `tests/test_a.py::test_ok PASSED   [ 10%]`.

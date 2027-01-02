@@ -66,6 +66,7 @@ pub struct FilterTest {
 }
 
 /// Compiled, ready-to-run filter with precompiled linear-time regexes.
+#[derive(Clone)]
 pub struct CompiledFilter {
     pub def: FilterDef,
     match_re: Regex,
@@ -186,9 +187,15 @@ impl CompiledFilter {
         if let Some(max) = self.def.max_lines
             && lines.len() > max
         {
+            // Keep head and tail so failure summaries at the bottom survive capping.
             let omitted = lines.len() - max;
-            lines.truncate(max);
-            lines.push(format!("... ({omitted} more lines omitted)"));
+            let head = max / 2;
+            let tail = max - head;
+            let mut capped = Vec::with_capacity(max + 1);
+            capped.extend(lines[..head].iter().cloned());
+            capped.push(format!("... ({omitted} more lines omitted)"));
+            capped.extend(lines[lines.len() - tail..].iter().cloned());
+            lines = capped;
         }
 
         lines.join("\n")
@@ -206,9 +213,13 @@ pub fn parse_filters_toml(toml_str: &str) -> Result<Vec<CompiledFilter>, String>
         .collect()
 }
 
-/// Loads all embedded built-in MIT filters.
+/// Loads all embedded built-in MIT filters (cached once per process).
 pub fn load_builtin_filters() -> Result<Vec<CompiledFilter>, String> {
-    parse_filters_toml(BUILTINS_TOML)
+    static CACHE: std::sync::OnceLock<Result<Vec<CompiledFilter>, String>> =
+        std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| parse_filters_toml(BUILTINS_TOML))
+        .clone()
 }
 
 /// Resolves the user-global filters file (`~/.config/tokrim/filters.toml`).
@@ -299,13 +310,21 @@ pub fn revoke_repo(dir: &Path, trust_file: &Path) -> Result<bool, String> {
 pub fn load_active_filters(cwd: Option<&Path>) -> Vec<CompiledFilter> {
     let mut all = Vec::new();
     if let Some(dir) = cwd {
-        let proj = dir.join(".tokrim").join("filters.toml");
-        if proj.is_file()
-            && is_repo_trusted(dir, &trusted_repos_path())
-            && let Ok(text) = fs::read_to_string(&proj)
-            && let Ok(filters) = parse_filters_toml(&text)
+        let mut candidate_dir = Some(dir.to_path_buf());
+        if !dir.join(".tokrim").join("filters.toml").is_file()
+            && let Some(root) = crate::undo::find_git_root(dir)
         {
-            all.extend(filters);
+            candidate_dir = Some(root);
+        }
+        if let Some(ref base) = candidate_dir {
+            let proj = base.join(".tokrim").join("filters.toml");
+            if proj.is_file()
+                && is_repo_trusted(base, &trusted_repos_path())
+                && let Ok(text) = fs::read_to_string(&proj)
+                && let Ok(filters) = parse_filters_toml(&text)
+            {
+                all.extend(filters);
+            }
         }
     }
     if let Some(user_path) = user_filters_path()

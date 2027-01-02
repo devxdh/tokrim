@@ -389,6 +389,12 @@ fn extract_jvm_cs(content: &str) -> Vec<SymbolEntry> {
     syms
 }
 
+fn is_control_keyword_prefix(trimmed: &str, kw: &str) -> bool {
+    trimmed
+        .strip_prefix(kw)
+        .is_some_and(|rest| rest.is_empty() || matches!(rest.as_bytes()[0], b' ' | b'\t' | b'('))
+}
+
 fn extract_c_cpp(content: &str) -> Vec<SymbolEntry> {
     let mut syms = Vec::new();
     for (idx, raw_line) in content.lines().enumerate() {
@@ -408,10 +414,10 @@ fn extract_c_cpp(content: &str) -> Vec<SymbolEntry> {
             first_ident(after.strip_prefix("class ").unwrap_or(after))
         } else if trimmed.contains('(')
             && !trimmed.ends_with(';')
-            && !trimmed.starts_with("if")
-            && !trimmed.starts_with("for")
-            && !trimmed.starts_with("while")
-            && !trimmed.starts_with("switch")
+            && !is_control_keyword_prefix(trimmed, "if")
+            && !is_control_keyword_prefix(trimmed, "for")
+            && !is_control_keyword_prefix(trimmed, "while")
+            && !is_control_keyword_prefix(trimmed, "switch")
         {
             let before_paren = trimmed.split('(').next().unwrap_or("").trim_end();
             let cand = before_paren

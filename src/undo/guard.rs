@@ -5,7 +5,7 @@
 //! raw disk writes) and stops repeated identical-command loops.
 //!
 //! Uses [`crate::hook::lexer`] so quoted prose like `git commit -m "DROP TABLE"`
-//! or `echo "rm -rf ~"` never triggers false blocks. Set `TOKRIM_GUARD=0` to bypass.
+//! or `echo "rm -rf ~"` never triggers false blocks. Opt in with `TOKRIM_GUARD=1`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -186,6 +186,8 @@ fn check_rm(bin: &str, args: &[String]) -> Option<BlockVerdict> {
             || t == "/*"
             || t == "./*"
             || t == "../*"
+            || t == "/./"
+            || norm.is_empty()
             || norm == "~"
             || t.starts_with("~/")
             || norm == "$HOME"
@@ -200,7 +202,7 @@ fn check_rm(bin: &str, args: &[String]) -> Option<BlockVerdict> {
             return Some(BlockVerdict {
                 rule: "catastrophic-rm",
                 reason: format!(
-                    "Blocked destructive `rm -rf {t}`. Target a specific subfolder instead (or set TOKRIM_GUARD=0 to override)."
+                    "Blocked destructive `rm -rf {t}`. Target a specific subfolder instead (or unset TOKRIM_GUARD=1)."
                 ),
             });
         }
@@ -251,7 +253,7 @@ fn check_git_force_push(bin: &str, args: &[String]) -> Option<BlockVerdict> {
     if has_force {
         return Some(BlockVerdict {
             rule: "git-force-push",
-            reason: "Blocked `git push --force`. Use `git push --force-with-lease` instead (or set TOKRIM_GUARD=0 to override).".to_string(),
+            reason: "Blocked `git push --force`. Use `git push --force-with-lease` instead (or unset TOKRIM_GUARD=1 to override).".to_string(),
         });
     }
     None
@@ -275,7 +277,7 @@ fn check_destructive_sql(bin: &str, args: &[String]) -> Option<BlockVerdict> {
             return Some(BlockVerdict {
                 rule: "destructive-sql",
                 reason: format!(
-                    "Blocked destructive SQL (`{needle}`) via `{bin}`. Confirm manually or set TOKRIM_GUARD=0 to override."
+                    "Blocked destructive SQL (`{needle}`) via `{bin}`. Confirm manually or unset TOKRIM_GUARD=1 to override."
                 ),
             });
         }
@@ -353,7 +355,7 @@ fn check_sensitive_upload(bin: &str, args: &[String]) -> Option<BlockVerdict> {
             return Some(BlockVerdict {
                 rule: "secret-exfil",
                 reason: format!(
-                    "Blocked `{bin}` upload referencing sensitive file `{candidate}` (set TOKRIM_GUARD=0 to override)."
+                    "Blocked `{bin}` upload referencing sensitive file `{candidate}` (unset TOKRIM_GUARD=1 to override)."
                 ),
             });
         }
@@ -366,15 +368,16 @@ fn check_disk_destroy(bin: &str, args: &[String]) -> Option<BlockVerdict> {
         return Some(BlockVerdict {
             rule: "disk-format",
             reason: format!(
-                "Blocked filesystem format command `{bin}` (set TOKRIM_GUARD=0 to override)."
+                "Blocked filesystem format command `{bin}` (unset TOKRIM_GUARD=1 to override)."
             ),
         });
     }
     if bin == "dd" && args.iter().any(|a| a.starts_with("of=/dev/")) {
         return Some(BlockVerdict {
             rule: "raw-disk-write",
-            reason: "Blocked `dd` writing directly to `/dev/...` (set TOKRIM_GUARD=0 to override)."
-                .to_string(),
+            reason:
+                "Blocked `dd` writing directly to `/dev/...` (unset TOKRIM_GUARD=1 to override)."
+                    .to_string(),
         });
     }
     if bin == "chmod"
@@ -386,7 +389,8 @@ fn check_disk_destroy(bin: &str, args: &[String]) -> Option<BlockVerdict> {
     {
         return Some(BlockVerdict {
             rule: "chmod-root",
-            reason: "Blocked recursive `chmod 777 /` (set TOKRIM_GUARD=0 to override).".to_string(),
+            reason: "Blocked recursive `chmod 777 /` (unset TOKRIM_GUARD=1 to override)."
+                .to_string(),
         });
     }
     None
@@ -581,8 +585,21 @@ fn is_readonly_command(bin: &str, args: &[String]) -> bool {
                     let has_mut_flag = rest.iter().any(|a| {
                         matches!(
                             a.as_str(),
-                            "-d" | "-D" | "-m" | "-M" | "-c" | "-C" | "-u" | "--delete" | "--move"
-                        )
+                            "-d" | "-D"
+                                | "-m"
+                                | "-M"
+                                | "-c"
+                                | "-C"
+                                | "-f"
+                                | "-u"
+                                | "--delete"
+                                | "--move"
+                                | "--copy"
+                                | "--force"
+                                | "--unset-upstream"
+                                | "--edit-description"
+                        ) || a.starts_with("--set-upstream-to=")
+                            || a.starts_with("-u")
                     });
                     let has_positional = rest.iter().any(|a| !a.starts_with('-'));
                     !has_mut_flag && !has_positional

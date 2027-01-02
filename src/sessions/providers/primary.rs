@@ -54,11 +54,20 @@ pub(super) fn discover_agy_sessions(home: &Path) -> Vec<SessionMeta> {
                 .and_then(parse_timestamp_to_unix)
                 .unwrap_or(0);
             let steps = row.get("step_count").and_then(Value::as_u64).unwrap_or(0) as usize;
+            if id.is_empty() || id.contains(['/', '\\', '\0']) || id.contains("..") {
+                continue;
+            }
             let tr_path = brain_dir
                 .join(id)
                 .join(".system_generated")
                 .join("logs")
                 .join("transcript.jsonl");
+            if let (Ok(canon_base), Ok(canon_tr)) =
+                (fs::canonicalize(&brain_dir), fs::canonicalize(&tr_path))
+                && !canon_tr.starts_with(&canon_base)
+            {
+                continue;
+            }
             sessions.push(SessionMeta {
                 agent: "agy".to_string(),
                 id: id.to_string(),
@@ -148,6 +157,8 @@ fn percent_decode_path(s: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'%'
             && i + 2 < bytes.len()
+            && bytes[i + 1].is_ascii_hexdigit()
+            && bytes[i + 2].is_ascii_hexdigit()
             && let Ok(byte) = u8::from_str_radix(&s[i + 1..i + 3], 16)
         {
             out.push(byte);

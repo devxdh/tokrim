@@ -645,11 +645,14 @@ fn extract_html_href(tag_content: &str) -> Option<String> {
 /// (e.g. identical URL text, GitHub commit/compare/redirect boilerplate where the issue `#N`
 /// or short SHA is already shown in the label).
 fn is_redundant_inline_href(href: &str, label: &str) -> bool {
+    let bare = label.trim_matches('`');
     href == label
         || href.starts_with('#')
         || href.contains("redirect.github.com/")
-        || (href.contains("/commit/") && label.trim_matches('`').len() >= 7)
-        || href.contains("/compare/")
+        || (href.contains("/commit/")
+            && bare.len() >= 7
+            && bare.bytes().all(|b| b.is_ascii_hexdigit()))
+        || (href.contains("/compare/") && bare.contains("..."))
 }
 
 /// Case-insensitive ASCII substring search returning byte offset in `haystack`.

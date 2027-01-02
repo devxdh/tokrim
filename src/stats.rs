@@ -257,6 +257,17 @@ pub fn read_detailed_since_from_path(
     path: &Path,
     cutoff_epoch: Option<u64>,
 ) -> io::Result<DetailedStats> {
+    read_detailed_filtered_from_path(path, cutoff_epoch, None)
+}
+
+/// Same as [`read_detailed_since_from_path`], filtering rows by tool name *before* per-run
+/// delivered-byte capping so skewed tool outputs are never overstated.
+pub fn read_detailed_filtered_from_path(
+    path: &Path,
+    cutoff_epoch: Option<u64>,
+    tool_filter: Option<&str>,
+) -> io::Result<DetailedStats> {
+    let tool_lower = tool_filter.map(str::to_ascii_lowercase);
     if !path.exists() {
         return Ok(DetailedStats::default());
     }
@@ -283,6 +294,11 @@ pub fn read_detailed_since_from_path(
         let ts_opt = parts.next().and_then(|v| v.parse::<u64>().ok());
         let is_recall = parts.next().is_some_and(|v| v == "1");
 
+        if let Some(ref want) = tool_lower
+            && tool_opt.map(str::to_ascii_lowercase).as_deref() != Some(want.as_str())
+        {
+            continue;
+        }
         if let Some(cutoff) = cutoff_epoch {
             match ts_opt {
                 Some(ts) if ts >= cutoff => {}
@@ -501,41 +517,14 @@ pub fn run_stats(args: &[String]) -> i32 {
         None => RateSpec::default(),
     };
 
-    let mut stats = match read_detailed_since_from_path(&path, cutoff_epoch) {
+    let stats = match read_detailed_filtered_from_path(&path, cutoff_epoch, tool_filter.as_deref())
+    {
         Ok(s) => s,
         Err(e) => {
             eprintln!("tkr stats: failed to read {}: {}", path.display(), e);
             return 1;
         }
     };
-
-    if let Some(ref filter) = tool_filter {
-        let lower = filter.to_ascii_lowercase();
-        stats
-            .by_tool
-            .retain(|t| t.tool.to_ascii_lowercase() == lower);
-        let mut total = StatsSummary::default();
-        let mut spills = 0u64;
-        let mut recalls = 0u64;
-        for t in &stats.by_tool {
-            total.runs += t.runs;
-            total.raw_bytes += t.raw_bytes;
-            total.compacted_bytes += t.compacted_bytes;
-            spills += t.spills;
-            recalls += t.recalls;
-        }
-        stats.delivered_raw_bytes = total
-            .raw_bytes
-            .min(total.runs.saturating_mul(DELIVERED_CAP_BYTES));
-        stats.delivered_compacted_bytes = total
-            .compacted_bytes
-            .min(total.runs.saturating_mul(DELIVERED_CAP_BYTES));
-        stats.total = total;
-        stats.total_spills = spills;
-        stats.total_recalls = recalls;
-        stats.legacy_runs = 0;
-        stats.untimestamped_runs = 0;
-    }
 
     if as_json {
         print_json(

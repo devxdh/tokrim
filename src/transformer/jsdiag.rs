@@ -192,8 +192,7 @@ fn compact_eslint(input: &str) -> String {
                 out.push_str(&format!("{f}\n"));
             }
             for g in groups.drain(..) {
-                let msg = merge_quoted_messages(&g.messages)
-                    .unwrap_or_else(|| g.messages.first().cloned().unwrap_or_default());
+                let msg = format_group_messages(&g.messages);
                 if g.lines.len() == 1 {
                     out.push_str(&format!(
                         "  {} | {} | {} | {}\n",
@@ -272,6 +271,22 @@ struct EslintGroup {
     lines: Vec<String>,
 }
 
+/// Formats grouped diagnostic messages without dropping distinct messages that do not share
+/// a single-quote template.
+fn format_group_messages(messages: &[String]) -> String {
+    if let Some(merged) = merge_quoted_messages(messages) {
+        return merged;
+    }
+    let mut unique: Vec<&str> = Vec::new();
+    for m in messages {
+        let t = m.as_str();
+        if !t.is_empty() && !unique.contains(&t) {
+            unique.push(t);
+        }
+    }
+    unique.join("; ")
+}
+
 /// Merges duplicate diagnostic messages that share the same template around a single
 /// quoted identifier (`'foo'`, `"foo"`, or `` `foo` ``) so all offending symbols survive grouping.
 fn merge_quoted_messages(messages: &[String]) -> Option<String> {
@@ -338,14 +353,15 @@ fn compact_biome(input: &str) -> String {
                     break;
                 }
                 if msg.is_empty()
-                    && (next.starts_with("! ") || next.starts_with("× "))
                     && !next.contains("━━")
+                    && let Some(rest) = next.strip_prefix("! ").or_else(|| next.strip_prefix("× "))
                 {
-                    msg = next[2..].trim().to_string();
+                    msg = rest.trim().to_string();
                 } else if fix_hint.is_empty()
                     && (next.starts_with("i Safe fix:") || next.starts_with("i Unsafe fix:"))
+                    && let Some(rest) = next.strip_prefix("i ")
                 {
-                    fix_hint = next[2..].trim().to_string();
+                    fix_hint = rest.trim().to_string();
                 }
                 i += 1;
             }
@@ -406,9 +422,7 @@ fn compact_biome(input: &str) -> String {
                 tag
             ));
         }
-        let merged_msg = merge_quoted_messages(&g.messages)
-            .or_else(|| g.messages.first().cloned())
-            .unwrap_or_default();
+        let merged_msg = format_group_messages(&g.messages);
         if !merged_msg.is_empty() {
             out.push_str(&format!(" — {}", merged_msg));
         }

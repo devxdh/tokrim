@@ -402,6 +402,7 @@ pub fn run_learn(args: &[String]) -> i32 {
                     if !dry_run && let Some(store_dir) = learned_store_dir() {
                         let root = repo_root
                             .clone()
+                            .or_else(|| dest.parent().map(find_repo_root))
                             .or_else(|| std::env::current_dir().ok().map(|c| find_repo_root(&c)))
                             .unwrap_or_else(|| dest.clone());
                         let _ =

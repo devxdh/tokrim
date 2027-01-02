@@ -591,7 +591,7 @@ fn contains_ascii_icase(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 /// Walks backward from `idx` to the nearest valid UTF-8 character boundary.
-fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
+pub(crate) fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
     if idx >= s.len() {
         return s.len();
     }

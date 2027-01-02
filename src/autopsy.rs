@@ -393,7 +393,8 @@ pub fn build_autopsy_report(
         {
             let norm = normalize_command(raw_cmd);
             if !norm.is_empty() {
-                if prev_norm_cmd.as_deref() == Some(norm.as_str()) {
+                let exact_key = raw_cmd.split_whitespace().collect::<Vec<_>>().join(" ");
+                if prev_norm_cmd.as_deref() == Some(exact_key.as_str()) {
                     is_loop = true;
                     loops += 1;
                 }
@@ -408,7 +409,7 @@ pub fn build_autopsy_report(
                     entry.1 += 1;
                 }
                 entry.2 = entry.2.saturating_add(t.output_bytes);
-                prev_norm_cmd = Some(norm);
+                prev_norm_cmd = Some(exact_key);
             }
         } else {
             prev_norm_cmd = None;
@@ -578,8 +579,8 @@ fn open_in_browser(path: &Path) {
         .stderr(Stdio::null())
         .spawn();
     #[cfg(target_os = "windows")]
-    let res = Command::new("cmd")
-        .args(["/c", "start", ""])
+    let res = Command::new("rundll32")
+        .arg("url.dll,FileProtocolHandler")
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

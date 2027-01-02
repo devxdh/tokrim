@@ -380,8 +380,8 @@ fn load_diff(
             return Ok(None);
         }
         let (range, label) = if total <= n {
-            // Resolve the repo's empty tree hash dynamically (works on both SHA-1 and SHA-256 repos).
-            let empty_tree = run_git_diff(&["hash-object", "-t", "tree", "/dev/null"])
+            // Resolve the repo's empty tree hash dynamically without relying on `/dev/null` (Windows).
+            let empty_tree = run_git_diff(&["mktree"])
                 .ok()
                 .map(|s| s.trim().to_string())
                 .filter(|s| s.len() >= 40)
@@ -601,9 +601,9 @@ pub fn analyze_diff(diff_text: &str, source_label: &str) -> ReviewReport {
             st.prev_added_empty_catch = None;
             if let Some(ctx) = hunk_ctx {
                 update_manifest_state(st, ctx);
-                if st.ext == "rs" && ctx.contains("mod tests") {
-                    st.in_rust_cfg_test = true;
-                }
+                st.in_rust_cfg_test = st.ext == "rs" && ctx.contains("mod tests");
+            } else {
+                st.in_rust_cfg_test = false;
             }
             continue;
         }

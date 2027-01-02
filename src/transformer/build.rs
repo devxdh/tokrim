@@ -118,7 +118,11 @@ fn compact_ctest(input: &str) -> String {
         }
 
         // Result line: ` 1/26 Test  #1: pass_1 ......   Passed    0.00 sec`
-        if trimmed.contains(" Test ") && trimmed.contains(" Passed ") && trimmed.ends_with(" sec") {
+        if trimmed.contains(" Test ")
+            && trimmed.contains(" Passed ")
+            && !trimmed.contains("***")
+            && trimmed.ends_with(" sec")
+        {
             saw_ctest = true;
             passed += 1;
             if let Some(id) = extract_ctest_test_id(trimmed) {

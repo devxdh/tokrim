@@ -1230,3 +1230,163 @@ BUILD SUCCESSFUL in 2s\n";
     assert!(gout.contains("compileDebugKotlin"));
     assert!(gout.contains("BUILD SUCCESSFUL"));
 }
+
+#[test]
+fn deep_audit_transformer_regressions() {
+    use tokrim::router::JsonProfile;
+    use tokrim::transformer::build::BuildTransformer;
+    use tokrim::transformer::go::GoTransformer;
+    use tokrim::transformer::html::HtmlTransformer;
+    use tokrim::transformer::jsdiag::JsDiagTransformer;
+    use tokrim::transformer::json::JsonTransformer;
+    use tokrim::transformer::logs::LogsTransformer;
+    use tokrim::transformer::markdown::MarkdownTransformer;
+    use tokrim::transformer::pytest::PytestTransformer;
+
+    // 1. Biome `× ` error prefix (3 UTF-8 bytes) must not panic and must preserve distinct messages.
+    let biome_raw = "\
+src/a.ts:1:1 lint/suspicious/noExplicitAny ━━━━━━━━━━━━━━━━━━━━\n\
+  × Unexpected any. Specify a different type.\n\
+  i Safe fix: Use unknown.\n\
+src/a.ts:5:1 lint/suspicious/noExplicitAny ━━━━━━━━━━━━━━━━━━━━\n\
+  × Custom second message without quotes.\n\
+Checked 1 file in 2ms.\n";
+    let b_out = String::from_utf8(
+        JsDiagTransformer
+            .transform(
+                biome_raw.as_bytes(),
+                &TransformContext {
+                    tool: "biome",
+                    args: &s(&["check"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(b_out.contains("Unexpected any"), "{b_out}");
+    assert!(b_out.contains("Custom second message"), "{b_out}");
+
+    // 2. CTest failing test containing ` Passed ` in its name must not be counted as passed.
+    let ctest_raw = " 1/1 Test  #1: My Test Passed Check ... ***Failed    0.01 sec\n";
+    let ct_out = String::from_utf8(
+        BuildTransformer
+            .transform(
+                ctest_raw.as_bytes(),
+                &TransformContext {
+                    tool: "ctest",
+                    args: &[],
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(ct_out.contains("FAIL #1"), "{ct_out}");
+
+    // 3. Stray `</pre>` must not emit an unmatched code fence.
+    let html_raw = "<div>stray</pre><p>important docs</p></div>";
+    let h_out = String::from_utf8(
+        HtmlTransformer
+            .transform(
+                html_raw.as_bytes(),
+                &TransformContext {
+                    tool: "curl",
+                    args: &[],
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(!h_out.contains("```"), "stray fence leaked: {h_out}");
+    assert!(h_out.contains("important docs"));
+
+    // 4. `markdown.rs` preserves commit SHA/URL when label is prose and compare range URLs.
+    let md_raw = "<a href=\"https://github.com/o/r/commit/abc1234\">Fix auth crash</a> \
+                  <a href=\"https://github.com/o/r/compare/v1.0...v1.1\">Full Changelog</a>\n";
+    let m_out = String::from_utf8(
+        MarkdownTransformer
+            .transform(
+                md_raw.as_bytes(),
+                &TransformContext {
+                    tool: "gh",
+                    args: &s(&["release", "view"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(m_out.contains("abc1234"), "{m_out}");
+    assert!(m_out.contains("v1.0...v1.1"), "{m_out}");
+
+    // 5. GitLab discussion objects keep `"resolved": false` when `"resolvable": true`.
+    let gl_disc =
+        br#"{"id":"d1","resolvable":true,"resolved":false,"notes":[{"body":"fix this"}]}"#;
+    let gl_out = String::from_utf8(
+        JsonTransformer {
+            profile: JsonProfile::GitLab,
+        }
+        .transform(
+            gl_disc,
+            &TransformContext {
+                tool: "glab",
+                args: &s(&["api", "projects/1/merge_requests/2/discussions"]),
+            },
+        )
+        .output,
+    )
+    .unwrap();
+    let gl_val: serde_json::Value = serde_json::from_str(&gl_out).unwrap();
+    assert_eq!(gl_val["resolved"], false);
+
+    // 6. Indented `t.Log("ok ...")` must not be treated as a Go package boundary.
+    let go_raw = "=== RUN   TestAlpha\n    ok got response\n--- FAIL: TestAlpha (0.01s)\n    expected 1 got 2\nFAIL\tpkg/a\t0.01s\n";
+    let go_out = String::from_utf8(
+        GoTransformer
+            .transform(
+                go_raw.as_bytes(),
+                &TransformContext {
+                    tool: "go",
+                    args: &s(&["test", "-v"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(go_out.contains("expected 1 got 2"), "{go_out}");
+
+    // 7. Pytest `--tb=no -rN` preserves verbose FAILED lines when summary info is absent.
+    let py_raw = "=== test session starts ===\ntests/test_a.py::test_boom FAILED\n=== 1 failed in 0.10s ===\n";
+    let py_out = String::from_utf8(
+        PytestTransformer
+            .transform(
+                py_raw.as_bytes(),
+                &TransformContext {
+                    tool: "pytest",
+                    args: &s(&["-v", "--tb=no", "-rN"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(py_out.contains("test_boom FAILED"), "{py_out}");
+
+    // 8. Drain-lite log folding preserves HTTP 500/503 and exit codes.
+    let logs_raw = "\
+GET /api/users/101 -> 200 (12ms)\n\
+GET /api/users/102 -> 500 (15ms)\n\
+GET /api/users/103 -> 503 (18ms)\n\
+GET /api/users/104 -> 200 (11ms)\n";
+    let l_out = String::from_utf8(
+        LogsTransformer
+            .transform(
+                logs_raw.as_bytes(),
+                &TransformContext {
+                    tool: "kubectl",
+                    args: &s(&["logs"]),
+                },
+            )
+            .output,
+    )
+    .unwrap();
+    assert!(l_out.contains("500"), "{l_out}");
+    assert!(l_out.contains("503"), "{l_out}");
+}

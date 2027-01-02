@@ -72,7 +72,7 @@ pub(super) fn discover_gemini_sessions(home: &Path) -> Vec<SessionMeta> {
     collect_files_recursive(&root, "json", 3, &mut files);
     let mut sessions = Vec::new();
     for p in files {
-        if !p.to_string_lossy().contains("chats") {
+        if !p.components().any(|c| c.as_os_str() == "chats") {
             continue;
         }
         let id = p
@@ -538,6 +538,9 @@ pub(super) fn discover_cline_sessions(home: &Path) -> Vec<SessionMeta> {
                 .or_else(|| val.get("started_at")),
         )
         .unwrap_or_else(|| file_mtime_unix(&p));
+        if id.contains(['/', '\\', '\0']) || id.contains("..") {
+            continue;
+        }
         let msg_path = p.with_file_name(format!("{id}.messages.json"));
         let source_path = if msg_path.is_file() { msg_path } else { p };
         sessions.push(SessionMeta {
@@ -584,12 +587,21 @@ pub(super) fn discover_cline_sessions(home: &Path) -> Vec<SessionMeta> {
                 .unwrap_or_default();
             let ts = parse_any_timestamp(row.get("updated_at").or_else(|| row.get("started_at")))
                 .unwrap_or_else(|| file_mtime_unix(&db_path));
+            if id.contains(['/', '\\', '\0']) || id.contains("..") {
+                continue;
+            }
             let msg_path = row
                 .get("messages_path")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from)
-                .filter(|p| p.is_file())
+                .filter(|p| {
+                    p.is_file()
+                        && p.extension().and_then(|e| e.to_str()).is_some_and(|ext| {
+                            ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("jsonl")
+                        })
+                        && fs::canonicalize(p).is_ok_and(|cp| cp.starts_with(&data_dir))
+                })
                 .unwrap_or_else(|| db_path.clone());
             sessions.push(SessionMeta {
                 agent: "cline".to_string(),
@@ -611,6 +623,12 @@ pub(super) fn discover_cline_sessions(home: &Path) -> Vec<SessionMeta> {
 
 pub(super) fn load_cline_transcript(source_path: &Path, _session_id: &str) -> SessionTranscript {
     let mut tr = SessionTranscript::default();
+    if matches!(
+        source_path.extension().and_then(|e| e.to_str()),
+        Some("db" | "sqlite" | "sqlite3")
+    ) {
+        return tr;
+    }
     if source_path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
         return load_generic_jsonl_transcript(source_path);
     }

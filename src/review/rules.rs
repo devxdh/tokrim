@@ -43,15 +43,22 @@ pub(super) fn update_manifest_state(st: &mut FileState, content: &str) {
     let fname = file_basename(&st.path);
     let trimmed = content.trim();
     if fname == "Cargo.toml" {
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            let hdr = trimmed.trim_matches(['[', ']']).trim();
+        let no_comment = trimmed.split('#').next().unwrap_or(trimmed).trim();
+        if no_comment.starts_with('[') && no_comment.ends_with(']') {
+            let hdr = no_comment.trim_matches(['[', ']']).trim();
             st.cargo_dep_section = matches!(
                 hdr,
                 "dependencies" | "dev-dependencies" | "build-dependencies"
-            ) || (hdr.starts_with("target.")
-                && (hdr.ends_with(".dependencies")
-                    || hdr.ends_with(".dev-dependencies")
-                    || hdr.ends_with(".build-dependencies")));
+            ) || hdr.starts_with("dependencies.")
+                || hdr.starts_with("dev-dependencies.")
+                || hdr.starts_with("build-dependencies.")
+                || (hdr.starts_with("target.")
+                    && (hdr.ends_with(".dependencies")
+                        || hdr.ends_with(".dev-dependencies")
+                        || hdr.ends_with(".build-dependencies")
+                        || hdr.contains(".dependencies.")
+                        || hdr.contains(".dev-dependencies.")
+                        || hdr.contains(".build-dependencies.")));
         }
     } else if fname == "package.json" {
         let opens = trimmed.bytes().filter(|&b| b == b'{').count();
@@ -241,10 +248,22 @@ pub(super) fn is_raw_sql_interp(trimmed: &str) -> bool {
         return false;
     }
     trimmed.contains("format!(")
-        || trimmed.contains("f\"")
-        || trimmed.contains("f'")
+        || has_py_fstring(trimmed)
         || trimmed.contains("${")
         || trimmed.contains("\" +")
+}
+
+fn has_py_fstring(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    for (i, &b) in bytes.iter().enumerate() {
+        if (b == b'f' || b == b'F')
+            && matches!(bytes.get(i + 1), Some(b'"' | b'\''))
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
+        {
+            return true;
+        }
+    }
+    false
 }
 
 pub(super) fn detect_debug_leftover(ext: &str, trimmed: &str) -> Option<&'static str> {
@@ -370,7 +389,35 @@ pub(super) fn is_python_except_header(trimmed: &str) -> bool {
 
 pub(super) fn is_empty_catch_single_line(trimmed: &str) -> bool {
     let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
-    compact.contains("catch{}") || (compact.contains("catch(") && compact.contains("){}"))
+    if compact.contains("catch{}") {
+        return true;
+    }
+    let mut rest = compact.as_str();
+    while let Some(pos) = rest.find("catch(") {
+        let after = &rest[pos + "catch(".len()..];
+        let mut depth = 1usize;
+        let mut close_idx = None;
+        for (i, ch) in after.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close_idx = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(ci) = close_idx
+            && after[ci + 1..].starts_with("{}")
+        {
+            return true;
+        }
+        rest = after;
+    }
+    false
 }
 
 pub(super) fn is_catch_open_line(trimmed: &str) -> bool {
@@ -389,13 +436,14 @@ pub(super) fn is_test_path(path: &str) -> bool {
         || low.starts_with("test/")
         || low.contains("/test/")
         || low.contains("/__tests__/")
+        || low.starts_with("fixtures/")
         || low.contains("/fixtures/")
         || fname.contains(".test.")
         || fname.contains(".spec.")
         || fname.ends_with("_test.rs")
         || fname.ends_with("_test.go")
         || fname.ends_with("_test.py")
-        || fname.starts_with("test_")
+        || (fname.starts_with("test_") && fname.ends_with(".py"))
 }
 
 pub(super) fn is_doc_path(path: &str, ext: &str) -> bool {

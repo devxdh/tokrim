@@ -88,9 +88,9 @@ const STATS_FLAGS: &str = "--tool --since --rate --share --markdown --card --svg
 const DOCTOR_FLAGS: &str = "--fix --dry-run --json --quiet -q --no-color --help";
 const UPDATE_FLAGS: &str = "--dry-run --check --no-init --help";
 const MCP_FLAGS: &str = "init --agent --dry-run --remove --print --help";
-const PIPE_FLAGS: &str = "--json --html --md --markdown --log --diff --list --help";
+const PIPE_FLAGS: &str = "--json --html --md --markdown --log --logs --diff --list --help";
 const RECALL_FLAGS: &str = "list --list -e --errors -C --context -L --lines -n --tail --around --json-path --max-bytes --help";
-const COMPLETIONS_ARGS: &str = "bash zsh fish powershell --install --remove --dry-run --help";
+const COMPLETIONS_ARGS: &str = "bash zsh fish powershell pwsh --install --remove --dry-run --help";
 
 const GIT_SUBCOMMANDS: &[&str] = &[
     "status",
@@ -597,7 +597,7 @@ function __tkr_delegate_wrapped
     set -l tokens (commandline -opc)
     set -e tokens[1]
     set -l cur (commandline -ct)
-    complete -C (string join ' ' -- (string escape -- $tokens) $cur)
+    complete -C (string join ' ' -- (string escape -- $tokens) (string escape -- $cur))
 end
 complete -c tkr -f -n 'not __tkr_wrapped_cmd' -a '(__tkr_complete_dynamic)'
 complete -c tkr -f -n '__tkr_wrapped_cmd' -a '(__tkr_delegate_wrapped)'
@@ -612,8 +612,12 @@ complete -c tkr -f -n '__tkr_wrapped_cmd' -a '(__tkr_delegate_wrapped)'
     }
     $lines = & tkr __complete -- @tokens 2>$null
     if ($lines -contains '__FILES__') {
+        $dirPrefix = ''
+        $sepIdx = $wordToComplete.LastIndexOfAny([char[]]@('\', '/'))
+        if ($sepIdx -ge 0) { $dirPrefix = $wordToComplete.Substring(0, $sepIdx + 1) }
         Get-ChildItem -Path "$wordToComplete*" -ErrorAction SilentlyContinue | ForEach-Object {
-            $name = if ($_.PSIsContainer) { "$($_.Name)\" } else { $_.Name }
+            $base = if ($_.PSIsContainer) { "$($_.Name)\" } else { $_.Name }
+            $name = "$dirPrefix$base"
             [System.Management.Automation.CompletionResult]::new($name, $name, 'ProviderItem', $name)
         }
         return
@@ -1015,7 +1019,7 @@ pub fn run_completions(args: &[String]) -> i32 {
     if install {
         let Some(shell) = explicit_shell.or(detected) else {
             eprintln!(
-                "tkr completions: could not detect shell. Pass one explicitly: tkr completions --install <bash|zsh|fish>"
+                "tkr completions: could not detect shell. Pass one explicitly: tkr completions --install <bash|zsh|fish|powershell>"
             );
             return 2;
         };
@@ -1054,7 +1058,7 @@ pub fn run_completions(args: &[String]) -> i32 {
     if remove {
         let Some(shell) = explicit_shell.or(detected) else {
             eprintln!(
-                "tkr completions: could not detect shell. Pass one explicitly: tkr completions --remove <bash|zsh|fish>"
+                "tkr completions: could not detect shell. Pass one explicitly: tkr completions --remove <bash|zsh|fish|powershell>"
             );
             return 2;
         };

@@ -1540,3 +1540,73 @@ fn hook_never_breaks_compound_find_git_or_shell_syntax() {
         );
     }
 }
+
+#[test]
+fn deep_audit_router_and_redaction_regressions() {
+    use tokrim::router::{JsonProfile, Pipeline, TargetTool, select_pipeline, should_bypass};
+    use tokrim::transformer::redact::{is_sensitive_filename, redact_secrets_always};
+
+    // kubectl `-o=json` routes to JSON (not List), `-o=yaml` / `-o=name` bypass cleanly.
+    assert_eq!(
+        select_pipeline(TargetTool::Kubectl, &s(&["get", "pods", "-o=json"]), b"{}"),
+        Pipeline::Json(JsonProfile::Kubernetes)
+    );
+    assert!(should_bypass(
+        TargetTool::Kubectl,
+        &s(&["get", "pods", "-o=yaml"])
+    ));
+    assert!(should_bypass(
+        TargetTool::Kubectl,
+        &s(&["get", "pods", "-o=name"])
+    ));
+
+    // Mutating `gh api graphql` with `-X DELETE`, `--input`, or `@file` must stay bypassed.
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&[
+            "api",
+            "graphql",
+            "-X",
+            "DELETE",
+            "-f",
+            "query=query { viewer { login } }"
+        ])
+    ));
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&[
+            "api",
+            "graphql",
+            "--input",
+            "body.json",
+            "-f",
+            "query=query { viewer { login } }"
+        ])
+    ));
+    assert!(should_bypass(
+        TargetTool::Gh,
+        &s(&["api", "graphql", "-f", "query=@op.graphql"])
+    ));
+
+    // Bracketed log timestamps must not sniff as JSON arrays.
+    assert_ne!(
+        select_pipeline(
+            TargetTool::Curl,
+            &s(&[]),
+            b"[12:34:56] INFO server started\n"
+        ),
+        Pipeline::Json(JsonProfile::Generic)
+    );
+
+    // Real tokens containing `example` / `dummy` mid-string must still be redacted.
+    let sneaky = "ghp_realExampleSecret1234567890abcdef123456";
+    assert_eq!(redact_secrets_always(sneaky), "[REDACTED:GITHUB_TOKEN]");
+    assert!(is_sensitive_filename(".netrc"));
+    assert!(is_sensitive_filename("service-account-prod.json"));
+    assert!(
+        redact_secrets_always(
+            "-----BEGIN PGP PRIVATE KEY BLOCK-----\nabc\n-----END PGP PRIVATE KEY BLOCK-----"
+        )
+        .contains("[REDACTED:PRIVATE_KEY]")
+    );
+}

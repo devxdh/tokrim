@@ -345,7 +345,7 @@ pub fn parse_timestamp_to_unix(s: &str) -> Option<i64> {
                 h.parse().ok()?,
                 m_str.get(..2).unwrap_or(m_str).parse().ok()?,
             )
-        } else if off.len() >= 4 {
+        } else if off.len() >= 4 && off.as_bytes()[..4].iter().all(u8::is_ascii_digit) {
             (off[..2].parse().ok()?, off[2..4].parse().ok()?)
         } else {
             return Some(epoch);
