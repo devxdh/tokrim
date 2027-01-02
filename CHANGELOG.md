@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.2](https://github.com/devxdh/tokrim/compare/v1.39.1...v1.39.2) (2027-01-02)
+
+
+### Performance Improvements
+
+* eliminate turn tax, recalls, and add canonical 3-arm rtk benchmark ([#216](https://github.com/devxdh/tokrim/issues/216)) ([a6d376d](https://github.com/devxdh/tokrim/commit/a6d376db693f758422bf07688f1dcee862e92068))
+
 ## [1.39.1](https://github.com/devxdh/tokrim/compare/v1.39.0...v1.39.1) (2027-01-01)
 
 
