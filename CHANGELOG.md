@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.40.0](https://github.com/devxdh/tokrim/compare/v1.39.2...v1.40.0) (2027-01-02)
+
+
+### Features
+
+* add tkr learn, tkr autopsy, and user docs ([#218](https://github.com/devxdh/tokrim/issues/218)) ([64b4e0c](https://github.com/devxdh/tokrim/commit/64b4e0c9a5945401b56e7f47769880cf9b7972e4))
+
 ## [1.39.2](https://github.com/devxdh/tokrim/compare/v1.39.1...v1.39.2) (2027-01-02)
 
 
