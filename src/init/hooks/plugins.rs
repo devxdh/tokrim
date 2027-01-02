@@ -232,7 +232,15 @@ pub(super) fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOu
             .get("hooks")
             .and_then(|h| h.get("BeforeTool"))
             .is_some_and(|v| entry_has_doubled_windows_backslash(v, "gemini"));
-    if already && !has_broken_windows {
+    let has_start = root
+        .get("hooks")
+        .and_then(|h| h.get("SessionStart"))
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter()
+                .any(|entry| has_hook_command(&entry.to_string(), "session-start"))
+        });
+    if already && has_start && !has_broken_windows {
         return Ok(InitOutcome::AlreadyPresent(settings_path));
     }
     if dry_run {
@@ -258,15 +266,34 @@ pub(super) fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOu
     if has_broken_windows {
         before_arr.retain(|entry| !has_hook_command(&entry.to_string(), "gemini"));
     }
-    before_arr.push(json!({
-        "matcher": "run_shell_command",
-        "hooks": [{
-            "name": "tokrim",
-            "type": "command",
-            "command": resolve_tkr_hook_command("gemini"),
-            "timeout": 5000
-        }]
-    }));
+    if !already || has_broken_windows {
+        before_arr.push(json!({
+            "matcher": "run_shell_command",
+            "hooks": [{
+                "name": "tokrim",
+                "type": "command",
+                "command": resolve_tkr_hook_command("gemini"),
+                "timeout": 5000
+            }]
+        }));
+    }
+    if !has_start {
+        let start_arr = hooks_obj
+            .entry("SessionStart")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "SessionStart must be an array")
+            })?;
+        start_arr.push(json!({
+            "hooks": [{
+                "name": "tokrim-learned",
+                "type": "command",
+                "command": resolve_tkr_hook_command("session-start gemini"),
+                "timeout": 5000
+            }]
+        }));
+    }
 
     rules::write_file_atomic(
         &settings_path,

@@ -31,6 +31,7 @@ use tokrim::sessions;
 use tokrim::stats;
 use tokrim::transformer;
 use tokrim::ui;
+use tokrim::undo;
 use tokrim::update;
 use tokrim::xray;
 
@@ -127,6 +128,7 @@ fn main() {
             "redact" => exit(pack::run_redact(&argv[2..])),
             "filter" => exit(filters::run_filter_cmd(&argv[2..])),
             "trust" => exit(filters::run_trust_cmd(&argv[2..])),
+            "undo" => exit(undo::run_undo(&argv[2..])),
             "doctor" => {
                 let doctor_args = &argv[2..];
                 let code = init::run_doctor_with_args(doctor_args);
@@ -209,6 +211,7 @@ fn main() {
                 "redact",
                 "filter",
                 "trust",
+                "undo",
                 "pipe",
                 "recall",
                 "init",
@@ -946,6 +949,7 @@ fn print_help() {
            {c}init{r}         Connect tkr to your AI agents (hooks, rules, Tab completion)\n  \
            {c}review{r}       Check diffs before committing (secrets, deps, tests, API, risks)\n  \
            {c}handoff{r}      Copy a redacted, git-anchored brief to switch agents\n  \
+           {c}undo{r}         Restore files from shadow snapshots before agent commands\n  \
            {c}learn{r}        Mine recurring agent mistakes into AGENTS.md rules\n  \
            {c}autopsy{r}      Inspect a session waterfall (terminal, --html, --svg)\n  \
            {c}session{r}      List, resume, or hand off local sessions across 10 agents\n  \
@@ -984,6 +988,7 @@ fn print_help() {
            -v, -V, --version   Print version\n\n\
          {b}Quick Start:{r}\n  \
            {d}$ tkr init --hook{r}                    connect tkr to your AI agents\n  \
+           {d}$ tkr undo --list{r}                    browse/revert shadow snapshots\n  \
            {d}$ tkr learn .{r}                        check mistakes in this repo\n  \
            {d}$ tkr autopsy -w --html --open{r}       inspect your worst session visually\n  \
            {d}$ tkr review --branch{r}                check your branch before a PR\n  \

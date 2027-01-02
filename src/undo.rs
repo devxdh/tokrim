@@ -1,0 +1,20 @@
+//! Shadow Git undo snapshots and Safe YOLO seatbelt (`tkr undo`).
+//!
+//! Snapshots the working tree (tracked + untracked, honoring `.gitignore`) into
+//! hidden `refs/tkr/undo/<session>` commits before mutating agent commands, and
+//! blocks irreversible disasters or runaway identical-command retry loops.
+
+mod cli;
+mod guard;
+mod snapshot;
+
+pub use cli::run_undo;
+pub use guard::{
+    BlockVerdict, check_command_with_retry, check_dangerous_command, is_guard_enabled,
+    should_snapshot_command,
+};
+pub use snapshot::{
+    RestorePlan, SnapshotMeta, SnapshotOutcome, SnapshotRecord, UNDO_REF_PREFIX, find_git_root,
+    is_undo_enabled, list_snapshots, plan_restore, prune_snapshots, restore_single_file,
+    restore_snapshot, take_snapshot, take_snapshot_at_root,
+};

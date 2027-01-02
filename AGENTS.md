@@ -57,6 +57,7 @@ src/
   review/rules.rs           # Deterministic diff parsing, manifest, secret, test & risk rules
   review/render.rs          # Terminal and JSON report renderers for `tkr review`
   pack.rs                   # Symbol-aware budgeted `tkr pack` and standalone `tkr redact`
+  undo.rs                   # `tkr undo` facade + `undo/{snapshot,guard,cli}.rs` (shadow Git tree, seatbelt, retry breaker)
   completions.rs            # Shell completion scripts (bash, zsh, fish, powershell) generated from `PRIMARY_BINARIES`
   transformer.rs            # `Transformer` trait, `TransformContext`, `TransformResult`, shared helpers
   transformer/

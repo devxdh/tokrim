@@ -49,6 +49,7 @@ You don't need to configure everything at once. Start with the one problem that 
 | **Wonder where your tokens & retries actually go** | `tkr xray --days 7` | Scans local logs read-only across 10 agents to show large reads, truncations, edit-mismatch loops, and redacted secrets. |
 | **Want to stop agents repeating the same mistakes** | `tkr learn .` | Scans past sessions for recurring errors, command swaps, and bloated or dead `AGENTS.md` paths, then prints up to 5 rules. |
 | **Want to see which turn blew up a session** | `tkr autopsy -w --html --open` | Opens a standalone, redacted dark-mode HTML waterfall with clickable error dots and retry hotspots. |
+| **Want a Ctrl+Z for agent shell commands** | `tkr undo --list` | Restores files from hidden shadow Git snapshots (even after `rm` or `sed -i`), and blocks irreversible disasters. |
 
 Run `tkr` with no arguments anytime for the full cheat sheet split into **For You (Humans)**, **For Both**, and **For AI Agents**.
 
@@ -252,6 +253,20 @@ tkr learn . --apply --target AGENTS.md   # opt in to updating a repo file you ow
 tkr learn . -c                           # copy the rule block to clipboard
 tkr learn . -p -c                        # copy a redacted prompt of receipts for your agent
 tkr learn --svg --out learn.svg          # export a dark-mode SVG card
+```
+
+When `tkr init --hook` is installed (Antigravity, Claude Code, Codex, Gemini CLI), `SessionStart` loads `~/.config/tokrim/learned/<repo>.md` once per session when that file exists and adds nothing when it does not.
+
+### Undo agent shell changes & block disasters (`tkr undo`)
+
+Saves a hidden shadow Git snapshot (`refs/tkr/undo/<session>`) before mutating agent commands when `tkr init --hook` is active, without touching `git log`, `git branch`, `git stash`, or `.git/index`. Also blocks irreversible actions (`rm -rf ~`, `git push --force`, destructive SQL, uploading `.env`/keys over `curl`/`wget`) and pauses identical 4x retry loops. See [docs/undo.md](./docs/undo.md).
+
+```bash
+tkr undo --list                          # browse snapshots saved before agent commands
+tkr undo --dry-run                       # preview files that would change
+tkr undo                                 # revert the latest step (saves a backup first)
+tkr undo --file src/auth.rs              # restore one file only
+tkr undo --check "git push --force"      # test whether the seatbelt blocks a command
 ```
 
 ### Inspect any session visually (`tkr autopsy`)
