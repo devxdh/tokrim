@@ -333,6 +333,20 @@ fn restore_path_handles_files_folders_and_path_safety() {
     // Missing path must error instead of reporting success.
     assert!(restore_path(&repo, &commit, "src/missing.rs").is_err());
 
+    // Even with core.autocrlf=true (Windows default), LF line endings stay byte-for-byte intact.
+    git(&repo, &["config", "core.autocrlf", "true"]);
+    fs::write(repo.join("src/lf.rs"), "pub fn lf() {}\n").unwrap();
+    let lf_commit = match take_snapshot_at_root(&repo, "lf", "claude", Some("p1"), "pre") {
+        SnapshotOutcome::Created(c) => c,
+        other => panic!("expected Created, got {other:?}"),
+    };
+    fs::write(repo.join("src/lf.rs"), "broken\n").unwrap();
+    restore_path(&repo, &lf_commit, "src/lf.rs").unwrap();
+    assert_eq!(
+        fs::read_to_string(repo.join("src/lf.rs")).unwrap(),
+        "pub fn lf() {}\n"
+    );
+
     // Unsafe paths must be rejected (including .git/, traversal, and Windows drive prefixes).
     assert!(restore_path(&repo, &commit, ".git/config").is_err());
     assert!(restore_path(&repo, &commit, "../outside.txt").is_err());

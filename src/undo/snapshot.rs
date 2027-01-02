@@ -826,7 +826,9 @@ fn resolve_ref(repo_root: &Path, spec: &str) -> Option<String> {
 
 fn git_cmd(dir: &Path) -> Command {
     let mut cmd = Command::new("git");
+    // Preserve exact bytes on snapshot/restore even when Windows sets core.autocrlf=true.
     cmd.current_dir(dir)
+        .args(["-c", "core.autocrlf=false"])
         .stdin(Stdio::null())
         .stderr(Stdio::null());
     cmd
