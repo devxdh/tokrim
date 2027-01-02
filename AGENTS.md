@@ -32,18 +32,20 @@ src/
   router/tools/infra.rs     # Allowlist/bypass parsers for `golangci-lint`, `terraform`/`tofu`, `aws`/`gcloud`/`az`, `mvn`/`gradle`, `ctest`/`make`/`ninja`
   router/tools/js.rs        # Allowlist/bypass parsers for JS/TS tests, diagnostics, pkg managers, and bundlers
   spill.rs                  # 0700/0600 raw log persistence, throttled 24h TTL cleanup, error-focused Tier-2 cap
-  stats.rs                  # Private `0600` append-only savings/spill log (`stats.tsv`, atomic writes) and `tkr stats` UI (`--tool`, `--since`, `--rate`, `--share`, `--card`/`--svg`, `--png`, `--out`, `--json`)
+  stats.rs                  # Private `0600` `stats.tsv` log & `tkr stats` CLI + `stats/render.rs` (card/SVG/PNG/JSON)
+  audit.rs                  # `tkr audit` CLI + `audit/{plan,exec,render}.rs`
+  outline.rs                # `tkr outline` / `tkr map` + `outline/extract.rs` (language symbol extractors)
   update.rs                 # Non-blocking cached background release check (`tkr __check-update`)
   init.rs                   # `tkr init` (global & `--project` rules, `--code-mode`, `--remove`, `--upgrade-existing`) orchestration
   init/rules.rs             # Rule templates, code-fence-aware HTML-tagged block helpers, atomic writes, and Antigravity plugin rule writer
   init/doctor.rs            # `tkr doctor` diagnostics (upstream binaries, hooks, `rtk` coexistence, non-interactive shell check)
-  init/hooks.rs             # `PreToolUse` hook/plugin installers for Antigravity, Claude Code, Cursor, Codex, and OpenCode
+  init/hooks.rs             # `PreToolUse` hook/plugin installers + `hooks/{primary,plugins}.rs`
   init/rtk.rs               # `rtk/config.toml` `[hooks] exclude_commands` coexistence merger (uses `ALL_COMMAND_NAMES`)
   hook.rs                   # `tkr hook` & `tkr rewrite` (single & chained `&&`/`;` commands, safe leading env vars)
   mcp.rs                    # Zero-dependency stdio JSON-RPC 2.0 MCP server (`tkr mcp`)
   mcp/tools.rs              # Hardened MCP tools (`run_compact`, `recall_raw`, `stats`)
   mcp/init.rs               # Capability-based `tkr mcp init` installer (Tier 2 default)
-  sessions.rs               # Cross-harness `tkr session list|resume` and redacted git-anchored `tkr handoff`
+  sessions.rs               # `tkr session`/`tkr handoff` core + `sessions/cli.rs` (CLI handlers)
   sessions/providers.rs     # Public discovery/loader dispatch & shared transcript helpers (10 harnesses)
   sessions/providers/       # Split loaders: `primary.rs` (`agy`/`claude`/`codex`/`opencode`), `secondary.rs` (6 others)
   sessions/sqlite.rs        # Zero-dep WAL-safe read-only SQLite JSON query helper (`sqlite3` / `python3`)
@@ -61,7 +63,7 @@ src/
     describe.rs             # `kubectl describe` cleaner (KV padding, `<none>`/`last-applied` omission, Events tables)
     markdown.rs             # GitHub/GitLab PR, MR, issue, and release Markdown cleaner (code-fence-aware)
     logs.rs                 # CI & pod log cleaner (`job\tstep\t` grouping, ANSI/timestamp/group stripping)
-    json.rs                 # Structural JSON cleaner (`gh`/`glab`/`kubectl`/`docker`/HTTP) + array cap
+    json.rs                 # Structural JSON cleaner + `json/{cap,noise}.rs`
     html.rs                 # Readability-lite HTML-to-Markdown cleaner (`<main>`/`<article>`, tables, code langs)
     html/entities.rs        # Named/numeric entity decoding, attribute parsing, SPA metadata fallback
     diff.rs                 # `gh pr diff` / `glab mr diff` / `git diff` lockfile & generated-bundle hunk omission
