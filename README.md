@@ -257,12 +257,12 @@ tkr learn --svg --out learn.svg          # export a dark-mode SVG card
 
 When `tkr init --hook` is installed (Antigravity, Claude Code, Codex, Gemini CLI), `SessionStart` loads `~/.config/tokrim/learned/<repo>.md` once per session when that file exists and adds nothing when it does not.
 
-### Undo agent shell changes & block disasters (`tkr undo`)
+### Undo agent shell changes (`tkr undo`)
 
-Saves a hidden shadow Git snapshot (`refs/tkr/undo/<session>`) before mutating agent commands when `tkr init --hook` is active, without touching `git log`, `git branch`, `git stash`, or `.git/index`. Also blocks irreversible actions (`rm -rf ~`, `git push --force`, destructive SQL, uploading `.env`/keys over `curl`/`wget`) and pauses identical 4x retry loops. See [docs/undo.md](./docs/undo.md).
+Built-in `/rewind` usually misses shell edits (`rm`, `mv`, `sed -i`, scripts, formatters). When `tkr init --hook` is active, `tkr` saves a hidden shadow Git snapshot (`refs/tkr/undo/<session>`) before mutating agent shell commands, capturing tracked edits and untracked files without touching `git log`, `git branch`, `git stash`, or `.git/index`. It also pauses 4x identical repeated-command loops (plus a fallback guard for auto-approve runs without a sandbox; disable with `TOKRIM_GUARD=0`). See [docs/undo.md](./docs/undo.md).
 
 ```bash
-tkr undo --list                          # browse snapshots saved before agent commands
+tkr undo --list                          # browse snapshots saved before shell commands
 tkr undo --dry-run                       # preview files that would change
 tkr undo                                 # revert the latest step (saves a backup first)
 tkr undo --file src/auth.rs              # restore one file only

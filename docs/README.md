@@ -22,7 +22,7 @@ Plain guides for the user-facing `tokrim` (`tkr`) commands. Every command runs l
 ## Guides
 
 - [Learn and Autopsy](./learn-and-autopsy.md): `tkr learn`, `tkr autopsy`
-- [Undo and Safety Seatbelt](./undo.md): `tkr undo` and irreversible-action blocks
+- [Undo Agent Shell Changes](./undo.md): `tkr undo`, retry loop breaker, and fallback command guard
 - [Review, Pack, and Redact](./review-pack-redact.md): `tkr review`, `tkr pack`, `tkr redact`
 - [Sessions, Handoff, and Stats](./sessions-and-xray.md): `tkr session`, `tkr handoff`, `tkr xray`, `tkr discover`, `tkr audit`, `tkr stats`
 - [Setup, Navigation, and Helpers](./setup-and-maintenance.md): `tkr init`, `tkr doctor`, `tkr completions`, `tkr update`, `tkr mcp`, `tkr outline`, `tkr map`, `tkr recall`, `tkr pipe`, `tkr filter`, `tkr trust`
