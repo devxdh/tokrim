@@ -37,7 +37,18 @@ fn two_positional_subcommands(args: &[String], takes_value: fn(&str) -> bool) ->
 fn gh_flag_takes_value(flag: &str) -> bool {
     matches!(
         flag,
-        "-R" | "--repo" | "-C" | "--hostname" | "-X" | "--method" | "-F" | "-f" | "-H"
+        "-R" | "--repo"
+            | "-C"
+            | "--hostname"
+            | "-X"
+            | "--method"
+            | "-F"
+            | "-f"
+            | "--field"
+            | "--raw-field"
+            | "--input"
+            | "-H"
+            | "--header"
     )
 }
 
@@ -132,24 +143,51 @@ fn gh_api_is_mutating(args: &[String]) -> bool {
     has_implicit_post && !has_explicit_get
 }
 
-/// Returns true when `gh api graphql` only executes read-only queries (no `mutation` keyword).
-fn gh_api_is_readonly_graphql(args: &[String]) -> bool {
-    let (_, sub) = gh_positional_subcommands(args);
+/// Returns true when `gh api graphql` / `glab api graphql` only executes read-only queries
+/// (no explicit non-GET/POST method, no `--input` body file, no `@file` query, and no `mutation`).
+fn api_is_readonly_graphql(args: &[String], is_glab: bool) -> bool {
+    let (_, sub) = if is_glab {
+        glab_positional_subcommands(args)
+    } else {
+        gh_positional_subcommands(args)
+    };
     if sub != "graphql" {
         return false;
     }
     let mut saw_query = false;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
-        let field = if matches!(arg.as_str(), "-f" | "-F" | "--field" | "--raw-field") {
+        let a = arg.as_str();
+        if a == "--input" || a.starts_with("--input=") {
+            return false;
+        }
+        if matches!(a, "-X" | "--method") {
+            if let Some(m) = iter.next()
+                && !m.eq_ignore_ascii_case("GET")
+                && !m.eq_ignore_ascii_case("POST")
+            {
+                return false;
+            }
+            continue;
+        }
+        if let Some(m) = a.strip_prefix("--method=")
+            && !m.eq_ignore_ascii_case("GET")
+            && !m.eq_ignore_ascii_case("POST")
+        {
+            return false;
+        }
+        let field = if matches!(a, "-f" | "-F" | "--field" | "--raw-field") {
             iter.next().map(String::as_str)
         } else {
-            arg.strip_prefix("--field=")
-                .or_else(|| arg.strip_prefix("--raw-field="))
+            a.strip_prefix("--field=")
+                .or_else(|| a.strip_prefix("--raw-field="))
         };
         if let Some(kv) = field
             && let Some(q) = kv.strip_prefix("query=")
         {
+            if q.trim_start().starts_with('@') {
+                return false;
+            }
             saw_query = true;
             if q.to_ascii_lowercase().contains("mutation") {
                 return false;
@@ -162,7 +200,7 @@ fn gh_api_is_readonly_graphql(args: &[String]) -> bool {
 /// Returns true when the `gh` subcommand is on `tkr`'s compaction allowlist.
 pub(super) fn is_gh_allowlisted(args: &[String]) -> bool {
     let (cmd, sub) = gh_positional_subcommands(args);
-    if cmd == "api" && gh_api_is_mutating(args) && !gh_api_is_readonly_graphql(args) {
+    if cmd == "api" && gh_api_is_mutating(args) && !api_is_readonly_graphql(args, false) {
         return false;
     }
     matches!(
@@ -191,7 +229,7 @@ pub(crate) fn glab_positional_subcommands(args: &[String]) -> (&str, &str) {
 /// Returns true when the `glab` subcommand is on `tkr`'s compaction allowlist.
 pub(super) fn is_glab_allowlisted(args: &[String]) -> bool {
     let (cmd, sub) = glab_positional_subcommands(args);
-    if cmd == "api" && gh_api_is_mutating(args) && !gh_api_is_readonly_graphql(args) {
+    if cmd == "api" && gh_api_is_mutating(args) && !api_is_readonly_graphql(args, true) {
         return false;
     }
     matches!(
@@ -221,7 +259,7 @@ pub(super) fn kubectl_output_format<'a>(
     if let Some(rest) = arg.strip_prefix("-o")
         && !rest.is_empty()
     {
-        return Some(rest);
+        return Some(rest.strip_prefix('=').unwrap_or(rest));
     }
     None
 }

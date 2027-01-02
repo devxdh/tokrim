@@ -262,12 +262,24 @@ fn is_template_collapsible(line: &str) -> bool {
         "traceback",
         "fatal",
         "assert",
+        "exit code",
+        "timeout",
+        "killed",
+        "oom",
+        "denied",
+        "refused",
+        "crash",
+        "abort",
+        "segfault",
+        "unauthorized",
+        "forbidden",
     ]
     .iter()
     .any(|kw| lower.contains(kw))
 }
 
 /// Masks digits, hex literals, and durations into `<#>` to detect Drain-lite log templates.
+/// Keeps 3-digit HTTP `4xx`/`5xx` status codes unmasked so failures are never folded into `200` runs.
 fn log_template_skeleton(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let bytes = line.as_bytes();
@@ -282,12 +294,25 @@ fn log_template_skeleton(line: &str) -> String {
             continue;
         }
         if bytes[i].is_ascii_digit() {
+            let start = i;
             while i < bytes.len()
                 && (bytes[i].is_ascii_digit()
                     || bytes[i] == b'.'
                     || (bytes[i] == b'-' && bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)))
             {
                 i += 1;
+            }
+            let prev_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+            let next_ok = i == bytes.len() || !bytes[i].is_ascii_alphanumeric();
+            if prev_ok
+                && next_ok
+                && i - start == 3
+                && matches!(bytes[start], b'4' | b'5')
+                && bytes[start + 1].is_ascii_digit()
+                && bytes[start + 2].is_ascii_digit()
+            {
+                out.push_str(&line[start..i]);
+                continue;
             }
             // Also fold trailing duration units (`ms`, `us`, `ns`, `s`).
             if bytes[i..].starts_with(b"ms")

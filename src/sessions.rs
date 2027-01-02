@@ -593,6 +593,17 @@ pub fn copy_to_clipboard(text: &str) -> Result<&'static str, String> {
             continue;
         };
         if let Some(mut stdin) = child.stdin.take() {
+            #[cfg(windows)]
+            {
+                // `clip.exe` expects UTF-16LE with BOM so non-ASCII text does not mojibake.
+                let mut buf = Vec::with_capacity(text.len() * 2 + 2);
+                buf.extend_from_slice(&[0xFF, 0xFE]);
+                for unit in text.encode_utf16() {
+                    buf.extend_from_slice(&unit.to_le_bytes());
+                }
+                let _ = stdin.write_all(&buf);
+            }
+            #[cfg(not(windows))]
             let _ = stdin.write_all(text.as_bytes());
         }
         if child.wait().is_ok_and(|s| s.success()) {

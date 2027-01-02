@@ -115,6 +115,12 @@ pub(super) fn load_cursor_timeline(db_path: &Path, tl: &mut SessionTimeline) {
 // ============================================================================
 
 pub(super) fn load_cline_timeline(source_path: &Path, tl: &mut SessionTimeline) {
+    if matches!(
+        source_path.extension().and_then(|e| e.to_str()),
+        Some("db" | "sqlite" | "sqlite3")
+    ) {
+        return;
+    }
     if source_path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
         load_fallback_timeline(&tl.meta.clone(), tl);
         return;

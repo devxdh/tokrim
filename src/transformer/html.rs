@@ -98,7 +98,6 @@ fn select_main_region(html: &str) -> &str {
 /// Checks tag boundaries (`>` or whitespace) so `<main` won't match `<main-header>`.
 fn extract_tag_inner<'a>(html: &'a str, lower: &str, tag: &str) -> Option<&'a str> {
     let open_pat = format!("<{}", tag);
-    let close_pat = format!("</{}>", tag);
 
     let mut search_from = 0;
     let start_idx = loop {
@@ -112,8 +111,63 @@ fn extract_tag_inner<'a>(html: &'a str, lower: &str, tag: &str) -> Option<&'a st
     };
 
     let after_open = html[start_idx..].find('>')? + start_idx + 1;
-    let end_idx = lower[after_open..].rfind(&close_pat)? + after_open;
+    let end_idx = find_balanced_close_tag(lower, after_open, tag)?;
     Some(&html[after_open..end_idx])
+}
+
+/// Finds the matching closing tag for `tag` starting after its open tag,
+/// tracking nested opens and skipping `<script>`/`<style>`/`<template>` bodies.
+fn find_balanced_close_tag(lower: &str, start: usize, tag: &str) -> Option<usize> {
+    let open_pat = format!("<{tag}");
+    let close_pat = format!("</{tag}");
+    let bytes = lower.as_bytes();
+    let mut depth = 1usize;
+    let mut pos = start;
+    while pos < bytes.len() {
+        let rel_lt = lower[pos..].find('<')?;
+        let lt = pos + rel_lt;
+        let rest = &lower[lt..];
+        if rest.starts_with("<script")
+            && matches!(bytes.get(lt + 7), Some(b'>' | b' ' | b'\t' | b'\n' | b'\r'))
+        {
+            pos = rest.find("</script>").map_or(bytes.len(), |r| lt + r + 9);
+            continue;
+        }
+        if rest.starts_with("<style")
+            && matches!(bytes.get(lt + 6), Some(b'>' | b' ' | b'\t' | b'\n' | b'\r'))
+        {
+            pos = rest.find("</style>").map_or(bytes.len(), |r| lt + r + 8);
+            continue;
+        }
+        if rest.starts_with(&close_pat)
+            && matches!(
+                bytes.get(lt + close_pat.len()),
+                Some(b'>' | b' ' | b'\t' | b'\n' | b'\r')
+            )
+        {
+            depth -= 1;
+            if depth == 0 {
+                return Some(lt);
+            }
+            pos = lt + close_pat.len();
+            continue;
+        }
+        if rest.starts_with(&open_pat)
+            && matches!(
+                bytes.get(lt + open_pat.len()),
+                Some(b'>' | b'/' | b' ' | b'\t' | b'\n' | b'\r')
+            )
+            && let Some(gt_rel) = rest.find('>')
+        {
+            if !rest[..gt_rel].trim_end().ends_with('/') {
+                depth += 1;
+            }
+            pos = lt + gt_rel + 1;
+            continue;
+        }
+        pos = lt + 1;
+    }
+    None
 }
 
 /// Mutable state tracked while scanning HTML tags into Markdown.
@@ -270,7 +324,7 @@ impl HtmlScanState {
 
     fn handle_close_tag(&mut self, tag_name: &str) {
         match tag_name {
-            "pre" => {
+            "pre" if self.in_pre => {
                 self.in_pre = false;
                 let fence_start = self.pre_fence_start.take();
                 let fence_len = fence_start

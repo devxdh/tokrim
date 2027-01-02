@@ -39,7 +39,7 @@ max_lines = 3
     let out = f.apply("# comment\nwarn A\nwarn A\nwarn B\nwarn C\nwarn D\n");
     assert_eq!(
         out,
-        "warn A (x2)\nwarn B\nwarn C\n... (1 more lines omitted)"
+        "warn A (x2)\n... (1 more lines omitted)\nwarn C\nwarn D"
     );
 }
 

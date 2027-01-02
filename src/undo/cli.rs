@@ -197,7 +197,7 @@ pub fn run_undo(args: &[String]) -> i32 {
     // Load full history when resolving an explicit step/ID so older snapshots work without --all.
     let resolving_explicit =
         !show_list && !show_status && target.as_deref().is_some_and(|t| t != "latest");
-    let max_items = if show_all || resolving_explicit {
+    let max_items = if show_all || show_status || resolving_explicit {
         None
     } else {
         Some(20)

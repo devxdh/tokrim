@@ -349,6 +349,7 @@ fn restore_path_handles_files_folders_and_path_safety() {
 
     // Unsafe paths must be rejected (including .git/, traversal, and Windows drive prefixes).
     assert!(restore_path(&repo, &commit, ".git/config").is_err());
+    assert!(restore_path(&repo, &commit, ".GIT/config").is_err());
     assert!(restore_path(&repo, &commit, "../outside.txt").is_err());
     assert!(restore_path(&repo, &commit, "C:/Windows/System32/drivers/etc/hosts").is_err());
 

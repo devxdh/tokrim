@@ -173,7 +173,7 @@ fn compact_git_log(input: &str) -> String {
                 date = normalize_git_date(rest.trim());
                 continue;
             }
-            if line.starts_with("Merge:") {
+            if line.starts_with("Merge:") || line.starts_with("gpg:") {
                 continue;
             }
             if line.trim().is_empty() {

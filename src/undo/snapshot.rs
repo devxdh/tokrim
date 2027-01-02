@@ -378,7 +378,7 @@ pub(super) fn is_safe_repo_rel_path(rel: &str) -> Option<PathBuf> {
         match comp {
             Component::CurDir => continue,
             Component::Normal(seg) => {
-                if first && seg == ".git" {
+                if first && seg.to_string_lossy().eq_ignore_ascii_case(".git") {
                     return None;
                 }
                 first = false;

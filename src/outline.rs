@@ -163,7 +163,7 @@ pub fn run_outline(args: &[String]) -> i32 {
         }
     }
 
-    if had_err && outlines.is_empty() { 1 } else { 0 }
+    if had_err { 1 } else { 0 }
 }
 
 /// Entrypoint for `tkr map [dir] [--depth N] [--max-files N] [--max-bytes N] [--json]`.

@@ -145,6 +145,10 @@ pub fn run_redact(args: &[String]) -> i32 {
         }
     }
 
+    if !files.is_empty() && read_stdin_explicit {
+        eprintln!("tkr redact: cannot combine file paths with '-' (stdin)");
+        return 2;
+    }
     let raw = if files.is_empty() || read_stdin_explicit {
         let mut buf = Vec::new();
         if let Err(e) = io::stdin().take(MAX_READ_BYTES + 1).read_to_end(&mut buf) {

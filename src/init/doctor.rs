@@ -386,7 +386,7 @@ pub fn run_doctor_with_args(args: &[String]) -> i32 {
         }
         None => {
             println!(
-                "  {}[info]{}  could not detect shell (run `tkr completions --install <bash|zsh|fish>`)",
+                "  {}[info]{}  could not detect shell (run `tkr completions --install <bash|zsh|fish|powershell>`)",
                 p.dim, p.reset
             );
         }

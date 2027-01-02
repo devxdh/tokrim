@@ -135,7 +135,18 @@ pub fn resolve_upstream_binary(cmd_name: &str) -> Option<PathBuf> {
         };
         let fname = p.file_name()?.to_str()?;
         let cand = resolve_candidate(parent, fname)?;
-        return is_executable(&cand).then_some(cand);
+        if !is_executable(&cand) {
+            return None;
+        }
+        let current_exe = env::current_exe()
+            .ok()
+            .and_then(|path| fs::canonicalize(path).ok());
+        if let (Some(cur), Ok(c)) = (current_exe.as_ref(), fs::canonicalize(&cand))
+            && c == *cur
+        {
+            return None;
+        }
+        return Some(cand);
     }
     find_upstream_binary(cmd_name)
 }

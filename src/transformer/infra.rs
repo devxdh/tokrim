@@ -126,6 +126,11 @@ fn parse_go_lint_diag(trimmed: &str) -> Option<(&str, &str, &str)> {
     Some((file, line, msg))
 }
 
+fn is_tf_block_close(trimmed: &str) -> bool {
+    let head = trimmed.split('#').next().unwrap_or(trimmed).trim_end();
+    matches!(head, "}" | "}," | "]" | "],")
+}
+
 fn compact_terraform(input: &str) -> String {
     let mut out = String::with_capacity(input.len() / 3);
     let mut refreshed_count = 0usize;
@@ -277,7 +282,7 @@ fn compact_terraform(input: &str) -> String {
                     && (trimmed.ends_with('{') || trimmed.ends_with('['))
                 {
                     diff_nest_depth += 1;
-                } else if trimmed == "}" || trimmed == "}," || trimmed == "]" || trimmed == "]," {
+                } else if is_tf_block_close(trimmed) {
                     diff_nest_depth = diff_nest_depth.saturating_sub(1);
                 }
                 out.push_str(line);

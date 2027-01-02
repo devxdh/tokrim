@@ -269,36 +269,55 @@ fn run_filter_proxy(filter: &filters::CompiledFilter, cmd_name: &str, args: &[St
             return 1;
         }
     };
-    if exec.stdout_streamed || exec.stderr_streamed {
+    if exec.stdout_streamed && exec.stderr_streamed {
         return exit_code_from_status(exec.status);
     }
 
-    let mut raw = exec.stdout;
-    if !exec.stderr.is_empty() {
-        if !raw.is_empty() && !raw.ends_with(b"\n") {
-            raw.push(b'\n');
+    let mut raw = if exec.stdout_streamed {
+        Vec::new()
+    } else {
+        exec.stdout
+    };
+    let raw_stderr = if exec.stderr_streamed {
+        Vec::new()
+    } else {
+        exec.stderr
+    };
+    if exec.stdout_streamed {
+        if !raw_stderr.is_empty() {
+            let err_text = String::from_utf8_lossy(&raw_stderr);
+            let err_redacted = tokrim::transformer::redact::redact_secrets(&err_text);
+            let _ = io::stderr().write_all(err_redacted.as_bytes());
         }
-        raw.extend_from_slice(&exec.stderr);
+        return exit_code_from_status(exec.status);
     }
-
-    let raw_str = String::from_utf8_lossy(&raw);
-    let filtered = filter.apply_with_exit(&raw_str, exec.status.success());
-    let candidate = if filtered.len() < raw.len() {
+    if !raw_stderr.is_empty() && raw.is_empty() {
+        raw = raw_stderr.clone();
+    }
+    // Never mangle non-UTF-8 binary payloads through regex filters.
+    let Ok(raw_str) = std::str::from_utf8(&raw) else {
+        let _ = io::stdout().write_all(&raw);
+        let _ = io::stderr().write_all(&raw_stderr);
+        return exit_code_from_status(exec.status);
+    };
+    let redacted_raw = tokrim::transformer::redact::redact_secrets(raw_str);
+    let filtered = filter.apply_with_exit(&redacted_raw, exec.status.success());
+    let candidate = if filtered.len() < redacted_raw.len() {
         let mut b = filtered.into_bytes();
         if !b.is_empty() && !b.ends_with(b"\n") {
             b.push(b'\n');
         }
         b
     } else {
-        raw.clone()
+        redacted_raw.as_bytes().to_vec()
     };
 
     let cfg = tokrim::spill::SpillConfig::default();
-    let (final_bytes, spilled) = match tokrim::spill::maybe_spill(&raw, &candidate, cmd_name, &cfg)
-    {
-        Ok(outcome) => (outcome.output, outcome.pointer.is_some()),
-        Err(_) => (candidate, false),
-    };
+    let (final_bytes, spilled) =
+        match tokrim::spill::maybe_spill(redacted_raw.as_bytes(), &candidate, cmd_name, &cfg) {
+            Ok(outcome) => (outcome.output, outcome.pointer.is_some()),
+            Err(_) => (candidate, false),
+        };
     let _ = stats::record_run_to_path(
         &stats::default_stats_path(),
         cmd_name,
@@ -306,11 +325,17 @@ fn run_filter_proxy(filter: &filters::CompiledFilter, cmd_name: &str, args: &[St
         final_bytes.len(),
         spilled,
     );
-    if let Err(e) = io::stdout().write_all(&final_bytes)
+    if !exec.stdout_streamed
+        && let Err(e) = io::stdout().write_all(&final_bytes)
         && e.kind() != io::ErrorKind::BrokenPipe
     {
         eprintln!("tkr: failed to write stdout: {e}");
         return 1;
+    }
+    if !exec.stderr_streamed && !raw_stderr.is_empty() && raw_stderr != raw {
+        let err_text = String::from_utf8_lossy(&raw_stderr);
+        let err_redacted = tokrim::transformer::redact::redact_secrets(&err_text);
+        let _ = io::stderr().write_all(err_redacted.as_bytes());
     }
     exit_code_from_status(exec.status)
 }
@@ -483,6 +508,7 @@ fn run_python_module_proxy(
         ) {
             dedup::DedupOutcome::Full => {}
             dedup::DedupOutcome::Unchanged { message } | dedup::DedupOutcome::Delta { message } => {
+                let message = attach_spill_pointer_if_present(message, &out_bytes, &err_bytes);
                 total_out = message.len();
                 if let Err(e) = io::stdout().write_all(message.as_bytes())
                     && e.kind() != io::ErrorKind::BrokenPipe
@@ -533,9 +559,13 @@ fn run_python_module_proxy(
 /// Wraps an allowlisted upstream command: passes through when bypassed or redirected
 /// to a regular file, and otherwise captures, compacts, and spills `stdout` (and `stderr`).
 fn run_proxy(tool: TargetTool, raw_cmd: &str, args: &[String]) -> i32 {
-    let Some(upstream) = runner::resolve_upstream_binary(raw_cmd)
-        .or_else(|| runner::find_upstream_binary(tool.as_str()))
-    else {
+    let upstream = if raw_cmd.contains(['/', '\\']) || raw_cmd != tool.as_str() {
+        runner::resolve_upstream_binary(raw_cmd)
+    } else {
+        runner::resolve_upstream_binary(raw_cmd)
+            .or_else(|| runner::find_upstream_binary(tool.as_str()))
+    };
+    let Some(upstream) = upstream else {
         eprintln!("tkr: upstream binary '{}' not found in PATH", raw_cmd);
         return 127;
     };
@@ -879,8 +909,10 @@ fn run_update(args: &[String]) -> i32 {
         return code;
     }
 
-    // Prefer the upgraded binary in place (`exe`), falling back to `$PATH` (never skipping `current_exe`).
-    let new_tkr = if runner::is_executable(&exe) {
+    // On Homebrew, the old versioned Cellar keg may still exist after upgrade; prefer `$PATH`.
+    let new_tkr = if label == "Homebrew" {
+        runner::find_upstream_binary("tkr").unwrap_or_else(|| exe.clone())
+    } else if runner::is_executable(&exe) {
         exe.clone()
     } else {
         runner::find_upstream_binary("tkr").unwrap_or(exe)

@@ -16,6 +16,22 @@ use crate::runner::HOOK_ENV;
 pub(crate) mod lexer;
 pub mod permissions;
 
+fn emit_fail_open_hook_json(target: &str) {
+    match target {
+        "antigravity" | "gemini" => println!("{{\"decision\":\"allow\"}}"),
+        "agy-post"
+        | "post-antigravity"
+        | "agy-post-invalidate"
+        | "opencode"
+        | "pi"
+        | "session-start" => println!("{{}}"),
+        "cursor" => println!("{{\"permission\":\"allow\"}}"),
+        "copilot" => println!("{{}}"),
+        "cline" => println!("{{\"cancel\":false}}"),
+        _ => {}
+    }
+}
+
 /// Runs `tkr hook <antigravity|claude|cursor|codex|gemini|copilot|cline>`, reading a
 /// `PreToolUse` / `BeforeTool` / `beforeShellExecution` JSON payload from `stdin` and
 /// emitting a rewrite JSON decision on `stdout` when applicable.
@@ -29,25 +45,12 @@ pub fn run_hook(args: &[String]) -> i32 {
 
     let mut input = String::new();
     if io::stdin().read_to_string(&mut input).is_err() {
+        emit_fail_open_hook_json(target);
         return 0;
     }
 
     let Ok(val) = serde_json::from_str::<Value>(&input) else {
-        match target {
-            "antigravity" | "gemini" => println!("{{\"decision\":\"allow\"}}"),
-            "agy-post"
-            | "post-antigravity"
-            | "agy-post-invalidate"
-            | "opencode"
-            | "pi"
-            | "session-start" => {
-                println!("{{}}")
-            }
-            "cursor" => println!("{{\"permission\":\"allow\"}}"),
-            "copilot" => println!("{{}}"),
-            "cline" => println!("{{\"cancel\":false}}"),
-            _ => {}
-        }
+        emit_fail_open_hook_json(target);
         return 0;
     };
 

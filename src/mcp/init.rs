@@ -153,7 +153,13 @@ pub fn is_mcp_configured(home: &Path, agent: McpAgent) -> bool {
     let Ok(raw) = fs::read_to_string(&path) else {
         return false;
     };
-    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+    let parsed = if agent == McpAgent::Zed {
+        let cleaned = strip_jsonc_comments_and_trailing_commas(&raw);
+        serde_json::from_str::<Value>(&cleaned)
+    } else {
+        serde_json::from_str::<Value>(&raw)
+    };
+    let Ok(val) = parsed else {
         return false;
     };
     val.get(agent.servers_key())

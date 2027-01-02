@@ -297,6 +297,12 @@ pub fn run_init(args: &[String]) -> i32 {
                     }
                 }
                 for rel in [AGY_GEMINI_REL_PATH, AGY_LEGACY_REL_PATH] {
+                    if rel == AGY_GEMINI_REL_PATH
+                        && AgentTarget::GeminiCli.is_detected(&home)
+                        && !targets.contains(&AgentTarget::GeminiCli)
+                    {
+                        continue;
+                    }
                     let legacy = home.join(rel);
                     if legacy.exists() {
                         match remove_tagged_rules_from_file(&legacy, dry_run) {

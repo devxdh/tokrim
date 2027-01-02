@@ -118,7 +118,7 @@ fn compact_cargo(input: &str, subcmd: Option<&str>) -> String {
             continue;
         }
         if let Some((passed, ignored, filtered)) = parse_ok_test_result(trimmed) {
-            if passed > 0 || ignored > 0 {
+            if passed > 0 || ignored > 0 || filtered > 0 {
                 ok_suites.push((current_suite_label.take(), passed, ignored, filtered));
             } else {
                 current_suite_label = None;

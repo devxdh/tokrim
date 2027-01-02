@@ -388,7 +388,6 @@ pub fn parse_invocation(argv: &[String]) -> Option<(TargetTool, Vec<String>)> {
 pub struct PythonModule {
     pub module: &'static str,
     pub pipeline: Pipeline,
-    pub dual_stream: bool,
 }
 
 /// Returns `true` when `name` refers to a `python` or `python3` executable.
@@ -429,22 +428,18 @@ pub fn python_module_invocation<'a>(
         "pytest" => PythonModule {
             module: "pytest",
             pipeline: Pipeline::Pytest,
-            dual_stream: true,
         },
         "mypy" => PythonModule {
             module: "mypy",
             pipeline: Pipeline::PyTool,
-            dual_stream: true,
         },
         "ruff" => PythonModule {
             module: "ruff",
             pipeline: Pipeline::PyTool,
-            dual_stream: true,
         },
         "unittest" => PythonModule {
             module: "unittest",
             pipeline: Pipeline::PyTool,
-            dual_stream: true,
         },
         _ => return None,
     };
@@ -947,7 +942,10 @@ pub fn select_pipeline(tool: TargetTool, args: &[String], payload: &[u8]) -> Pip
         TargetTool::Curl | TargetTool::Wget => {
             let body = strip_http_headers_if_present(payload);
             let trimmed = trim_ascii_start(body);
-            if trimmed.starts_with(b"{") || trimmed.starts_with(b"[") {
+            if trimmed.starts_with(b"{")
+                || (trimmed.starts_with(b"[")
+                    && serde_json::from_slice::<serde_json::Value>(trimmed).is_ok())
+            {
                 let profile = if args.iter().any(|a| a.contains("api.github.com")) {
                     JsonProfile::GitHub
                 } else if args.iter().any(|a| a.contains("/api/v4/")) {
@@ -1015,9 +1013,7 @@ pub fn sniff_pipe_pipeline(args: &[String], payload: &[u8]) -> Pipeline {
                 trimmed[1],
                 b'{' | b'[' | b'"' | b']' | b' ' | b'\n' | b'\r' | b'\t' | b'0'..=b'9'
             ))
-        && !(trimmed.len() >= 6
-            && trimmed[1..5].iter().all(|c| c.is_ascii_digit())
-            && trimmed[5] == b'-');
+        && serde_json::from_slice::<serde_json::Value>(trimmed).is_ok();
     if trimmed.starts_with(b"{") || is_json_array_like {
         return Pipeline::Json(JsonProfile::Generic);
     }

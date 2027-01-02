@@ -33,13 +33,34 @@ pub fn is_sensitive_filename(path: &str) -> bool {
         || name.starts_with(".env.")
         || matches!(
             name.as_str(),
-            "id_rsa" | "id_ed25519" | "id_ecdsa" | "credentials.json" | ".npmrc" | ".pypirc"
+            "id_rsa"
+                | "id_dsa"
+                | "id_ed25519"
+                | "id_ed25519_sk"
+                | "id_ecdsa"
+                | "credentials.json"
+                | ".npmrc"
+                | ".pypirc"
+                | ".netrc"
+                | ".git-credentials"
+                | ".pgpass"
+                | ".htpasswd"
+                | ".dockercfg"
+                | "kubeconfig"
+                | "secrets.json"
+                | "secrets.yaml"
+                | "secrets.yml"
+                | "terraform.tfstate"
         )
+        || (name.starts_with("service-account") && name.ends_with(".json"))
         || name.ends_with(".pem")
         || name.ends_with(".key")
         || name.ends_with(".p12")
         || name.ends_with(".pfx")
         || name.ends_with(".jks")
+        || name.ends_with(".ppk")
+        || name.ends_with(".keystore")
+        || name.ends_with(".tfvars")
 }
 
 /// Redacts high-confidence secrets and PEM private-key blocks from `input` when enabled.
@@ -70,6 +91,7 @@ pub fn redact_secrets_always(input: &str) -> Cow<'_, str> {
 fn might_contain_secret(s: &str) -> bool {
     const TRIGGERS: &[&str] = &[
         "PRIVATE KEY-----",
+        "PRIVATE KEY BLOCK-----",
         "ghp_",
         "gho_",
         "ghu_",
@@ -80,6 +102,12 @@ fn might_contain_secret(s: &str) -> bool {
         "sk-ant-",
         "sk-proj-",
         "sk-svcacct-",
+        "sk_live_",
+        "rk_live_",
+        "hf_",
+        "pypi-",
+        "dop_v1_",
+        "shpat_",
         "AKIA",
         "ASIA",
         "ABIA",
@@ -90,6 +118,7 @@ fn might_contain_secret(s: &str) -> bool {
         "xoxa-",
         "xoxr-",
         "xoxs-",
+        "xapp-",
         "npm_",
     ];
     TRIGGERS.iter().any(|t| s.contains(t))
@@ -101,7 +130,7 @@ fn might_contain_secret(s: &str) -> bool {
 /// Replaces `-----BEGIN ... PRIVATE KEY----- ... -----END ... PRIVATE KEY-----` blocks
 /// with `[REDACTED:PRIVATE_KEY]`.
 fn redact_pem_blocks(input: &str) -> Cow<'_, str> {
-    if !input.contains("PRIVATE KEY-----") {
+    if !input.contains("PRIVATE KEY-----") && !input.contains("PRIVATE KEY BLOCK-----") {
         return Cow::Borrowed(input);
     }
     let mut out = String::with_capacity(input.len());
@@ -114,7 +143,7 @@ fn redact_pem_blocks(input: &str) -> Cow<'_, str> {
             break;
         };
         let label = &rest[label_start..label_start + close_rel];
-        if !label.ends_with("PRIVATE KEY")
+        if !(label.ends_with("PRIVATE KEY") || label.ends_with("PRIVATE KEY BLOCK"))
             || !label
                 .bytes()
                 .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b' ')
@@ -420,6 +449,69 @@ const TOKEN_RULES: &[TokenRule] = &[
         allow_underscore: false,
         uppercase_alnum_only: false,
     },
+    TokenRule {
+        prefix: "xapp-",
+        min_total_len: 40,
+        exact_total_len: None,
+        tag: "[REDACTED:SLACK_TOKEN]",
+        allow_dash: true,
+        allow_underscore: false,
+        uppercase_alnum_only: false,
+    },
+    TokenRule {
+        prefix: "hf_",
+        min_total_len: 30,
+        exact_total_len: None,
+        tag: "[REDACTED:HF_TOKEN]",
+        allow_dash: false,
+        allow_underscore: false,
+        uppercase_alnum_only: false,
+    },
+    TokenRule {
+        prefix: "pypi-",
+        min_total_len: 40,
+        exact_total_len: None,
+        tag: "[REDACTED:PYPI_TOKEN]",
+        allow_dash: true,
+        allow_underscore: true,
+        uppercase_alnum_only: false,
+    },
+    TokenRule {
+        prefix: "dop_v1_",
+        min_total_len: 40,
+        exact_total_len: None,
+        tag: "[REDACTED:DO_TOKEN]",
+        allow_dash: false,
+        allow_underscore: false,
+        uppercase_alnum_only: false,
+    },
+    TokenRule {
+        prefix: "shpat_",
+        min_total_len: 32,
+        exact_total_len: None,
+        tag: "[REDACTED:SHOPIFY_TOKEN]",
+        allow_dash: false,
+        allow_underscore: false,
+        uppercase_alnum_only: false,
+    },
+    TokenRule {
+        prefix: "sk_live_",
+        min_total_len: 32,
+        exact_total_len: None,
+        tag: "[REDACTED:STRIPE_KEY]",
+        allow_dash: false,
+        allow_underscore: true,
+        uppercase_alnum_only: false,
+    },
+    TokenRule {
+        prefix: "rk_live_",
+        min_total_len: 32,
+        exact_total_len: None,
+        tag: "[REDACTED:STRIPE_KEY]",
+        allow_dash: false,
+        allow_underscore: true,
+        uppercase_alnum_only: false,
+    },
 ];
 
 fn is_boundary_before(bytes: &[u8], pos: usize) -> bool {
@@ -444,36 +536,56 @@ fn is_bearer_token_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'+' | b'/' | b'=')
 }
 
-/// Returns true when a matched secret looks like a documented placeholder or unit-test fixture
-/// (e.g. AWS's `AKIAIOSFODNN7EXAMPLE`, `sk-test-dummy-...`, `your_api_key_...`, `xxxxxxxx...`).
-///
-/// Why: SWE-bench / SkillsBench suites and docs often assert exact literal fixture keys; skipping
-/// obvious synthetic placeholders avoids corrupting test expectations while keeping real secrets masked.
+/// Returns true only for exact well-known documentation literals or clear dummy fixtures.
 fn is_synthetic_placeholder(tok: &str) -> bool {
-    if tok.eq_ignore_ascii_case("AKIAIOSFODNN7EXAMPLE") {
+    if tok.eq_ignore_ascii_case("AKIAIOSFODNN7EXAMPLE")
+        || tok.eq_ignore_ascii_case("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
+    {
         return true;
     }
-    let lower = tok.to_ascii_lowercase();
-    const MARKERS: &[&str] = &[
-        "example",
-        "dummy",
-        "placeholder",
-        "fake_key",
-        "fake-key",
-        "fake_token",
-        "fake-token",
-        "your_api_key",
-        "your-api-key",
-        "your_token",
-        "your-token",
-        "test_key",
-        "test-key",
-        "test_token",
-        "test-token",
-        "xxxxxxxx",
-        "00000000",
-    ];
-    MARKERS.iter().any(|m| lower.contains(m))
+    // Only exempt clear placeholder tokens made of repeated characters (e.g. `sk-xxxxxxxxxxxx`)
+    // or starting with obvious doc markers, never arbitrary high-entropy secrets containing `example`.
+    let full_lower = tok.to_ascii_lowercase();
+    if full_lower.starts_with("your_api_key")
+        || full_lower.starts_with("your-api-key")
+        || full_lower.starts_with("your_token")
+        || full_lower.starts_with("your-token")
+        || full_lower.starts_with("sk-proj-dummy-")
+        || full_lower.starts_with("sk-test-dummy-")
+        || full_lower.starts_with("sk-ant-dummy-")
+        || full_lower.starts_with("ghp_placeholder_")
+        || full_lower.starts_with("ghp_dummy_")
+    {
+        return true;
+    }
+    let body = tok
+        .split_once('_')
+        .or_else(|| tok.split_once('-'))
+        .map_or(tok, |(_, rest)| rest);
+    if body.len() >= 8 {
+        let first = body.as_bytes()[0];
+        if (first == b'0' || first.eq_ignore_ascii_case(&b'x'))
+            && body.bytes().all(|b| b == first || b == b'-' || b == b'_')
+        {
+            return true;
+        }
+    }
+    let lower = body.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "placeholder"
+            | "your_api_key"
+            | "your-api-key"
+            | "your_token"
+            | "your-token"
+            | "your-token-here"
+            | "your_token_here"
+    ) || lower.starts_with("placeholder_")
+        || lower.starts_with("placeholder-")
+        || lower.starts_with("fake_key_")
+        || lower.starts_with("fake-key-")
+        || lower.starts_with("fake_token_")
+        || lower.starts_with("fake-token-")
 }
 
 /// Scans `input` in a single UTF-8-safe pass, masking matched vendor tokens and

@@ -138,6 +138,13 @@ pub(super) fn apply_agy_plugin_rules(
 /// preserving existing Unix file permissions (e.g. `0600`) when replacing a file.
 pub(crate) fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
+    // Preserve dotfiles managed via symlinks (chezmoi, stow, nix) by writing through the target.
+    let target = if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    };
+    let path = target.as_path();
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {

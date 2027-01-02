@@ -407,72 +407,75 @@ fn budget_large_diff_chunks(input: &str, target_bytes: usize) -> String {
         return input.to_string();
     }
 
-    let current_len = |pre: &str, cs: &[(Option<String>, String)]| -> usize {
-        pre.len() + cs.iter().map(|(_, s)| s.len()).sum::<usize>()
-    };
+    let mut total_len = preamble.len() + chunks.iter().map(|(_, s)| s.len()).sum::<usize>();
 
     // Pass 1: docs, changelogs, and fixtures.
-    for idx in 0..chunks.len() {
-        if current_len(&preamble, &chunks) <= target_bytes {
+    for (path, body) in &mut chunks {
+        if total_len <= target_bytes {
             break;
         }
-        let is_low_prio = chunks[idx]
-            .0
-            .as_deref()
-            .is_some_and(is_low_priority_diff_path);
-        if is_low_prio && chunks[idx].1.lines().count() > 20 {
-            let label = chunks[idx].0.as_deref().unwrap_or("file").to_string();
-            chunks[idx].1 = cap_diff_chunk(&chunks[idx].1, &label, 8, 4);
+        let is_low_prio = path.as_deref().is_some_and(is_low_priority_diff_path);
+        if is_low_prio && body.lines().count() > 20 {
+            let label = path.as_deref().unwrap_or("file").to_string();
+            let old_len = body.len();
+            *body = cap_diff_chunk(body, &label, 8, 4);
+            total_len = total_len - old_len + body.len();
         }
     }
 
     // Pass 2: large pure-addition chunks.
-    if current_len(&preamble, &chunks) > target_bytes {
-        for idx in 0..chunks.len() {
-            if current_len(&preamble, &chunks) <= target_bytes {
+    if total_len > target_bytes {
+        for (path, body) in &mut chunks {
+            if total_len <= target_bytes {
                 break;
             }
-            let (adds, dels) = count_chunk_delta(&chunks[idx].1);
-            if adds > 0 && dels == 0 && chunks[idx].1.lines().count() > 30 {
-                let label = chunks[idx].0.as_deref().unwrap_or("file").to_string();
-                chunks[idx].1 = cap_diff_chunk(&chunks[idx].1, &label, 12, 4);
+            let (adds, dels) = count_chunk_delta(body);
+            if adds > 0 && dels == 0 && body.lines().count() > 30 {
+                let label = path.as_deref().unwrap_or("file").to_string();
+                let old_len = body.len();
+                *body = cap_diff_chunk(body, &label, 12, 4);
+                total_len = total_len - old_len + body.len();
             }
         }
     }
 
     // Pass 3: any remaining oversized chunk (> 32 lines or > 1.5 KB), largest first.
-    if current_len(&preamble, &chunks) > target_bytes {
+    if total_len > target_bytes {
         let mut order: Vec<usize> = (0..chunks.len()).collect();
         order.sort_by_key(|&i| std::cmp::Reverse(chunks[i].1.len()));
         for idx in order {
-            if current_len(&preamble, &chunks) <= target_bytes {
+            if total_len <= target_bytes {
                 break;
             }
             let (ref path, ref mut body) = chunks[idx];
             if body.lines().count() > 22 || body.len() > 1_536 {
+                let old_len = body.len();
                 *body = cap_diff_chunk(body, path.as_deref().unwrap_or("file"), 12, 4);
+                total_len = total_len - old_len + body.len();
             }
         }
     }
 
     // Pass 4a: tight convergence on largest remaining chunks (down to 6 head + 2 tail lines).
-    if current_len(&preamble, &chunks) > target_bytes {
+    if total_len > target_bytes {
         let mut order: Vec<usize> = (0..chunks.len()).collect();
         order.sort_by_key(|&i| std::cmp::Reverse(chunks[i].1.len()));
         for idx in order {
-            if current_len(&preamble, &chunks) <= target_bytes {
+            if total_len <= target_bytes {
                 break;
             }
             let (ref path, ref mut body) = chunks[idx];
             if body.lines().count() > 10 || body.len() > 768 {
+                let old_len = body.len();
                 *body = cap_diff_chunk(body, path.as_deref().unwrap_or("file"), 6, 2);
+                total_len = total_len - old_len + body.len();
             }
         }
     }
 
     // Pass 4b: hard byte ceiling for massive 30+ file commits — collapse lowest-priority
     // then largest chunks to one-line summaries so the diff never overflows the host cap.
-    if current_len(&preamble, &chunks) > target_bytes {
+    if total_len > target_bytes {
         let mut order: Vec<usize> = (0..chunks.len()).collect();
         order.sort_by_key(|&i| {
             let low = chunks[i]
@@ -482,7 +485,7 @@ fn budget_large_diff_chunks(input: &str, target_bytes: usize) -> String {
             (!low, std::cmp::Reverse(chunks[i].1.len()))
         });
         for idx in order {
-            if current_len(&preamble, &chunks) <= target_bytes {
+            if total_len <= target_bytes {
                 break;
             }
             let (ref path, ref mut body) = chunks[idx];
@@ -490,9 +493,11 @@ fn budget_large_diff_chunks(input: &str, target_bytes: usize) -> String {
                 let label = path.as_deref().unwrap_or("file");
                 let (adds, dels) = count_chunk_delta(body);
                 let line_count = body.lines().count();
+                let old_len = body.len();
                 *body = format!(
                     "[tkr: omitted large diff {label} (+{adds}/-{dels}, {line_count} lines) | grep/read raw]\n"
                 );
+                total_len = total_len - old_len + body.len();
             }
         }
     }

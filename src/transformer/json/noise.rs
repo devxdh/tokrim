@@ -11,6 +11,8 @@ pub(super) fn compact_value(val: &mut Value, profile: JsonProfile) {
             // Move out and rebuild in-place instead of cloning every key into a temporary Vec.
             let old = std::mem::take(map);
             let has_html_url = profile == JsonProfile::GitHub && old.contains_key("html_url");
+            let is_gitlab_resolvable = profile == JsonProfile::GitLab
+                && old.get("resolvable").and_then(Value::as_bool) == Some(true);
             for (key, mut child) in old {
                 if has_html_url && key == "url" {
                     continue;
@@ -104,7 +106,10 @@ pub(super) fn compact_value(val: &mut Value, profile: JsonProfile) {
                 if profile == JsonProfile::GitHub && is_github_default_noise(&key, &child) {
                     continue;
                 }
-                if profile == JsonProfile::GitLab && is_gitlab_default_noise(&key, &child) {
+                if profile == JsonProfile::GitLab
+                    && !(is_gitlab_resolvable && key == "resolved")
+                    && is_gitlab_default_noise(&key, &child)
+                {
                     continue;
                 }
                 if profile == JsonProfile::Docker && is_docker_default_noise(&key, &child) {

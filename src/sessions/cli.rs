@@ -583,6 +583,7 @@ pub fn run_handoff(args: &[String]) -> i32 {
 }
 
 fn select_session_for_cwd<'a>(sessions: &'a [SessionMeta], cwd: &Path) -> &'a SessionMeta {
+    let canon_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     sessions
         .iter()
         .filter_map(|s| {
@@ -590,9 +591,10 @@ fn select_session_for_cwd<'a>(sessions: &'a [SessionMeta], cwd: &Path) -> &'a Se
                 return None;
             }
             let dir = Path::new(&s.directory);
+            let canon_dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
             // Match exact directory or nearest ancestor repo (never `/app` against `/app2`).
-            if cwd == dir || cwd.starts_with(dir) {
-                Some((dir.as_os_str().len(), s.updated_unix_s, s))
+            if canon_cwd == canon_dir || canon_cwd.starts_with(&canon_dir) {
+                Some((canon_dir.as_os_str().len(), s.updated_unix_s, s))
             } else {
                 None
             }

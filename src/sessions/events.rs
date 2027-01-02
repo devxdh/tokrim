@@ -481,16 +481,17 @@ fn parse_showing_lines_span(line: &str) -> Option<usize> {
 }
 
 pub(super) fn is_raw_recall_call(cmd: Option<&str>, target: Option<&str>) -> bool {
-    if let Some(t) = target
-        && t.contains("tokrim/")
-        && t.ends_with(".raw")
-    {
-        return true;
+    if let Some(t) = target {
+        let norm = t.replace('\\', "/");
+        if norm.contains("tokrim/") && norm.ends_with(".raw") {
+            return true;
+        }
     }
-    if let Some(c) = cmd
-        && ((c.contains("tokrim/") && c.contains(".raw")) || c.contains("tkr recall "))
-    {
-        return true;
+    if let Some(c) = cmd {
+        let norm = c.replace('\\', "/");
+        if (norm.contains("tokrim/") && norm.contains(".raw")) || norm.contains("tkr recall ") {
+            return true;
+        }
     }
     false
 }

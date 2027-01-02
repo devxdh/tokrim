@@ -161,10 +161,10 @@ pub(in crate::router) fn gcloud_should_bypass(args: &[String]) -> bool {
             "delete" | "create" | "update" | "set" | "remove" | "rm" | "cp" | "mv" | "deploy"
         )
     });
-    let has_readonly_verb = positionals
-        .iter()
-        .any(|p| matches!(*p, "list" | "describe" | "get-value"));
-    !(has_json && has_readonly_verb && !has_mutating)
+    let is_readonly_verb = positionals
+        .last()
+        .is_some_and(|p| matches!(*p, "list" | "describe" | "get-value"));
+    !(has_json && is_readonly_verb && !has_mutating)
 }
 
 /// Returns true when `az` should bypass compaction — only read-only `list`/`show` invocations
@@ -219,8 +219,10 @@ pub(in crate::router) fn az_should_bypass(args: &[String]) -> bool {
             "delete" | "create" | "update" | "set" | "remove" | "start" | "stop" | "restart"
         )
     });
-    let has_readonly_verb = positionals.iter().any(|p| matches!(*p, "list" | "show"));
-    !has_readonly_verb || has_mutating
+    let is_readonly_verb = positionals
+        .last()
+        .is_some_and(|p| matches!(*p, "list" | "show"));
+    !is_readonly_verb || has_mutating
 }
 
 /// Returns true when `mvn`/`mvnw` should bypass compaction.

@@ -50,11 +50,20 @@ try {
     if (Test-Path $OldBin) {
         Remove-Item -Path $OldBin -Force -ErrorAction SilentlyContinue
     }
+    $MovedOld = $false
     if (Test-Path $InstalledBin) {
         # Rename running binary aside before copying so `tkr update` succeeds on Windows.
         Move-Item -Path $InstalledBin -Destination $OldBin -Force
+        $MovedOld = $true
     }
-    Copy-Item -Path (Join-Path $TmpDir $BinName) -Destination $InstalledBin -Force
+    try {
+        Copy-Item -Path (Join-Path $TmpDir $BinName) -Destination $InstalledBin -Force
+    } catch {
+        if ($MovedOld -and (Test-Path $OldBin)) {
+            Move-Item -Path $OldBin -Destination $InstalledBin -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    }
     if (Test-Path $OldBin) {
         Remove-Item -Path $OldBin -Force -ErrorAction SilentlyContinue
     }
@@ -64,20 +73,32 @@ try {
     $NormInstall = $InstallDir.TrimEnd('\')
     $PathEntries = $UserPath -split ';' | ForEach-Object { $_.TrimEnd('\') }
     if ($PathEntries -notcontains $NormInstall) {
-        $NewPath = if ($UserPath) { "$UserPath;$InstallDir" } else { $InstallDir }
-        [Environment]::SetEnvironmentVariable('Path', $NewPath, 'User')
+        $TrimmedUserPath = $UserPath.TrimEnd(';')
+        $NewPath = if ($TrimmedUserPath) { "$TrimmedUserPath;$InstallDir" } else { $InstallDir }
+        $RegKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+        if ($RegKey) {
+            $RegKey.SetValue('Path', $NewPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+            $RegKey.Close()
+        } else {
+            [Environment]::SetEnvironmentVariable('Path', $NewPath, 'User')
+        }
         Write-Host "Added $InstallDir to your User PATH (restart your shell to pick it up)."
     }
 
     Write-Host "Installed $BinName to $InstalledBin"
 
     # Install user-level PowerShell Tab completions only (agent configs stay opt-in via `tkr init`).
-    try {
-        $PrevEap = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        & $InstalledBin completions --install powershell 2>$null | Out-Null
-    } catch {} finally {
-        $ErrorActionPreference = $PrevEap
+    if ($env:TOKRIM_NO_COMPLETIONS -ne '1') {
+        try {
+            $PrevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $PrevProfile = $env:PROFILE
+            $env:PROFILE = $PROFILE
+            & $InstalledBin completions --install powershell 2>$null | Out-Null
+            $env:PROFILE = $PrevProfile
+        } catch {} finally {
+            $ErrorActionPreference = $PrevEap
+        }
     }
 
     if ($env:TOKRIM_INIT -eq '1') {

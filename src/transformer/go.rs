@@ -149,7 +149,7 @@ fn compact_go(input: &str) -> String {
             continue;
         }
 
-        if is_pkg_boundary(trimmed) {
+        if !line.starts_with(' ') && !line.starts_with('\t') && is_pkg_boundary(trimmed) {
             // Flush any unfinished test buffers (e.g. panic without `--- FAIL:`).
             for name in test_order.drain(..) {
                 if let Some(buf) = test_bufs.remove(&name)

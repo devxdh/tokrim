@@ -501,7 +501,10 @@ pub(super) fn apply_plugin_openclaw(home: &Path, dry_run: bool) -> io::Result<In
 
 pub(super) fn apply_hook_cline(home: &Path, dry_run: bool) -> io::Result<InitOutcome> {
     let hook_path = home.join(CLINE_HOOK_REL_PATH);
-    let cmd = resolve_tkr_hook_command("cline");
+    let bin = resolve_tkr_binary_path();
+    // Always use forward slashes / POSIX escaping inside `#!/bin/sh` so Windows Git Bash keeps paths intact.
+    let posix_bin = bin.replace('\\', "/");
+    let cmd = format_hook_command(&posix_bin, "cline", false);
     let desired = format!("#!/bin/sh\n{CLINE_HOOK_MARKER}\nexec {cmd}\n");
 
     if hook_path.exists() {

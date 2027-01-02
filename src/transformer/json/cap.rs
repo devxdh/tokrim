@@ -124,7 +124,7 @@ pub(super) fn shrink_longest_string(
     }
     let omitted = tail_start.saturating_sub(head_end);
     let trimmed = format!(
-        "{}\n... [tkr: {omitted} chars omitted] ...\n{}",
+        "{}\n... [tkr: {omitted} bytes omitted] ...\n{}",
         &s[..head_end],
         &s[tail_start..]
     );

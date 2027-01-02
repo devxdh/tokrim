@@ -109,20 +109,23 @@ fn compact_ruff(input: &str) -> String {
     }
 
     // Group findings by file (preserving first-seen order), then by (code, fixable).
-    let mut files: Vec<String> = Vec::new();
+    let mut file_order: Vec<String> = Vec::new();
+    let mut by_file: std::collections::HashMap<&str, Vec<&RuffFinding>> =
+        std::collections::HashMap::new();
     for f in &findings {
-        if !files.iter().any(|x| x == &f.file) {
-            files.push(f.file.clone());
-        }
+        let entry = by_file.entry(f.file.as_str()).or_insert_with(|| {
+            file_order.push(f.file.clone());
+            Vec::new()
+        });
+        entry.push(f);
     }
 
     let mut out = String::with_capacity(input.len() / 4);
-    for file in &files {
+    for file in &file_order {
         out.push_str(file);
         out.push_str(":\n");
 
-        let file_findings: Vec<&RuffFinding> =
-            findings.iter().filter(|f| &f.file == file).collect();
+        let file_findings = by_file.get(file.as_str()).map(Vec::as_slice).unwrap_or(&[]);
         let mut groups: Vec<(&str, bool, Vec<&RuffFinding>)> = Vec::new();
         for f in file_findings {
             if let Some(g) = groups

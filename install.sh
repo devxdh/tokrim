@@ -60,7 +60,7 @@ verify_sha256() {
   local sums_file="$2"
   local expected actual
 
-  expected="$(awk -v f="$(basename "$file")" '$2 == f { print $1 }' "$sums_file")"
+  expected="$(tr -d '\r' < "$sums_file" | awk -v f="$(basename "$file")" '{ name = $2; sub(/^\*/, "", name); if (name == f) print $1 }')"
   if [ -z "$expected" ]; then
     echo "Checksum entry for $(basename "$file") not found in SHA256SUMS.txt" >&2
     exit 1
@@ -89,6 +89,10 @@ main() {
   if [ "$VERSION" = "latest" ]; then
     base_url="https://github.com/${REPO}/releases/latest/download"
   else
+    case "$VERSION" in
+      v*) ;;
+      *) VERSION="v${VERSION}" ;;
+    esac
     base_url="https://github.com/${REPO}/releases/download/${VERSION}"
   fi
 

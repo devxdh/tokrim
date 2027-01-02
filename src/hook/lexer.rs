@@ -507,6 +507,7 @@ pub(crate) fn tokenize_words(input: &str) -> Option<Vec<String>> {
                 in_double = !in_double;
                 in_token = true;
             }
+            '#' if !in_single && !in_double && !in_token => break,
             c if c.is_whitespace() && !in_single && !in_double => {
                 if in_token {
                     words.push(std::mem::take(&mut cur));

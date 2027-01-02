@@ -229,7 +229,7 @@ pub fn run_discover(args: &[String]) -> i32 {
         "{}tkr discover{} (last {days}d · {} session file(s) scanned, read-only)\n",
         p.bold, p.reset, report.files_scanned
     );
-    if report.total_commands == 0 {
+    if report.total_commands == 0 && replay.is_none() {
         println!("No shell commands found in local session logs.");
         return 0;
     }
