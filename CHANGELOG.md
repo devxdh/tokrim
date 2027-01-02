@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.41.0](https://github.com/devxdh/tokrim/compare/v1.40.0...v1.41.0) (2027-01-02)
+
+
+### Features
+
+* **undo:** add shell-edit undo, retry breaker, and session-start learned rules ([#221](https://github.com/devxdh/tokrim/issues/221)) ([a5ee14a](https://github.com/devxdh/tokrim/commit/a5ee14a18ced93e051aed8faf3734c5076298281))
+
 ## [1.40.0](https://github.com/devxdh/tokrim/compare/v1.39.2...v1.40.0) (2027-01-02)
 
 
