@@ -165,3 +165,19 @@ pub fn alpha() -> i32 {
     assert_eq!(build.line, 2);
     assert_eq!(build.end_line, 4);
 }
+
+#[test]
+fn outline_ignores_braces_in_multiline_comments() {
+    let source = "pub fn f() {\n    /*\n    }\n    */\n    println!(\"ok\");\n}\n";
+    let mut symbols = extract_symbols("rs", source);
+    tokrim::outline::compute_end_lines("rs", source, &mut symbols);
+    assert_eq!(symbols[0].end_line, 6);
+}
+
+#[test]
+fn outline_resumes_after_nested_rust_comments() {
+    let source = "fn f() {\n    /* outer\n    /* inner */ }\n    */ }\nfn g() {}\n";
+    let mut symbols = extract_symbols("rs", source);
+    tokrim::outline::compute_end_lines("rs", source, &mut symbols);
+    assert_eq!(symbols[0].end_line, 4);
+}

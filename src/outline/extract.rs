@@ -552,6 +552,7 @@ pub fn compute_end_lines(ext: &str, content: &str, syms: &mut [SymbolEntry]) {
             for sym in syms.iter_mut() {
                 let start_idx = sym.line.saturating_sub(1);
                 let mut depth: i32 = 0;
+                let mut comment_depth = 0;
                 let mut saw_open = false;
                 let mut end = sym.line;
                 for (i, line) in lines.iter().enumerate().skip(start_idx) {
@@ -578,8 +579,13 @@ pub fn compute_end_lines(ext: &str, content: &str, syms: &mut [SymbolEntry]) {
                     } else {
                         (b'{', b'}', line)
                     };
-                    let (delta, opened) =
-                        scan_delimiters_ignoring_literals(scan, open_ch, close_ch);
+                    let (delta, opened) = scan_delimiters_ignoring_literals(
+                        scan,
+                        open_ch,
+                        close_ch,
+                        &mut comment_depth,
+                        ext == "rs",
+                    );
                     if opened {
                         saw_open = true;
                     }
@@ -603,19 +609,29 @@ pub fn compute_end_lines(ext: &str, content: &str, syms: &mut [SymbolEntry]) {
 /// Counts `open_ch` (+1) and `close_ch` (-1) on a single source line while skipping
 /// double/single-quoted literals and `//` / `/* ... */` comments so `{`/`}` inside
 /// strings or char literals (e.g. `starts_with('{')`) never break end-line detection.
-fn scan_delimiters_ignoring_literals(line: &str, open_ch: u8, close_ch: u8) -> (i32, bool) {
+fn scan_delimiters_ignoring_literals(
+    line: &str,
+    open_ch: u8,
+    close_ch: u8,
+    comment_depth: &mut usize,
+    nested_comments: bool,
+) -> (i32, bool) {
     let bytes = line.as_bytes();
     let mut i = 0usize;
     let mut delta = 0i32;
     let mut saw_open = false;
     let mut in_str: Option<u8> = None;
-    let mut in_block_comment = false;
 
     while i < bytes.len() {
         let b = bytes[i];
-        if in_block_comment {
+        if *comment_depth > 0 {
+            if nested_comments && bytes[i..].starts_with(b"/*") {
+                *comment_depth += 1;
+                i += 2;
+                continue;
+            }
             if b == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                in_block_comment = false;
+                *comment_depth -= 1;
                 i += 2;
                 continue;
             }
@@ -637,7 +653,7 @@ fn scan_delimiters_ignoring_literals(line: &str, open_ch: u8, close_ch: u8) -> (
             break;
         }
         if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            in_block_comment = true;
+            *comment_depth = 1;
             i += 2;
             continue;
         }
