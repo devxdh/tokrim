@@ -18,6 +18,7 @@
   <a href="#is-tkr-for-you">Is it for you?</a> &bull;
   <a href="#install">Install</a> &bull;
   <a href="#standalone-tools">Tools</a> &bull;
+  <a href="./docs/README.md">Docs</a> &bull;
   <a href="#benchmarks">Benchmarks</a> &bull;
   <a href="#supported-tools">Supported</a> &bull;
   <a href="#questions">FAQ</a> &bull;
@@ -46,6 +47,8 @@ You don't need to configure everything at once. Start with the one problem that 
 | **Paste code into Claude / ChatGPT / Gemini web** | `tkr pack src --budget 8k --copy` | Bundles target files in full + neighbor outlines (never chops functions in half), skips `.env`/keys, and scrubs secrets. |
 | **Want to stop leaking secrets from pipes** | `git diff \| tkr redact --stats` | Strips API keys, GitHub/Slack/AWS tokens, PEM keys, and Bearer headers (add `--check` to fail CI). |
 | **Wonder where your tokens & retries actually go** | `tkr xray --days 7` | Scans local logs read-only across 10 agents to show large reads, truncations, edit-mismatch loops, and redacted secrets. |
+| **Want to stop agents repeating the same mistakes** | `tkr learn .` | Scans past sessions for recurring errors, command swaps, and bloated or dead `AGENTS.md` paths, then prints up to 5 rules. |
+| **Want to see which turn blew up a session** | `tkr autopsy -w --html --open` | Opens a standalone, redacted dark-mode HTML waterfall with clickable error dots and retry hotspots. |
 
 Run `tkr` with no arguments anytime for the full cheat sheet split into **For You (Humans)**, **For Both**, and **For AI Agents**.
 
@@ -235,6 +238,33 @@ tkr xray --days 7 --svg --out xray.svg   # export a shareable dark-mode SVG card
 <p align="center">
   <img src="./assets/images/xray-card.png" alt="tkr xray card showing 691 local sessions across agy and opencode, 538 large reads, 1791 host truncations, 37 edit mismatch loops, 52% shell slice cut, 38 secret lines redacted, and 11 true .raw recalls." width="760">
 </p>
+
+### Turn recurring agent mistakes into short rules (`tkr learn`)
+
+Runs offline without hooks or model calls. Scans local logs across all 10 agents, balances the scan across active ones, flags `AGENTS.md` / `CLAUDE.md` bloat (`>150` lines) and dead file paths, keeps generic failure loops out of the rule block, and caps output at 5 rules by default:
+
+```bash
+tkr learn                                # scan recent sessions across all agents
+tkr learn .                              # scope to the current repo and check AGENTS.md
+tkr learn . --apply --dry-run            # preview where rules would be saved
+tkr learn . --apply                      # save pure rules to ~/.config/tokrim/learned/<repo>.md
+tkr learn . --apply --target AGENTS.md   # opt in to updating a repo file you own
+tkr learn . -c                           # copy the rule block to clipboard
+tkr learn . -p -c                        # copy a redacted prompt of receipts for your agent
+tkr learn --svg --out learn.svg          # export a dark-mode SVG card
+```
+
+### Inspect any session visually (`tkr autopsy`)
+
+Turns any session (or the highest-waste one with `--worst`) into a redacted terminal report, dark-mode SVG card, or standalone HTML file:
+
+```bash
+tkr autopsy -w --html --open              # pick the worst session and open the HTML waterfall
+tkr autopsy <id> --svg --out card.svg    # export a dark-mode SVG card
+tkr autopsy latest --copy                # copy a redacted Markdown summary for PRs or issues
+```
+
+Inside the HTML waterfall: click any red or amber dot on the burn chart to jump to that step, press `e` for the next error, press `/` to filter, and click **Copy summary** for a redacted recap.
 
 ### Pack code & scrub secrets (`tkr pack` & `tkr redact`)
 

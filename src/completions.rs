@@ -21,6 +21,14 @@ const BUILTINS: &[(&str, &str)] = &[
         "Build/copy a redacted git-anchored handoff brief",
     ),
     (
+        "learn",
+        "Mine recurring agent mistakes into AGENTS.md rules",
+    ),
+    (
+        "autopsy",
+        "Inspect a session waterfall (--worst, --html, --svg)",
+    ),
+    (
         "xray",
         "Show token, truncation, retry, and secret waste signals",
     ),
@@ -58,6 +66,8 @@ const SESSION_RESUME_FLAGS: &str = "--exec -x --help";
 const HANDOFF_FLAGS: &str =
     "--agent -a --to -t --budget -b --copy -c --write -o --launch --last --json --help";
 const XRAY_FLAGS: &str = "--days -d --agent -a --svg --out -o --json --no-color --help";
+const LEARN_FLAGS: &str = "--days -d --agent -a --repo --all --min-count --limit -n --apply --dry-run --all-rules --copy -c --prompt -p --target --svg --out -o --json --no-color --help";
+const AUTOPSY_FLAGS: &str = "--worst -w --days -d --agent -a --html --open --copy -c --svg --out -o --json --no-color --help";
 const REVIEW_FLAGS: &str = "--staged --cached --last --branch --base --strict --fail-on --max-findings --json --no-color --help";
 const AUDIT_FLAGS: &str = "--checks --with-tests --online --sample --share --out --file --rate --timeout --json --no-color --help";
 const DISCOVER_FLAGS: &str = "--days --replay --json --no-color --help";
@@ -357,7 +367,7 @@ pub fn run_complete(args: &[String]) -> i32 {
             emit_filtered(items, cur);
             return 0;
         }
-        "--write" | "-o" | "--out" | "--file" => {
+        "--write" | "-o" | "--out" | "--file" | "--target" => {
             println!("__FILES__");
             return 0;
         }
@@ -400,6 +410,20 @@ pub fn run_complete(args: &[String]) -> i32 {
                 complete_flag_list(HANDOFF_FLAGS, cur);
             } else {
                 complete_session_ids(cur);
+            }
+        }
+        "autopsy" => {
+            if cur.starts_with('-') {
+                complete_flag_list(AUTOPSY_FLAGS, cur);
+            } else {
+                complete_session_ids(cur);
+            }
+        }
+        "learn" => {
+            if cur.starts_with('-') {
+                complete_flag_list(LEARN_FLAGS, cur);
+            } else {
+                println!("__FILES__");
             }
         }
         "xray" => complete_flag_list(XRAY_FLAGS, cur),
