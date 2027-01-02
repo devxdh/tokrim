@@ -93,7 +93,7 @@ We tested `tkr` against bare commands (`raw`) and telling the agent to filter ou
 **How to read these numbers:**
 - **API cost is what matters, not raw byte cuts.** Trimming noise helps most by keeping terminal output below host truncation cliffs (`~10 KB` in Antigravity, `~24–30 KB` in Claude Code) so your agent doesn't lose errors and waste an extra retry turn.
 - **Small single runs (`runs = 1`):** On `gemini-3.1-flash-lite-preview`, `tkr` beat `prompt_only` on **7/12** tasks and lost on **5** (`p = 0.1698`).
-- **Live sessions depend on workload:** In paired Antigravity runs (`agy 1.6.4`, `k = 3`, `n = 3` tasks/bucket, directional since total USD stayed above `p = 0.05`), **shell-heavy** tasks cut est. USD **11.1–20.3%** (Gem ref) with zero extra turns (`36/36`), while **mixed file-reading** tasks sat inside baseline variance. Full writeup and limits: [devxdh.github.io/cli-token-savers](https://devxdh.github.io/cli-token-savers/).
+- **Live sessions depend on workload:** In our **canonical 3-way benchmark** on an independent production repo (`rtk-ai/rtk` @ `71ee8894`, `agy 1.6.7`, `12` tasks x `k = 3` x `3` arms = **`216` live trials** across Gemini Helium High and Low), `tkr` cut **overall post-tool fresh input -11.4%** (`p = 0.0027`, `18/24` wins), **shell-heavy est. USD -10.0% Gem (`p = 0.0108`) / -8.1% S5.6 (`p = 0.0054`)**, eliminated **100% of host truncations (`27 -> 0`, vs `rtk 14`)**, and kept **`72/72` accuracy** (vs `raw 70/72`). Mixed file-reading stayed roughly flat inside baseline variance. See [`reports/agents/`](./reports/agents/README.md) and [devxdh.github.io/cli-token-savers](https://devxdh.github.io/cli-token-savers/).
 
 ---
 
@@ -334,10 +334,15 @@ tkr stats --card --svg --rate sonnet --out tokrim-card.svg
 - **67.2% fewer total tokens than `rtk`** on the same 14 tasks, with **91.5%** smaller output and 0 cut-off outputs ([run logs](./reports/agent_eval.md)).
 <!-- END:TKR_README_AGENT_EVAL -->
 
-- **Live paired Antigravity sessions (`agy 1.6.4`, `tkr 1.33.0+dev`, `k = 3`, 6 tasks per model):**
-  - **Gemini Neon High:** fresh tool-output input **-24.4%** (`p = 0.675`), est. USD **-8.7% / -6.6%** (Shell-Heavy: **-20.3% / -15.5%**; Mixed: `+2.6% / +2.1%`), turns `16 → 14`, **18/18** pass ([report](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md) · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md)).
-  - **Gemini Neon Low:** fresh tool-output input **-9.3%** (Shell-Heavy: **-30.9%**; Mixed: `+14.7%`), est. USD **-4.6% / -2.8%** (Shell-Heavy: **-11.1% / -8.1%**; Mixed: `+1.6% / +2.4%`), turns `15 → 14`, **18/18** pass ([report](./reports/agents/AGY_GEMINI_NEON_LOW_TEST.md) · [log](./reports/agents/AGY_GEMINI_NEON_LOW_LOG.md)).
-  - *Variance note:* `n = 3` tasks per bucket, so treat live USD deltas as directional (`p > 0.05`). Mixed Coding stayed inside baseline `raw`-only variance (`2.2%` Low / `4.3%` High).
+- **Canonical 3-way live Antigravity benchmark (`rtk-ai/rtk` @ `71ee8894`, `agy 1.6.7`, `raw` vs `rtk 1.4.0` vs `tkr 1.39.1+fixes`, `12` tasks x `k = 3` = `216` live trials, Latin-square order, zero personal skills):**
+  - **Pooled (`n = 24` task x effort medians):** post-tool fresh input **-11.4%** (`p = 0.0027`, `18/24` wins), **0/72** host truncations (vs `rtk 14/72`, `raw 27/72`), **1** `.raw` recall (vs `rtk 4`), **72/72** pass (vs `raw 70/72`).
+  - **Pooled Shell-Heavy (`n = 12`):** fresh input **-21.1%** (`p = 0.0054`, `11/12` wins), Gem USD **-10.0%** (`p = 0.0108`, `9/12` wins), Sonnet 5.6 USD **-8.1%** (`p = 0.0054`, `11/12` wins). Head-to-head vs `rtk 1.4.0`: fresh input **-9.8%**, Gem USD **-1.7%**, S5.6 USD **-2.0%**, truncations **0 vs 13**.
+  - **Gemini Helium (High) V3 (`108` runs):** Shell-Heavy **-9.3% Gem / -8.0% S5.6 (`p = 0.0312`)** vs `rtk` `-6.7% / -5.7%`, turns `21 -> 20`, `0` truncs; Overall `raw $0.5765` / `rtk $0.5452 (-5.4%)` / `tkr $0.5626 (-2.4%)` ([report](./reports/agents/AGY_GEMINI_HELIUM_HIGH_RTK_REPO_V3_TEST.md) · [log](./reports/agents/AGY_GEMINI_HELIUM_HIGH_RTK_REPO_V3_LOG.md)).
+  - **Gemini Helium (Low) V2 (`108` runs):** Shell-Heavy **-10.9% Gem / -8.2% S5.6** vs `rtk` `-10.7% / -6.9%`, fresh input **-21.0% (`p = 0.0312`)**, `0` truncs; Overall fresh input **-11.6% (`p = 0.0073`)**, `raw $0.4678` / `rtk $0.4350 (-7.0%)` / `tkr $0.4435 (-5.2%)` ([report](./reports/agents/AGY_GEMINI_HELIUM_LOW_RTK_REPO_V2_TEST.md) · [log](./reports/agents/AGY_GEMINI_HELIUM_LOW_RTK_REPO_V2_LOG.md)).
+  - *Mixed Coding note:* Mixed file-reading stayed inside baseline variance (`tkr` `+0.6%` Low / `+4.8%` High V3 vs `raw`; in High V2 `tkr` beat `rtk` `6/0`, `-9.5%`, `p = 0.0312`). Full progression (before/after baseline V1 -> V2 -> V3): [`reports/agents/README.md`](./reports/agents/README.md).
+- **Earlier paired Antigravity sessions (`agy 1.6.4`, `tokrim` repo, `tkr 1.33.0+dev`, `k = 3`, 6 tasks per model):**
+  - **Gemini Neon High:** fresh tool-output input **-24.4%** (`p = 0.675`), est. USD **-8.7% / -6.6%** (Shell-Heavy: **-20.3% / -15.5%**; Mixed: `+2.6% / +2.1%`), turns `16 -> 14`, **18/18** pass ([report](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md) · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md)).
+  - **Gemini Neon Low:** fresh tool-output input **-9.3%** (Shell-Heavy: **-30.9%**; Mixed: `+14.7%`), est. USD **-4.6% / -2.8%** (Shell-Heavy: **-11.1% / -8.1%**; Mixed: `+1.6% / +2.4%`), turns `15 -> 14`, **18/18** pass ([report](./reports/agents/AGY_GEMINI_NEON_LOW_TEST.md) · [log](./reports/agents/AGY_GEMINI_NEON_LOW_LOG.md)).
 
 <!-- BEGIN:TKR_README_BENCH_TABLE -->
 <details>

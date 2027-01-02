@@ -184,7 +184,7 @@ fn compact_commit_preamble(chunk: &str) -> String {
     if let Some(start) = body_start {
         for line in chunk[start..].split_inclusive('\n') {
             let trimmed = line.trim();
-            if trimmed.starts_with("Co-authored-by:") {
+            if trimmed.starts_with("Co-authored-by:") || trimmed.starts_with("Signed-off-by:") {
                 continue;
             }
             header.push_str(line.strip_prefix("    ").unwrap_or(line));
@@ -202,10 +202,17 @@ fn flush_chunk(out: &mut String, chunk: &str, path: Option<&str>) -> bool {
     if let Some(p) = path {
         if is_lockfile_path(p) {
             let line_count = chunk.lines().count();
-            out.push_str(&format!(
-                "[tkr: omitted lockfile diff {} ({} lines)]\n",
-                p, line_count
-            ));
+            if let Some(summary) = summarize_cargo_lock_changes(p, chunk) {
+                out.push_str(&format!(
+                    "[tkr: omitted lockfile diff {} ({} lines; changed: {})]\n",
+                    p, line_count, summary
+                ));
+            } else {
+                out.push_str(&format!(
+                    "[tkr: omitted lockfile diff {} ({} lines)]\n",
+                    p, line_count
+                ));
+            }
             return false;
         }
         if is_generated_noise_path(p) {
@@ -545,6 +552,88 @@ fn cap_diff_chunk(chunk: &str, path: &str, head_lines: usize, tail_lines: usize)
         push_capped(&mut out, l);
     }
     out
+}
+
+/// Extracts up to 5 changed package version transitions from a `Cargo.lock` diff hunk
+/// (e.g. `htmd 0.5.6 -> 0.7.0`) so omitted lockfiles still answer dependency-bump questions.
+fn summarize_cargo_lock_changes(path: &str, chunk: &str) -> Option<String> {
+    let filename = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    if filename != "Cargo.lock" {
+        return None;
+    }
+    let mut current_pkg: Option<String> = None;
+    let mut old_ver: Option<String> = None;
+    let mut new_ver: Option<String> = None;
+    let mut transitions: Vec<String> = Vec::new();
+
+    let flush_pkg = |pkg: &mut Option<String>,
+                     old_v: &mut Option<String>,
+                     new_v: &mut Option<String>,
+                     out: &mut Vec<String>| {
+        if let Some(name) = pkg.take() {
+            match (old_v.take(), new_v.take()) {
+                (Some(o), Some(n)) if o != n => out.push(format!("{name} {o} -> {n}")),
+                (None, Some(n)) => out.push(format!("+{name} {n}")),
+                (Some(o), None) => out.push(format!("-{name} {o}")),
+                _ => {}
+            }
+        } else {
+            *old_v = None;
+            *new_v = None;
+        }
+    };
+
+    for line in chunk.lines() {
+        let trimmed = line.trim_end_matches('\r');
+        if let Some(rest) = trimmed
+            .strip_prefix(" name = \"")
+            .or_else(|| trimmed.strip_prefix("+name = \""))
+            .or_else(|| trimmed.strip_prefix("-name = \""))
+            .or_else(|| trimmed.strip_prefix("name = \""))
+        {
+            flush_pkg(
+                &mut current_pkg,
+                &mut old_ver,
+                &mut new_ver,
+                &mut transitions,
+            );
+            if let Some(name) = rest.strip_suffix('"') {
+                current_pkg = Some(name.to_string());
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("-version = \"") {
+            if let Some(v) = rest.strip_suffix('"') {
+                old_ver = Some(v.to_string());
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("+version = \"") {
+            if let Some(v) = rest.strip_suffix('"') {
+                new_ver = Some(v.to_string());
+            }
+        } else if trimmed.starts_with("@@") {
+            flush_pkg(
+                &mut current_pkg,
+                &mut old_ver,
+                &mut new_ver,
+                &mut transitions,
+            );
+        }
+    }
+    flush_pkg(
+        &mut current_pkg,
+        &mut old_ver,
+        &mut new_ver,
+        &mut transitions,
+    );
+
+    if transitions.is_empty() {
+        return None;
+    }
+    let total = transitions.len();
+    transitions.truncate(5);
+    let mut summary = transitions.join(", ");
+    if total > 5 {
+        summary.push_str(&format!(", +{} more", total - 5));
+    }
+    Some(summary)
 }
 
 pub(crate) fn is_lockfile_path(path: &str) -> bool {

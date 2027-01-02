@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -434,6 +435,188 @@ class PromptBaselineEvalTests(unittest.TestCase):
         self.assertIn("Claude Sonnet 4 rates", md_gem)
         self.assertIn("simulated prefix caching", md_gem)
         self.assertIn("temperature=0.0", md_gem)
+
+
+class CanonicalLiveBenchTests(unittest.TestCase):
+    def test_exact_wilcoxon_hl_iqr_bootstrap_and_noise(self) -> None:
+        # n=6 all positive -> exact two-tailed p = 2 / 2^6 = 0.03125
+        a6 = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0]
+        b6 = [8.0, 17.0, 26.0, 35.0, 44.0, 53.0]
+        w, n, p_exact = stats_math.wilcoxon_signed_rank(a6, b6, exact=True)
+        self.assertEqual((w, n), (0.0, 6))
+        self.assertAlmostEqual(p_exact, 2.0 / 64.0, places=6)
+
+        # Default exact=False preserves existing normal-approx behavior
+        _, _, p_approx = stats_math.wilcoxon_signed_rank(a6, b6)
+        self.assertGreater(p_approx, p_exact)
+
+        # Hodges-Lehmann shift on constant -2.0 diffs is -2.0
+        hl = stats_math.hodges_lehmann_paired([8.0, 18.0, 28.0], [10.0, 20.0, 30.0])
+        self.assertAlmostEqual(hl, -2.0, places=6)
+
+        q25, med, q75 = stats_math.iqr([1.0, 2.0, 3.0, 4.0, 5.0])
+        self.assertEqual((q25, med, q75), (2.0, 3.0, 4.0))
+
+        lo, hi = stats_math.bootstrap_median_ci([-5.0, -4.0, -3.0, -2.0, -1.0])
+        self.assertLessEqual(lo, -3.0)
+        self.assertGreaterEqual(hi, -3.0)
+
+        # Spread on [100, 102, 104]: (104-100)/102 * 100 = 3.9216%
+        self.assertAlmostEqual(stats_math.baseline_spread_pct([100.0, 102.0, 104.0]), 3.9215686, places=4)
+
+    def test_latin_square_dual_usd_and_transcript_parser(self) -> None:
+        import live_harness_bench as lhb
+
+        arms = ["raw", "rtk", "tkr"]
+        self.assertEqual(lhb.latin_square_arm_order(arms, 1), ["raw", "rtk", "tkr"])
+        self.assertEqual(lhb.latin_square_arm_order(arms, 2), ["rtk", "tkr", "raw"])
+        self.assertEqual(lhb.latin_square_arm_order(arms, 3), ["tkr", "raw", "rtk"])
+
+        # Exact match against AGY_GEMINI_NEON_HIGH_TEST.md row 1 (`git_cargo_triage` raw)
+        gem, s56 = lhb.estimate_dual_usd(26_314, 38_699, 732)
+        self.assertAlmostEqual(gem, 0.0523, places=4)
+        self.assertAlmostEqual(s56, 0.0638, places=4)
+
+        # Stripping [hooks].exclude_commands handles both inline and multi-line arrays
+        cfg = '[hooks]\nexclude_commands = [\n  "git",\n  "cargo",\n]\nfoo = 1\n'
+        self.assertEqual(lhb._strip_rtk_exclude_commands(cfg), "[hooks]\nexclude_commands = []\nfoo = 1\n")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tr_path = Path(tmp) / "transcript.jsonl"
+            events = [
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 16500,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 200,
+                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": "cargo test -p rtk-engine"}}],
+                },
+                {
+                    "type": "GENERIC",
+                    "exit_code": 0,
+                    "content": "A pre-tool hook changed the arguments of this tool call before it ran.\n[tkr: compacted 10KB -> 200B]",
+                },
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 450,
+                    "cache_read_tokens": 16500,
+                    "output_tokens": 300,
+                    "tool_calls": [{"name": "read_file", "args": {"Path": "/run/user/1000/tokrim/cargo-abc.raw"}}],
+                },
+                {
+                    "type": "GENERIC",
+                    "exit_code": 1,
+                    "content": "The tool's output was truncated due to being too long.",
+                },
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "input_tokens": 200,
+                    "cache_read_tokens": 17000,
+                    "output_tokens": 100,
+                    "content": "Final summary: 299 passed, 0 failed.",
+                },
+            ]
+            tr_path.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+            m = lhb.parse_agy_transcript(tr_path)
+            self.assertEqual(m["turns"], 3)
+            self.assertEqual(m["turn1_input_tokens"], 16500)
+            self.assertEqual(m["post_tool_fresh_input"], 650)
+            self.assertEqual(m["input_tokens"], 17150)
+            self.assertEqual(m["cache_read_tokens"], 33500)
+            self.assertEqual(m["output_tokens"], 600)
+            self.assertEqual(m["shell_calls"], 1)
+            self.assertEqual(m["builtin_file_calls"], 1)
+            self.assertEqual(m["hook_fires"], 1)
+            self.assertEqual(m["post_hook_compactions"], 1)
+            self.assertEqual(m["truncations"], 1)
+            self.assertEqual(m["recalls"], 1)
+            self.assertEqual(m["cmd_errors"], 1)
+            self.assertEqual(m["final_text"], "Final summary: 299 passed, 0 failed.")
+
+    def test_tasks_rtk_manifest_and_report_rendering(self) -> None:
+        import live_harness_bench as lhb
+
+        manifest = json.loads((BENCH_DIR / "tasks_rtk.json").read_text(encoding="utf-8"))
+        tasks = manifest["tasks"]
+        self.assertEqual(len(tasks), 12)
+        self.assertEqual(sum(1 for t in tasks if t["bucket"] == "shell_heavy"), 6)
+        self.assertEqual(sum(1 for t in tasks if t["bucket"] == "mixed_coding"), 6)
+        self.assertEqual(len({t["id"] for t in tasks}), 12)
+        for t in tasks:
+            p_low = t["prompt"].lower()
+            self.assertNotIn("no pipes", p_low)
+            self.assertNotIn("tokrim", p_low)
+            self.assertNotIn("tkr ", p_low)
+            self.assertTrue(t["grader"]["required_regexes"])
+
+        # Synthetic 3-arm aggregation & report rendering check (zero em-dashes).
+        trials: list[dict[str, object]] = []
+        for idx, t in enumerate(tasks[:6]):
+            for r in (1, 2, 3):
+                for arm, mult in (("raw", 1.0), ("rtk", 0.95), ("tkr", 0.80)):
+                    trials.append(
+                        {
+                            "task_id": t["id"],
+                            "bucket": t["bucket"],
+                            "overlap": t["overlap"],
+                            "round": r,
+                            "arm": arm,
+                            "ok": True,
+                            "error": "",
+                            "conversation_id": f"conv{idx}{r}{arm}",
+                            "wall_time_s": 10.0 * mult,
+                            "turns": 3 if arm == "raw" else 2,
+                            "turn1_input_tokens": 16500 + (0 if arm == "raw" else 80),
+                            "input_tokens": int(22000 * mult),
+                            "post_tool_fresh_input": int(6000 * mult),
+                            "cache_read_tokens": int(20000 * mult),
+                            "cache_write_tokens": 0,
+                            "output_tokens": 700,
+                            "thinking_tokens": 300,
+                            "gem_usd": round(0.05 * mult + r * 0.0005, 6),
+                            "sonnet56_usd": round(0.06 * mult + r * 0.0005, 6),
+                            "truncations": 1 if arm == "raw" else 0,
+                            "hook_fires": 0 if arm == "raw" else 3,
+                            "tkr_stats_rows": 3 if arm == "tkr" else 0,
+                            "rtk_db_rows": 3 if arm == "rtk" else 0,
+                            "recalls": 0,
+                            "cmd_errors": 0,
+                            "hook_cmd_errors": 0,
+                            "passed": True,
+                        }
+                    )
+
+        agg = lhb.aggregate_results(tasks[:6], trials, ["raw", "rtk", "tkr"], 3)
+        self.assertEqual(len(agg["clean_tasks"]), 6)
+        self.assertEqual(len(agg["excluded_trials"]), 0)
+        tkr_vs_raw = [p for p in agg["pairwise"] if p["comparison"] == "tkr vs raw" and p["scope"] == "Overall"][0]
+        self.assertAlmostEqual(tkr_vs_raw["p_gem"], 2.0 / 64.0, places=6)
+        self.assertEqual(tkr_vs_raw["cost_wins"], 6)
+
+        meta = {
+            "date_utc": "2027-01-02 00:00 UTC",
+            "host_label": "Antigravity",
+            "model": "gemini-4-neon-high",
+            "effort": "high",
+            "os_arch": "Linux (x86_64)",
+            "repo_name": "rtk-ai/rtk",
+            "pinned_commit": manifest["target_repo"]["pinned_commit"],
+            "short_commit": "71ee8894",
+            "arms": ["raw", "rtk", "tkr"],
+            "runs": 3,
+            "tasks_rel": "scripts/bench/tasks_rtk.json",
+            "jsonl_rel": "scripts/bench/results/live/TEST/trials.jsonl",
+            "log_filename": "TEST_LOG.md",
+            "versions": {"agy": "1.6.7", "rtk": "1.4.0", "tkr": "1.39.1"},
+            "plugin_rule_texts": {"raw": "", "rtk": "rtk rule", "tkr": "tkr rule"},
+        }
+        md = lhb.render_markdown_report(meta, agg)
+        self.assertIn("Exact Wilcoxon", md)
+        self.assertIn("Shell-Heavy (Overlap-Only)", md)
+        self.assertIn("Appendix A: Exact Plugin Rules Loaded Per Arm", md)
+        self.assertNotIn("\u2014", md)
+        log_md = lhb.render_execution_log(meta, trials)
+        self.assertIn("Chronological Benchmark Log", log_md)
 
 
 if __name__ == "__main__":

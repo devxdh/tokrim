@@ -13,7 +13,7 @@ use crate::transformer::{TransformContext, TransformResult, Transformer, collaps
 pub struct CargoTransformer;
 
 impl Transformer for CargoTransformer {
-    fn transform(&self, input: &[u8], _ctx: &TransformContext<'_>) -> TransformResult {
+    fn transform(&self, input: &[u8], ctx: &TransformContext<'_>) -> TransformResult {
         let Ok(raw_text) = std::str::from_utf8(input) else {
             return TransformResult {
                 output: input.to_vec(),
@@ -22,7 +22,8 @@ impl Transformer for CargoTransformer {
         };
 
         let text = strip_ansi(raw_text);
-        let cleaned = compact_cargo(&text);
+        let subcmd = cargo_subcommand(ctx.args);
+        let cleaned = compact_cargo(&text, subcmd);
         let out = cleaned.into_bytes();
         let compacted = out.len() != input.len() || out.as_slice() != input;
         TransformResult {
@@ -32,7 +33,17 @@ impl Transformer for CargoTransformer {
     }
 }
 
-fn compact_cargo(input: &str) -> String {
+fn cargo_subcommand(args: &[String]) -> Option<&str> {
+    for a in args {
+        if a.starts_with('+') || a.starts_with('-') {
+            continue;
+        }
+        return Some(a.as_str());
+    }
+    None
+}
+
+fn compact_cargo(input: &str, subcmd: Option<&str>) -> String {
     if let Some(fmt_summary) = compact_cargo_fmt(input) {
         return fmt_summary;
     }
@@ -44,9 +55,12 @@ fn compact_cargo(input: &str) -> String {
     let mut out = String::with_capacity(input.len() / 2);
     let mut warnings: Vec<(String, String, usize)> = Vec::new();
     let mut in_failures_block = false;
+    let mut saw_failure_stdout = false;
+    let mut in_dup_failure_list = false;
     let mut has_error_or_warning = false;
     let mut finished_dur: Option<String> = None;
-    let mut ok_suites: Vec<(usize, usize)> = Vec::new();
+    let mut current_suite_label: Option<String> = None;
+    let mut ok_suites: Vec<(Option<String>, usize, usize, usize)> = Vec::new();
     let mut running_count = 0usize;
     let mut i = 0;
 
@@ -61,12 +75,25 @@ fn compact_cargo(input: &str) -> String {
             .trim_end();
         let trimmed = line.trim();
 
-        // Inside `failures:` ... `test result: FAILED.`, preserve every single line verbatim.
+        // Inside `failures:` ... `test result: FAILED.`, preserve panic output verbatim while
+        // skipping the redundant trailing `failures:\n    <name>` list when stdout blocks ran.
         if in_failures_block {
-            out.push_str(line);
-            out.push('\n');
             if trimmed.starts_with("test result:") {
                 in_failures_block = false;
+                saw_failure_stdout = false;
+                in_dup_failure_list = false;
+                out.push_str(line);
+                out.push('\n');
+            } else if trimmed == "failures:" && saw_failure_stdout {
+                in_dup_failure_list = true;
+            } else if in_dup_failure_list {
+                // Skip duplicate trailing test-name lines already shown under `---- <name> stdout ----`.
+            } else {
+                if trimmed.starts_with("---- ") && trimmed.ends_with(" stdout ----") {
+                    saw_failure_stdout = true;
+                }
+                out.push_str(line);
+                out.push('\n');
             }
             i += 1;
             continue;
@@ -74,6 +101,8 @@ fn compact_cargo(input: &str) -> String {
 
         if trimmed == "failures:" {
             in_failures_block = true;
+            saw_failure_stdout = false;
+            in_dup_failure_list = false;
             has_error_or_warning = true;
             out.push_str(line);
             out.push('\n');
@@ -88,19 +117,20 @@ fn compact_cargo(input: &str) -> String {
             i += 1;
             continue;
         }
-        if let Some((passed, ignored)) = parse_ok_test_result(trimmed) {
+        if let Some((passed, ignored, filtered)) = parse_ok_test_result(trimmed) {
             if passed > 0 || ignored > 0 {
-                ok_suites.push((passed, ignored));
+                ok_suites.push((current_suite_label.take(), passed, ignored, filtered));
+            } else {
+                current_suite_label = None;
             }
             i += 1;
             continue;
         }
 
-        // Count `Running ...` / `Doc-tests ...` headers; collapse them unless diagnostics occur.
-        if (trimmed.starts_with("Running ")
-            && (trimmed.contains("target/") || trimmed.contains("target\\")))
-            || trimmed.starts_with("Doc-tests ")
-        {
+        // Count `Running ...` / `Doc-tests ...` headers (regardless of custom CARGO_TARGET_DIR);
+        // capture short suite labels (`lib`, `guide_examples`, `doc`) for multi-suite summaries.
+        if is_cargo_running_header(trimmed) {
+            current_suite_label = extract_suite_label(trimmed);
             running_count += 1;
             i += 1;
             continue;
@@ -195,30 +225,49 @@ fn compact_cargo(input: &str) -> String {
         && !out.contains("FAILED")
         && !out.contains("error[")
     {
-        out.push_str(&format!("ok ({dur})\n"));
+        if ok_suites.is_empty() {
+            match subcmd {
+                Some("clippy") => {
+                    out.push_str(&format!("cargo clippy: ok (0 warnings, 0 errors, {dur})\n"));
+                }
+                Some("check" | "c") => out.push_str(&format!("cargo check: ok ({dur})\n")),
+                Some("build" | "b") => out.push_str(&format!("cargo build: ok ({dur})\n")),
+                _ => out.push_str(&format!("ok ({dur})\n")),
+            }
+        } else {
+            out.push_str(&format!("ok ({dur})\n"));
+        }
     }
 
     if !ok_suites.is_empty() {
-        let total_p: usize = ok_suites.iter().map(|&(p, _)| p).sum();
-        let total_ig: usize = ok_suites.iter().map(|&(_, ig)| ig).sum();
-        if ok_suites.len() == 1 {
-            if total_ig > 0 {
-                out.push_str(&format!(
-                    "ok: {total_p} passed, 0 failed, {total_ig} ignored\n"
-                ));
-            } else {
-                out.push_str(&format!("ok: {total_p} passed, 0 failed\n"));
-            }
-        } else {
+        let total_p: usize = ok_suites.iter().map(|&(_, p, _, _)| p).sum();
+        let total_ig: usize = ok_suites.iter().map(|&(_, _, ig, _)| ig).sum();
+        let total_filt: usize = ok_suites.iter().map(|&(_, _, _, f)| f).sum();
+        let mut line = format!("ok: {total_p} passed, 0 failed");
+        if total_ig > 0 {
+            line.push_str(&format!(", {total_ig} ignored"));
+        }
+        if total_filt > 0 {
+            line.push_str(&format!(", {total_filt} filtered"));
+        }
+        if ok_suites.len() > 1 {
             let n = ok_suites.len();
-            if total_ig > 0 {
-                out.push_str(&format!(
-                    "ok: {total_p} passed, 0 failed, {total_ig} ignored ({n} suites)\n"
-                ));
+            let named: Vec<String> = ok_suites
+                .iter()
+                .filter_map(|(lbl, p, _, _)| lbl.as_ref().map(|l| format!("{l} {p}")))
+                .collect();
+            if named.len() == ok_suites.len() && ok_suites.len() <= 6 {
+                line.push_str(&format!(" ({n} suites) [{}]", named.join(", ")));
+            } else if ok_suites.len() <= 6 {
+                let counts: Vec<String> =
+                    ok_suites.iter().map(|(_, p, _, _)| p.to_string()).collect();
+                line.push_str(&format!(" ({n} suites) [{}]", counts.join(" + ")));
             } else {
-                out.push_str(&format!("ok: {total_p} passed, 0 failed ({n} suites)\n"));
+                line.push_str(&format!(" ({n} suites)"));
             }
         }
+        line.push('\n');
+        out.push_str(&line);
     }
 
     if running_count > 0 && has_error_or_warning {
@@ -371,20 +420,57 @@ fn is_passing_test_line(trimmed: &str) -> bool {
             || trimmed.contains(" ... ignored, "))
 }
 
-/// Parses `test result: ok. P passed; 0 failed; I ignored; ...` into `(P, I)`.
-fn parse_ok_test_result(trimmed: &str) -> Option<(usize, usize)> {
+fn is_cargo_running_header(trimmed: &str) -> bool {
+    trimmed.starts_with("Doc-tests ")
+        || (trimmed.starts_with("Running ")
+            && (trimmed.contains("target/")
+                || trimmed.contains("target\\")
+                || trimmed.starts_with("Running unittests ")
+                || trimmed.starts_with("Running tests/")
+                || trimmed.starts_with("Running benches/")
+                || trimmed.starts_with("Running `")))
+}
+
+/// Extracts a concise suite label (`lib`, `guide_examples`, `doc`) from a Cargo `Running` header.
+fn extract_suite_label(trimmed: &str) -> Option<String> {
+    if trimmed.starts_with("Doc-tests ") {
+        return Some("doc".to_string());
+    }
+    let rest = trimmed.strip_prefix("Running ")?;
+    let head = rest.split(" (").next().unwrap_or(rest).trim();
+    if let Some(src) = head.strip_prefix("unittests ") {
+        let name = src.rsplit('/').next().unwrap_or(src);
+        let stem = name.strip_suffix(".rs").unwrap_or(name);
+        return Some(stem.to_string());
+    }
+    if let Some(test_path) = head.strip_prefix("tests/") {
+        let stem = test_path.strip_suffix(".rs").unwrap_or(test_path);
+        return Some(stem.to_string());
+    }
+    if let Some(bench_path) = head.strip_prefix("benches/") {
+        let stem = bench_path.strip_suffix(".rs").unwrap_or(bench_path);
+        return Some(stem.to_string());
+    }
+    None
+}
+
+/// Parses `test result: ok. P passed; 0 failed; I ignored; ...; F filtered out` into `(P, I, F)`.
+fn parse_ok_test_result(trimmed: &str) -> Option<(usize, usize, usize)> {
     let rest = trimmed.strip_prefix("test result: ok. ")?;
     let mut passed = 0usize;
     let mut ignored = 0usize;
+    let mut filtered = 0usize;
     for part in rest.split(';') {
         let p = part.trim();
         if let Some(n) = p.strip_suffix(" passed") {
             passed = n.trim().parse().ok()?;
         } else if let Some(n) = p.strip_suffix(" ignored") {
             ignored = n.trim().parse().ok()?;
+        } else if let Some(n) = p.strip_suffix(" filtered out") {
+            filtered = n.trim().parse().ok()?;
         }
     }
-    Some((passed, ignored))
+    Some((passed, ignored, filtered))
 }
 
 fn is_error_header(trimmed: &str) -> bool {

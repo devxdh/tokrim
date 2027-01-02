@@ -555,19 +555,49 @@ fn run_proxy(tool: TargetTool, raw_cmd: &str, args: &[String]) -> i32 {
         let mut total_out = 0usize;
         let exit_code = exit_code_from_status(exec.status);
 
-        let (out_bytes, out_spilled) = if !exec.stdout_streamed {
+        let (mut out_bytes, out_spilled) = if !exec.stdout_streamed {
             total_raw += exec.stdout.len();
             apply_pipeline_core(pipeline, tool.as_str(), args, exec.stdout)
         } else {
             (Vec::new(), false)
         };
-        let (err_bytes, err_spilled) = if !exec.stderr_streamed {
+        let (mut err_bytes, err_spilled) = if !exec.stderr_streamed {
             total_raw += exec.stderr.len();
             apply_pipeline_core(pipeline, tool.as_str(), args, exec.stderr)
         } else {
             (Vec::new(), false)
         };
         let any_spilled = out_spilled || err_spilled;
+
+        // Fold bare passing Cargo stderr timing (`ok (0.39s)`) into the passing test summary
+        // line on stdout so green `cargo test` runs emit a single clean line.
+        if pipeline == Pipeline::Cargo
+            && exit_code == 0
+            && !exec.stdout_streamed
+            && !exec.stderr_streamed
+            && let (Ok(out_s), Ok(err_s)) = (
+                std::str::from_utf8(&out_bytes),
+                std::str::from_utf8(&err_bytes),
+            )
+            && out_s.starts_with("ok: ")
+            && let Some(dur) = err_s
+                .trim()
+                .strip_prefix("ok (")
+                .and_then(|r| r.strip_suffix(')'))
+            && !dur.contains('\n')
+        {
+            let mut merged = String::with_capacity(out_s.len() + dur.len() + 4);
+            let mut lines = out_s.split_inclusive('\n');
+            if let Some(first) = lines.next() {
+                let first_trimmed = first.trim_end_matches(['\r', '\n']);
+                merged.push_str(&format!("{first_trimmed} ({dur})\n"));
+                for rest in lines {
+                    merged.push_str(rest);
+                }
+                out_bytes = merged.into_bytes();
+                err_bytes.clear();
+            }
+        }
 
         let mut dedup_replaced = false;
         if !exec.stdout_streamed

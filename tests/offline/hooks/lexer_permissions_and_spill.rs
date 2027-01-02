@@ -311,3 +311,29 @@ fn dedup_strips_calm_passing_pointer_with_varying_raw_hash() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn hook_rewrites_clean_siblings_around_balanced_command_substitution() {
+    use tokrim::hook::rewrite_command;
+
+    // Balanced `$(...)` inside echo skips ONLY that segment while compacting sibling find/rg.
+    let cmd = r#"echo "COUNT=$(find src/cmds -maxdepth 1 -type d | wc -l)" && find src/cmds -type d && rg -n "ANTIGRAVITY" src/"#;
+    let rewritten = rewrite_command(cmd).expect("expected sibling segments to rewrite");
+    assert!(
+        rewritten.contains(r#"echo "COUNT=$(find src/cmds -maxdepth 1 -type d | wc -l)""#),
+        "echo substitution segment must stay untouched: {rewritten}"
+    );
+    assert!(
+        rewritten.contains("tkr find src/cmds -type d"),
+        "{rewritten}"
+    );
+    assert!(
+        rewritten.contains(r#"tkr rg -n "ANTIGRAVITY" src/"#),
+        "{rewritten}"
+    );
+
+    // Unclosed `$(...)` must still fail closed (`None`).
+    assert!(rewrite_command(r#"echo "$(find src/" && rg foo src/"#).is_none());
+    // Backticks inside double quotes still fail closed (`None`).
+    assert!(rewrite_command(r#"echo "`id`" && rg foo src/"#).is_none());
+}

@@ -22,17 +22,25 @@ impl Transformer for MarkdownTransformer {
                 compacted: false,
             };
         };
-        let is_gh_view = (ctx.tool == "gh"
+        let is_gh_pr_or_issue = ctx.tool == "gh"
             && matches!(
                 crate::router::gh_positional_subcommands(ctx.args),
-                ("issue", "view") | ("release", "view") | ("pr", "view") | ("repo", "view")
-            ))
+                ("pr", "view") | ("issue", "view")
+            );
+        let is_gh_view = is_gh_pr_or_issue
+            || (ctx.tool == "gh"
+                && matches!(
+                    crate::router::gh_positional_subcommands(ctx.args),
+                    ("release", "view") | ("repo", "view")
+                ))
             || (ctx.tool == "glab"
                 && matches!(
                     crate::router::glab_positional_subcommands(ctx.args),
-                    ("issue", "view") | ("release", "view") | ("mr", "view") | ("repo", "view")
+                    ("mr", "view") | ("issue", "view") | ("release", "view") | ("repo", "view")
                 ));
-        let preprocessed = if is_gh_view {
+        let preprocessed = if is_gh_pr_or_issue {
+            compact_gh_pr_issue_header(text)
+        } else if is_gh_view {
             compact_gh_view_header(text)
         } else {
             text.to_string()
@@ -44,6 +52,134 @@ impl Transformer for MarkdownTransformer {
             compacted,
         }
     }
+}
+
+/// Compacts `gh pr/issue view` and `glab mr/issue view` tab-separated header blocks
+/// (before `--`) into a dense 2-line summary while preserving all decision-critical fields.
+fn compact_gh_pr_issue_header(input: &str) -> String {
+    let mut title = "";
+    let mut state = "";
+    let mut author = "";
+    let mut number = "";
+    let mut url = "";
+    let mut additions = "";
+    let mut deletions = "";
+    let mut labels = "";
+    let mut assignees = "";
+    let mut milestone = "";
+    let mut reviewers_raw = "";
+    let mut split_at: Option<usize> = None;
+    let mut offset = 0usize;
+    let mut saw_kv = false;
+
+    for line in input.split_inclusive('\n') {
+        let no_eol = line.trim_end_matches(['\r', '\n']);
+        if no_eol == "--" {
+            split_at = Some(offset + line.len());
+            break;
+        }
+        if let Some((key, val)) = no_eol.split_once(":\t") {
+            saw_kv = true;
+            let k = key.trim();
+            let v = val.trim();
+            match k {
+                "title" => title = v,
+                "state" => state = v,
+                "author" => author = v.split_whitespace().next().unwrap_or(v),
+                "number" | "iid" => number = v,
+                "url" => url = v,
+                "additions" => additions = v,
+                "deletions" => deletions = v,
+                "labels" => labels = v,
+                "assignees" => assignees = v,
+                "milestone" => milestone = v,
+                "reviewers" => reviewers_raw = v,
+                "created" | "published" if !v.is_char_boundary(v.len().min(10)) => {
+                    return compact_gh_view_header(input);
+                }
+                _ => {}
+            }
+        } else if no_eol.ends_with(':') {
+            saw_kv = true;
+        } else if !no_eol.is_empty() && !saw_kv {
+            return compact_gh_view_header(input);
+        }
+        offset += line.len();
+    }
+
+    if !saw_kv || title.is_empty() {
+        return compact_gh_view_header(input);
+    }
+
+    let mut out = String::with_capacity(input.len());
+    if !state.is_empty() {
+        out.push('[');
+        out.push_str(state);
+        out.push_str("] ");
+    }
+    if !number.is_empty() {
+        out.push('#');
+        out.push_str(number);
+        out.push(' ');
+    }
+    out.push_str(title);
+    out.push('\n');
+
+    let mut meta: Vec<String> = Vec::new();
+    if !author.is_empty() {
+        meta.push(author.to_string());
+    }
+    if !additions.is_empty() || !deletions.is_empty() {
+        let a = if additions.is_empty() { "0" } else { additions };
+        let d = if deletions.is_empty() { "0" } else { deletions };
+        meta.push(format!("+{a}/-{d}"));
+    }
+    if !reviewers_raw.is_empty() {
+        let mut approved = 0usize;
+        let mut changes_req: Vec<String> = Vec::new();
+        for entry in reviewers_raw.split(',') {
+            let e = entry.trim();
+            if e.is_empty() {
+                continue;
+            }
+            if e.contains("(Approved)") {
+                approved += 1;
+            } else if e.contains("(Changes requested)") {
+                changes_req.push(e.split_whitespace().next().unwrap_or(e).to_string());
+            }
+        }
+        let mut r_parts: Vec<String> = Vec::new();
+        if approved > 0 {
+            r_parts.push(format!("{approved} approved"));
+        }
+        if !changes_req.is_empty() {
+            r_parts.push(format!("changes requested: {}", changes_req.join(",")));
+        }
+        if !r_parts.is_empty() {
+            meta.push(format!("rev: {}", r_parts.join(", ")));
+        }
+    }
+    if !labels.is_empty() {
+        meta.push(format!("labels: {labels}"));
+    }
+    if !assignees.is_empty() {
+        meta.push(format!("assignees: {assignees}"));
+    }
+    if !milestone.is_empty() {
+        meta.push(format!("milestone: {milestone}"));
+    }
+    if !url.is_empty() {
+        meta.push(url.to_string());
+    }
+    if !meta.is_empty() {
+        out.push_str(&meta.join(" | "));
+        out.push('\n');
+    }
+    if let Some(body_start) = split_at {
+        out.push_str("--\n");
+        out.push_str(&input[body_start..]);
+    }
+    out
 }
 
 /// Cleans the tab-separated key-value header preamble emitted by `gh issue/pr/release view`
@@ -97,6 +233,9 @@ fn compact_gh_view_header(input: &str) -> String {
                     "draft" | "prerelease" | "immutable" | "locked" | "confidential"
                 ) && v == "false"
                 {
+                    continue;
+                }
+                if k == "auto-merge" && matches!(v, "disabled" | "false") {
                     continue;
                 }
                 if k == "asset" {

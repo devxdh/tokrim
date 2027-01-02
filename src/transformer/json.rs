@@ -145,6 +145,8 @@ impl JsonTransformer {
 
 /// Builds a concise 1-line top-level schema sketch (keys + array lengths / object counts)
 /// for spilled JSON objects so agents can target exact `jq` paths without probing turns.
+/// Prioritizes array and object keys first so collections like `assets[10]` are never dropped
+/// on wide objects (e.g. GitHub Release JSON with 18+ keys).
 fn top_level_schema_sketch(val: &Value) -> Option<String> {
     let Value::Object(map) = val else {
         return None;
@@ -152,15 +154,26 @@ fn top_level_schema_sketch(val: &Value) -> Option<String> {
     if map.is_empty() {
         return None;
     }
-    let mut parts: Vec<String> = Vec::with_capacity(map.len().min(10));
+    let mut ordered: Vec<(&String, &Value)> = Vec::with_capacity(map.len());
+    for (k, v) in map {
+        if matches!(v, Value::Array(_) | Value::Object(_)) {
+            ordered.push((k, v));
+        }
+    }
+    for (k, v) in map {
+        if !matches!(v, Value::Array(_) | Value::Object(_)) {
+            ordered.push((k, v));
+        }
+    }
+    let mut parts: Vec<String> = Vec::with_capacity(ordered.len().min(12));
     let mut used = 8usize; // "schema: "
-    for (k, v) in map.iter().take(10) {
+    for (k, v) in ordered.into_iter().take(12) {
         let entry = match v {
             Value::Array(arr) => format!("{k}[{}]", arr.len()),
             Value::Object(sub) => format!("{k}{{{}}}", sub.len()),
             _ => k.clone(),
         };
-        if !parts.is_empty() && used + entry.len() + 2 > 120 {
+        if !parts.is_empty() && used + entry.len() + 2 > 160 {
             break;
         }
         used += entry.len() + 2;
@@ -206,17 +219,21 @@ pub fn cap_json_value_with_report(
             truncated_schemas: Vec::new(),
         });
     }
-    let effective_cap = if max_bytes >= 12_288 {
-        6_144
-    } else {
-        max_bytes
-    };
+    // Switch to the compact 6 KB high-signal cap once overflow is unavoidable on budgets
+    // >= 8 KB (including Antigravity's `--max-bytes 9216`), rather than shipping 9+ KB of
+    // truncated JSON across every subsequent turn.
+    let effective_cap = if max_bytes >= 8_192 { 6_144 } else { max_bytes };
     let mut truncated: Vec<(String, usize, usize)> = Vec::new();
     let mut truncated_schemas: Vec<(String, Vec<String>)> = Vec::new();
     while out.len() > effective_cap {
         let excess = out.len().saturating_sub(effective_cap);
-        // Reserve room for `_tkr_truncated:true` so adding the marker doesn't trigger an extra pass.
-        let reserve = if matches!(val, Value::Object(_)) && effective_cap > 32 {
+        // Reserve room for `_tkr_truncated`, `_tkr_counts`, and `_tkr_schema` so adding
+        // markers does not overflow `effective_cap` or evict schema/count metadata.
+        let reserve = if matches!(val, Value::Object(_)) && effective_cap >= 512 {
+            160
+        } else if matches!(val, Value::Object(_)) && effective_cap > 96 {
+            72
+        } else if matches!(val, Value::Object(_)) && effective_cap > 32 {
             24
         } else {
             0
@@ -241,6 +258,16 @@ pub fn cap_json_value_with_report(
         && effective_cap > 32
     {
         map.insert("_tkr_truncated".to_string(), Value::Bool(true));
+        if effective_cap >= 128 {
+            let mut counts_obj = serde_json::Map::new();
+            for (path, orig_len, _) in truncated.iter().take(6) {
+                let label = if path.is_empty() { "$" } else { path.as_str() };
+                counts_obj.insert(label.to_string(), Value::Number((*orig_len).into()));
+            }
+            if !counts_obj.is_empty() {
+                map.insert("_tkr_counts".to_string(), Value::Object(counts_obj));
+            }
+        }
         if !truncated_schemas.is_empty() && effective_cap >= 512 {
             let mut schema_obj = serde_json::Map::new();
             for (path, keys) in truncated_schemas.iter().take(3) {
@@ -261,6 +288,15 @@ pub fn cap_json_value_with_report(
             });
         }
         map.remove("_tkr_schema");
+        let marked_counts = serde_json::to_vec(map)?;
+        if marked_counts.len() <= effective_cap {
+            return Ok(JsonCapReport {
+                output: marked_counts,
+                truncated,
+                truncated_schemas,
+            });
+        }
+        map.remove("_tkr_counts");
         let marked_min = serde_json::to_vec(map)?;
         if marked_min.len() <= effective_cap {
             return Ok(JsonCapReport {
@@ -375,7 +411,13 @@ fn shrink_longest_string(
     if orig_len <= 512 {
         return None;
     }
-    let target_len = orig_len.saturating_sub(excess_bytes).max(256);
+    // Cap oversized prose blobs (e.g. an 8.7 KB GitHub release changelog `.body`) tightly
+    // inside overflow payloads so JSON metadata stays compact without losing scalar fields.
+    let target_len = if orig_len > 2_048 {
+        orig_len.saturating_sub(excess_bytes).clamp(256, 1_500)
+    } else {
+        orig_len.saturating_sub(excess_bytes).max(256)
+    };
     if target_len + 64 >= orig_len {
         return None;
     }

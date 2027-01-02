@@ -196,16 +196,23 @@ pub fn apply_pipeline_with_pointer(
             pipeline,
             Pipeline::Cargo | Pipeline::Go | Pipeline::Pytest | Pipeline::JsTest
         );
+        let is_compact_header_pipeline = matches!(pipeline, Pipeline::Markdown | Pipeline::Diff);
         let from_hook = crate::runner::is_hook_mode();
         let hook_low_roi = from_hook
             && min_bytes_override != Some(0)
             && raw.len() < 1_536
             && saved < 512
-            && pct < 60;
+            && pct < 60
+            && !(is_compact_header_pipeline && saved >= 120);
         let low_roi = transformed.output.len() >= raw.len()
             || hook_low_roi
-            || (is_test_runner && saved < 128 && raw.len() < 1_024)
-            || (!is_test_runner && raw.len() < 1_024 && pct < 35)
+            || (is_test_runner
+                && raw.len() < 1_024
+                && (raw.len() < 160 || (saved < 128 && pct < 75)))
+            || (!is_test_runner
+                && raw.len() < 1_024
+                && pct < 35
+                && !(is_compact_header_pipeline && saved >= 120))
             || (!is_test_runner && saved < 64 && raw.len() < 4_096);
         if low_roi {
             return PipelineOutput {

@@ -8,6 +8,7 @@ exact small-df approximation for two-tailed paired t-test p-values.
 from __future__ import annotations
 
 import math
+import random
 from dataclasses import dataclass
 
 # Two-tailed 95% critical values for Student's t-distribution (df = 1..30).
@@ -87,11 +88,108 @@ def median(values: list[float]) -> float:
     return (s[mid - 1] + s[mid]) / 2.0
 
 
-def wilcoxon_signed_rank(a: list[float], b: list[float]) -> tuple[float, int, float]:
-    """Paired Wilcoxon signed-rank test `(W, n_nonzero, approx_two_tailed_p)`.
+def percentile(values: list[float], p: float) -> float:
+    """Returns linear-interpolated percentile `p` (0..100) of `values`."""
+    if not values:
+        return 0.0
+    s = sorted(values)
+    if len(s) == 1:
+        return s[0]
+    k = (len(s) - 1) * (max(0.0, min(100.0, p)) / 100.0)
+    lo = math.floor(k)
+    hi = math.ceil(k)
+    if lo == hi:
+        return s[lo]
+    return s[lo] + (s[hi] - s[lo]) * (k - lo)
+
+
+def iqr(values: list[float]) -> tuple[float, float, float]:
+    """Returns `(q25, median, q75)` for `values`."""
+    if not values:
+        return 0.0, 0.0, 0.0
+    return percentile(values, 25.0), median(values), percentile(values, 75.0)
+
+
+def hodges_lehmann_paired(a: list[float], b: list[float]) -> float:
+    """Hodges-Lehmann pseudomedian of paired differences `a_i - b_i`.
+
+    Computes the median of all Walsh averages `(d_i + d_j) / 2` for `i <= j`,
+    which is the non-parametric location shift paired with Wilcoxon signed-rank.
+    """
+    if len(a) != len(b) or not a:
+        return 0.0
+    diffs = [x - y for x, y in zip(a, b)]
+    n = len(diffs)
+    walsh = [(diffs[i] + diffs[j]) / 2.0 for i in range(n) for j in range(i, n)]
+    return median(walsh)
+
+
+def bootstrap_median_ci(
+    diffs: list[float],
+    n_boot: int = 2000,
+    seed: int = 42,
+) -> tuple[float, float]:
+    """Deterministic percentile 95% bootstrap CI for the median of `diffs`."""
+    if not diffs:
+        return 0.0, 0.0
+    if len(diffs) == 1:
+        return diffs[0], diffs[0]
+    rng = random.Random(seed)
+    n = len(diffs)
+    boot_medians = sorted(
+        median([diffs[rng.randrange(n)] for _ in range(n)]) for _ in range(n_boot)
+    )
+    return percentile(boot_medians, 2.5), percentile(boot_medians, 97.5)
+
+
+def baseline_spread_pct(round_totals: list[float]) -> float:
+    """Returns `(max - min) / median * 100` for calibrating baseline run-to-run noise."""
+    if len(round_totals) < 2:
+        return 0.0
+    med = median(round_totals)
+    if med <= 0.0:
+        return 0.0
+    return ((max(round_totals) - min(round_totals)) / med) * 100.0
+
+
+def _exact_wilcoxon_two_tailed_p(ranks: list[float], w_obs: float) -> float:
+    """Exact two-tailed p-value over all 2^n sign assignments on `ranks` (n <= 16)."""
+    n = len(ranks)
+    total_rank = sum(ranks)
+    # Count sign assignments where min(W+, W-) <= w_obs (with tiny float epsilon for midranks).
+    eps = 1e-9
+    extreme = 0
+    total = 1 << n
+    # Enumerate subsets via DP over integer doubled ranks (midranks are always half-integers).
+    doubled = [int(round(r * 2.0)) for r in ranks]
+    total_doubled = int(round(total_rank * 2.0))
+    obs_doubled = int(round(w_obs * 2.0))
+    dp: dict[int, int] = {0: 1}
+    for r2 in doubled:
+        nxt = dict(dp)
+        for s, cnt in dp.items():
+            ns = s + r2
+            nxt[ns] = nxt.get(ns, 0) + cnt
+        dp = nxt
+    for s, cnt in dp.items():
+        w_min = min(s, total_doubled - s)
+        if w_min <= obs_doubled + eps:
+            extreme += cnt
+    return min(1.0, extreme / total)
+
+
+def wilcoxon_signed_rank(
+    a: list[float],
+    b: list[float],
+    *,
+    exact: bool = False,
+) -> tuple[float, int, float]:
+    """Paired Wilcoxon signed-rank test `(W, n_nonzero, two_tailed_p)`.
 
     Handles tied absolute differences via midranks and drops exact zero differences,
     matching the non-parametric protocol used for skewed agent cost distributions.
+    When `exact=True` and `1 <= n <= 16`, computes the exact permutation p-value over
+    all 2^n sign assignments; otherwise uses the continuity-corrected normal approx.
     """
     if len(a) != len(b):
         return 0.0, 0, 1.0
@@ -121,6 +219,8 @@ def wilcoxon_signed_rank(a: list[float], b: list[float]) -> tuple[float, int, fl
     w_pos = sum(r for d, r in zip(diffs, ranks) if d > 0)
     w_neg = sum(r for d, r in zip(diffs, ranks) if d < 0)
     w = min(w_pos, w_neg)
+    if exact and n <= 16:
+        return w, n, _exact_wilcoxon_two_tailed_p(ranks, w)
     if n < 5:
         # Normal approximation is unreliable for very small n.
         return w, n, 1.0
