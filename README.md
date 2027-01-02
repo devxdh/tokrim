@@ -183,112 +183,40 @@ tkr update                   # upgrade tkr and refresh saved rules and completio
 
 </details>
 
-### Hook-less / GUI MCP clients (`tkr mcp`)
+### Hook-less desktop apps (`tkr mcp`)
 
-Using **Claude Desktop**, **Zed**, **Cline**, or **Windsurf** (clients without `PreToolUse` shell hooks)? Run:
-
-```bash
-tkr mcp init      # auto-detects and configures hook-less MCP clients (Claude Desktop, Zed, Cline, Windsurf)
-```
-
-`tkr mcp` is a small built-in local server with 4 read-only tools: `run_compact` (allowlisted commands only, no shell), `recall_raw` (reads only from `.raw` backup files), `code_outline` (symbol outlines / bounded repo maps for targeted reads), and `stats`. Agents that already support hooks (Claude Code, Codex, Cursor, OpenCode, Pi, Antigravity) are skipped by default because hooks do not add extra tool text to every message.
-
-```bash
-tkr mcp init --dry-run            # preview config changes
-tkr mcp init --print              # print JSON snippet for manual setup
-tkr mcp init --agent cursor       # explicitly opt in for Cursor (warns if hooks already active)
-tkr mcp init --remove             # remove only the `tokrim` MCP entry
-```
+Using **Claude Desktop**, **Zed**, **Cline**, or **Windsurf** (apps without shell hooks)? Run `tkr mcp init` to connect `tkr` as a local read-only server (compact allowlisted commands, `.raw` lookup, code outlines, and stats). Clients that already support hooks are skipped automatically. See [docs/setup-and-maintenance.md](./docs/setup-and-maintenance.md) for flags and manual config.
 
 ---
 
-## Standalone tools
+## More tools built in
 
-No hooks or agent setup required. Every tool below works right in your terminal:
+You do not need hooks to try most of these. They are ordered by what people tend to reach for first:
 
-### Review AI diffs before committing (`tkr review`)
+| Priority | Feature | Why you would use it | Start here |
+| :--- | :--- | :--- | :--- |
+| 1 | **Undo shell changes**<br>([guide](./docs/undo.md)) | Built-in `/rewind` usually misses shell commands (`rm`, `mv`, `sed -i`, scripts, formatters). Saves a hidden snapshot before mutating agent commands (auto-pruned after 14 days, no `git log` or `stash` clutter) and pauses 4x stuck retry loops. Also has an opt-in guard (`TOKRIM_GUARD=1`) for auto-approve runs without a sandbox. | `tkr undo --list`<br>`tkr undo --diff`<br>`tkr undo --path src/auth/` |
+| 2 | **Review AI diffs**<br>([guide](./docs/review-pack-redact.md)) | Checks what an agent just changed before you push: leaked keys, risky new packages, skipped tests, and broken APIs, without guessing or calling a model. | `tkr review`<br>`tkr review --last 3`<br>`tkr review --branch` |
+| 3 | **Switch agents cleanly**<br>([guide](./docs/sessions-and-xray.md)) | Browse sessions across 10 coding agents and copy a short, redacted brief with live git state so the next agent picks up right where the last one stopped. | `tkr session list --no-tmp`<br>`tkr handoff --to codex --copy` |
+| 4 | **Stop repeat mistakes**<br>([guide](./docs/learn-and-autopsy.md)) | Reads past session logs offline, flags bloated or outdated `AGENTS.md` instructions, and turns recurring mistakes into up to 5 short rules saved outside your repo (`SessionStart` loads them automatically on supported hooks). | `tkr learn .`<br>`tkr learn . --apply` |
+| 5 | **See where tokens go**<br>([guide](./docs/sessions-and-xray.md)) | Shows how much you lose to oversized file reads, cut-off outputs, edit-mismatch retries, and secret leaks across recent sessions. Exports a shareable SVG card too. | `tkr xray --days 7`<br>`tkr xray --svg --out xray.svg` |
+| 6 | **Inspect a bad session**<br>([guide](./docs/learn-and-autopsy.md)) | Opens your worst (or any) session as a visual HTML timeline or SVG card so you can jump straight to the step where the agent looped or hit errors. | `tkr autopsy -w --html --open` |
+| 7 | **Share code safely**<br>([guide](./docs/review-pack-redact.md)) | `pack` bundles files under a token budget (full target files, outlined neighbors, secrets scrubbed) for web chats. `redact` strips keys from any pipe or checks diffs in CI. | `tkr pack src --budget 8k --copy`<br>`git diff \| tkr redact --check` |
 
-```bash
-tkr review                    # auto: stdin -> staged -> working tree
-tkr review --last 3           # review the last 3 commits combined
-tkr review --branch --strict  # check everything ahead of main (exit 1 on High/Critical)
-```
+All guides and a quick "pick the right command" index live in [docs/](./docs/README.md).
+
+<details>
+<summary>See previews of <code>tkr review</code> and <code>tkr xray</code></summary>
 
 <p align="center">
   <img src="./assets/images/review-preview.png" alt="tkr review --branch catching a hardcoded GitHub token (redacted), a new dependency mystery-crate, and a skipped #[ignore] test with a Blast Radius summary." width="840">
 </p>
 
-### Switch coding agents without losing context (`tkr session` & `tkr handoff`)
-
-Works read-only across **Antigravity (`agy`), Claude Code, Codex CLI, OpenCode, Copilot CLI, Gemini CLI, Pi, Cursor, OpenClaw, and Cline**:
-
-```bash
-tkr session list --no-tmp                # browse recent sessions (agent, updated, id, dir, title)
-tkr session resume <id>                  # print (or --exec) the native resume command
-tkr handoff --to codex --copy            # copy a redacted, git-anchored brief to your clipboard
-tkr handoff <id> --to claude --launch    # save brief and launch Claude in that session's directory
-```
-
-### See where tokens and retry turns go (`tkr xray`)
-
-```bash
-tkr xray --days 7                        # terminal report (local, no hooks needed)
-tkr xray --days 7 --svg --out xray.svg   # export a shareable dark-mode SVG card
-```
-
 <p align="center">
   <img src="./assets/images/xray-card.png" alt="tkr xray card showing 691 local sessions across agy and opencode, 538 large reads, 1791 host truncations, 37 edit mismatch loops, 52% shell slice cut, 38 secret lines redacted, and 11 true .raw recalls." width="760">
 </p>
 
-### Turn recurring agent mistakes into short rules (`tkr learn`)
-
-Runs offline without hooks or model calls. Scans local logs across all 10 agents, balances the scan across active ones, flags `AGENTS.md` / `CLAUDE.md` bloat (`>150` lines) and dead file paths, keeps generic failure loops out of the rule block, and caps output at 5 rules by default:
-
-```bash
-tkr learn                                # scan recent sessions across all agents
-tkr learn .                              # scope to the current repo and check AGENTS.md
-tkr learn . --apply --dry-run            # preview where rules would be saved
-tkr learn . --apply                      # save pure rules to ~/.config/tokrim/learned/<repo>.md
-tkr learn . --apply --target AGENTS.md   # opt in to updating a repo file you own
-tkr learn . -c                           # copy the rule block to clipboard
-tkr learn . -p -c                        # copy a redacted prompt of receipts for your agent
-tkr learn --svg --out learn.svg          # export a dark-mode SVG card
-```
-
-When `tkr init --hook` is installed (Antigravity, Claude Code, Codex, Gemini CLI), `SessionStart` loads `~/.config/tokrim/learned/<repo>.md` once per session when that file exists and adds nothing when it does not.
-
-### Undo agent shell changes (`tkr undo`)
-
-Built-in `/rewind` usually misses shell edits (`rm`, `mv`, `sed -i`, scripts, formatters). When `tkr init --hook` is active, `tkr` saves a hidden shadow Git snapshot (`refs/tkr/undo/<session>`) before mutating agent shell commands (auto-pruned after 14 days), capturing tracked edits and untracked files without touching `git log`, `git branch`, `git stash`, or `.git/index`. It also pauses 4x identical repeated-command loops (`TOKRIM_RETRY=0` to disable), with an opt-in fallback command guard (`TOKRIM_GUARD=1`) for auto-approve runs without a sandbox. See [docs/undo.md](./docs/undo.md).
-
-```bash
-tkr undo --list                          # browse snapshots saved before shell commands
-tkr undo --diff                          # inspect line changes since the latest snapshot
-tkr undo --dry-run                       # preview files that would change
-tkr undo                                 # revert the latest step (saves a backup first)
-tkr undo --path src/auth.rs              # restore one file or folder (e.g. src/auth/)
-tkr undo --check "git push --force"      # test whether the opt-in guard blocks a command
-```
-
-### Inspect any session visually (`tkr autopsy`)
-
-Turns any session (or the highest-waste one with `--worst`) into a redacted terminal report, dark-mode SVG card, or standalone HTML file:
-
-```bash
-tkr autopsy -w --html --open              # pick the worst session and open the HTML waterfall
-tkr autopsy <id> --svg --out card.svg    # export a dark-mode SVG card
-tkr autopsy latest --copy                # copy a redacted Markdown summary for PRs or issues
-```
-
-Inside the HTML waterfall: click any red or amber dot on the burn chart to jump to that step, press `e` for the next error, press `/` to filter, and click **Copy summary** for a redacted recap.
-
-### Pack code & scrub secrets (`tkr pack` & `tkr redact`)
-
-```bash
-tkr pack src/auth.rs src --budget 8k --copy   # target files full, neighbors outlined, secrets redacted
-git diff | tkr redact --stats                 # scrub secrets from any pipe or file
-git diff | tkr redact --check                 # exit 1 if any secret is detected (great for CI)
-```
+</details>
 
 ---
 
