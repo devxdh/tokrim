@@ -83,6 +83,7 @@ Long, generic instruction files add tokens to every turn and hurt task accuracy.
 ### Notes
 
 - By default, `--apply` never touches `AGENTS.md`, `CLAUDE.md`, or `.gitignore`, so it stays clean on open-source repos. Pass `--target <path>` only when you want to update a file you own.
+- When `tkr init --hook` is installed on Antigravity, Claude Code, Codex, or Gemini CLI, a `SessionStart` hook loads `~/.config/tokrim/learned/<repo>.md` once per session when that file exists (and adds nothing when it does not).
 - When you pass `--target <path>`, `tkr` only updates the section between `<!-- tokrim-learned:start ... -->` and `<!-- tokrim-learned:end -->`. Your other rules stay untouched.
 - Claude Code deletes transcripts after 30 days by default (`cleanupPeriodDays` in `~/.claude/settings.json`). If older sessions are missing, check that setting.
 - Scans up to 250 sessions per run, balanced across active agents so one high-volume tool does not hide the others.

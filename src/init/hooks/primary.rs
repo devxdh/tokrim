@@ -28,6 +28,7 @@ pub(super) fn apply_hook_agy(home: &Path, dry_run: bool) -> io::Result<InitOutco
         has_hook_command(&s, "antigravity")
             && has_hook_command(&s, "agy-post")
             && has_hook_command(&s, "agy-post-invalidate")
+            && has_hook_command(&s, "session-start")
             && !(cfg!(windows) && entry_has_doubled_windows_backslash(v, "antigravity"))
     });
 
@@ -43,9 +44,15 @@ pub(super) fn apply_hook_agy(home: &Path, dry_run: bool) -> io::Result<InitOutco
     let pre_cmd = resolve_tkr_hook_command("antigravity");
     let post_cmd = resolve_tkr_hook_command("agy-post");
     let post_inv = resolve_tkr_hook_command("agy-post-invalidate");
+    let start_cmd = resolve_tkr_hook_command("session-start antigravity");
     let hooks_json = json!({
         "tokrim-rewrite": {
             "enabled": true,
+            "SessionStart": [{
+                "type": "command",
+                "command": start_cmd,
+                "timeout": 5
+            }],
             "PreToolUse": [{
                 "matcher": "run_command",
                 "hooks": [{
@@ -163,7 +170,25 @@ pub(super) fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOu
             })
         });
 
-    if has_pre_current && has_post_current && has_post_failure_current {
+    let has_session_start_current = root
+        .get("hooks")
+        .and_then(|h| h.get("SessionStart"))
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter().any(|entry| {
+                entry
+                    .get("hooks")
+                    .and_then(Value::as_array)
+                    .is_some_and(|hooks| {
+                        hooks
+                            .iter()
+                            .any(|h| is_exec_form_tkr_hook(h, "session-start"))
+                    })
+            })
+        });
+
+    if has_pre_current && has_post_current && has_post_failure_current && has_session_start_current
+    {
         return Ok(InitOutcome::AlreadyPresent(settings_path));
     }
     if dry_run {
@@ -308,6 +333,24 @@ pub(super) fn apply_hook_claude(home: &Path, dry_run: bool) -> io::Result<InitOu
                 "hooks": [exec_handler]
             }));
         }
+    }
+
+    if !has_session_start_current {
+        let start_arr = hooks_obj
+            .entry("SessionStart")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "SessionStart must be an array")
+            })?;
+        let tkr_bin = resolve_tkr_binary_path();
+        start_arr.push(json!({
+            "hooks": [{
+                "type": "command",
+                "command": tkr_bin,
+                "args": ["hook", "session-start", "claude"]
+            }]
+        }));
     }
 
     let existed = settings_path.exists();
@@ -462,8 +505,21 @@ pub(super) fn apply_hook_codex(home: &Path, dry_run: bool) -> io::Result<InitOut
             .get("hooks")
             .and_then(|h| h.get("PreToolUse"))
             .is_some_and(|v| entry_has_doubled_windows_backslash(v, "codex"));
+    let has_start = root
+        .get("hooks")
+        .and_then(|h| h.get("SessionStart"))
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter()
+                .any(|entry| has_hook_command(&entry.to_string(), "session-start"))
+        });
+    let has_broken_start = cfg!(windows)
+        && root
+            .get("hooks")
+            .and_then(|h| h.get("SessionStart"))
+            .is_some_and(|v| entry_has_doubled_windows_backslash(v, "session-start"));
 
-    if already_nested && !has_legacy_root && !has_broken_windows {
+    if already_nested && has_start && !has_legacy_root && !has_broken_windows && !has_broken_start {
         return Ok(InitOutcome::AlreadyPresent(hooks_path));
     }
     if dry_run {
@@ -512,6 +568,24 @@ pub(super) fn apply_hook_codex(home: &Path, dry_run: bool) -> io::Result<InitOut
             "hooks": [{
                 "type": "command",
                 "command": resolve_tkr_hook_command("codex")
+            }]
+        }));
+    }
+    if !has_start || has_broken_start {
+        let start_arr = hooks_obj
+            .entry("SessionStart")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "SessionStart must be an array")
+            })?;
+        if has_broken_start {
+            start_arr.retain(|entry| !has_hook_command(&entry.to_string(), "session-start"));
+        }
+        start_arr.push(json!({
+            "hooks": [{
+                "type": "command",
+                "command": resolve_tkr_hook_command("session-start codex")
             }]
         }));
     }

@@ -32,5 +32,6 @@ pub mod spill;
 pub mod stats;
 pub mod transformer;
 pub mod ui;
+pub mod undo;
 pub mod update;
 pub mod xray;

@@ -195,12 +195,23 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
                 "post-failure",
                 dry_run,
             )?;
+            let start = remove_hook_from_array(
+                &path,
+                &["hooks", "SessionStart"],
+                "session-start",
+                dry_run,
+            )?;
             if matches!(pre, InitOutcome::Removed(_) | InitOutcome::WouldModify(_)) {
                 Ok(pre)
             } else if matches!(post, InitOutcome::Removed(_) | InitOutcome::WouldModify(_)) {
                 Ok(post)
-            } else {
+            } else if matches!(
+                post_fail,
+                InitOutcome::Removed(_) | InitOutcome::WouldModify(_)
+            ) {
                 Ok(post_fail)
+            } else {
+                Ok(start)
             }
         }
         AgentTarget::Cursor => {
@@ -222,22 +233,35 @@ pub fn remove_hook(home: &Path, target: AgentTarget, dry_run: bool) -> io::Resul
         AgentTarget::Codex => {
             let path = home.join(".codex").join("hooks.json");
             let nested = remove_hook_from_array(&path, &["hooks", "PreToolUse"], "codex", dry_run)?;
+            let start = remove_hook_from_array(
+                &path,
+                &["hooks", "SessionStart"],
+                "session-start",
+                dry_run,
+            )?;
             let legacy = remove_hook_from_array(&path, &["PreToolUse"], "codex", dry_run)?;
             if matches!(
                 nested,
                 InitOutcome::Removed(_) | InitOutcome::WouldModify(_)
             ) {
                 Ok(nested)
+            } else if matches!(start, InitOutcome::Removed(_) | InitOutcome::WouldModify(_)) {
+                Ok(start)
             } else {
                 Ok(legacy)
             }
         }
-        AgentTarget::GeminiCli => remove_hook_from_array(
-            &home.join(".gemini").join("settings.json"),
-            &["hooks", "BeforeTool"],
-            "gemini",
-            dry_run,
-        ),
+        AgentTarget::GeminiCli => {
+            let p = home.join(".gemini").join("settings.json");
+            let pre = remove_hook_from_array(&p, &["hooks", "BeforeTool"], "gemini", dry_run)?;
+            let start =
+                remove_hook_from_array(&p, &["hooks", "SessionStart"], "session-start", dry_run)?;
+            if matches!(pre, InitOutcome::Removed(_) | InitOutcome::WouldModify(_)) {
+                Ok(pre)
+            } else {
+                Ok(start)
+            }
+        }
         AgentTarget::Copilot => remove_file_if_present(
             &home.join(".copilot").join("hooks").join("tokrim.json"),
             dry_run,
@@ -463,7 +487,8 @@ pub(super) fn is_exec_form_tkr_hook(handler: &Value, hook_target: &str) -> bool 
         .get("args")
         .and_then(Value::as_array)
         .is_some_and(|args| {
-            args.len() == 2
+            args.len() >= 2
+                && args.len() <= 3
                 && args[0].as_str() == Some("hook")
                 && args[1].as_str() == Some(hook_target)
         })

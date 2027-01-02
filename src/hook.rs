@@ -13,7 +13,7 @@ use crate::init;
 use crate::router::{self, TargetTool};
 use crate::runner::HOOK_ENV;
 
-mod lexer;
+pub(crate) mod lexer;
 pub mod permissions;
 
 /// Runs `tkr hook <antigravity|claude|cursor|codex|gemini|copilot|cline>`, reading a
@@ -22,7 +22,7 @@ pub mod permissions;
 pub fn run_hook(args: &[String]) -> i32 {
     let Some(target) = args.first().map(String::as_str) else {
         eprintln!(
-            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|post|post-failure|post-copilot|post-cursor|post-openclaw|post-pi|cursor|codex|gemini|copilot|cline>"
+            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|post|post-failure|post-copilot|post-cursor|post-openclaw|post-pi|cursor|codex|gemini|copilot|cline|opencode|pi|session-start>"
         );
         return 2;
     };
@@ -35,7 +35,14 @@ pub fn run_hook(args: &[String]) -> i32 {
     let Ok(val) = serde_json::from_str::<Value>(&input) else {
         match target {
             "antigravity" | "gemini" => println!("{{\"decision\":\"allow\"}}"),
-            "agy-post" | "post-antigravity" | "agy-post-invalidate" => println!("{{}}"),
+            "agy-post"
+            | "post-antigravity"
+            | "agy-post-invalidate"
+            | "opencode"
+            | "pi"
+            | "session-start" => {
+                println!("{{}}")
+            }
             "cursor" => println!("{{\"permission\":\"allow\"}}"),
             "copilot" => println!("{{}}"),
             "cline" => println!("{{\"cancel\":false}}"),
@@ -96,9 +103,14 @@ pub fn run_hook(args: &[String]) -> i32 {
         "gemini" => handle_gemini(&val),
         "copilot" => handle_copilot(&val),
         "cline" => handle_cline(&val),
+        "opencode" | "pi" => handle_plugin_pretool(&val, target),
+        "session-start" => {
+            let sub = args.get(1).map(String::as_str).unwrap_or("claude");
+            handle_session_start(sub, &val);
+        }
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-failure, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
+                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-failure, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, cline, opencode, pi, or session-start)",
                 other
             );
             return 2;
@@ -135,7 +147,8 @@ pub fn run_rewrite(args: &[String]) -> i32 {
 }
 
 /// Handles Antigravity `PreToolUse` JSON (`toolCall.args.CommandLine`) and prints
-/// an `allow` decision with an optional `overwrite.CommandLine`.
+/// an `allow` decision with an optional `overwrite.CommandLine`, or `deny` when blocked
+/// by the command guard.
 /// Why: Antigravity's `PreToolUse` schema requires `"decision": "allow"` alongside `"overwrite"`.
 fn handle_antigravity(val: &Value) {
     let cmd = val
@@ -144,19 +157,30 @@ fn handle_antigravity(val: &Value) {
         .and_then(|a| a.get("CommandLine"))
         .and_then(Value::as_str);
 
-    if let Some(original) = cmd
-        && !is_tiny_antigravity_noop(original)
-        && let Some(rewritten) =
-            rewrite_for_hook_with_extra_flags(original, val, true, "--max-bytes 9216")
-    {
-        let out = json!({
-            "decision": "allow",
-            "overwrite": {
-                "CommandLine": rewritten
-            }
-        });
-        println!("{}", out);
-        return;
+    if let Some(original) = cmd {
+        if let Some(block) = guard_and_snapshot(original, val, "agy") {
+            println!(
+                "{}",
+                json!({
+                    "decision": "deny",
+                    "reason": block.reason
+                })
+            );
+            return;
+        }
+        if !is_tiny_antigravity_noop(original)
+            && let Some(rewritten) =
+                rewrite_for_hook_with_extra_flags(original, val, true, "--max-bytes 9216")
+        {
+            let out = json!({
+                "decision": "allow",
+                "overwrite": {
+                    "CommandLine": rewritten
+                }
+            });
+            println!("{}", out);
+            return;
+        }
     }
     println!("{{\"decision\":\"allow\"}}");
 }
@@ -391,6 +415,19 @@ fn handle_claude(val: &Value) {
             return;
         }
 
+        // Run command guard + retry breaker + shadow snapshot before rewriting.
+        if let Some(block) = guard_and_snapshot(original, val, "claude") {
+            let out = json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": block.reason
+                }
+            });
+            println!("{}", out);
+            return;
+        }
+
         // Claude Code explicitly distinguishes `PowerShell` from `Bash` (Git Bash on Windows
         // still supports POSIX `KEY=VAL`), so only switch to `--hook` when the payload names a
         // non-POSIX shell tool.
@@ -521,17 +558,26 @@ fn rewrite_for_hook_with_extra_flags(
 fn handle_cursor(val: &Value) {
     let cmd = val.get("command").and_then(Value::as_str);
 
-    if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_for_hook(original, val, true)
-    {
-        let out = json!({
-            "permission": "allow",
-            "updated_input": {
-                "command": rewritten
-            }
-        });
-        println!("{}", out);
-        return;
+    if let Some(original) = cmd {
+        if let Some(block) = guard_and_snapshot(original, val, "cursor") {
+            let out = json!({
+                "permission": "deny",
+                "user_message": block.reason,
+                "agent_message": block.reason
+            });
+            println!("{}", out);
+            return;
+        }
+        if let Some(rewritten) = rewrite_for_hook(original, val, true) {
+            let out = json!({
+                "permission": "allow",
+                "updated_input": {
+                    "command": rewritten
+                }
+            });
+            println!("{}", out);
+            return;
+        }
     }
     println!("{{\"permission\":\"allow\"}}");
 }
@@ -548,20 +594,31 @@ fn handle_codex(val: &Value) {
     };
     let cmd = tool_input.get("command").and_then(Value::as_str);
 
-    if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_for_hook(original, val, true)
-    {
-        let mut updated = tool_input.as_object().cloned().unwrap_or_default();
-        updated.insert("command".to_string(), Value::String(rewritten));
-        let out = json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "allow",
-                "updatedInput": updated
-            }
-        });
-        println!("{}", out);
-        return;
+    if let Some(original) = cmd {
+        if let Some(block) = guard_and_snapshot(original, val, "codex") {
+            let out = json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": block.reason
+                }
+            });
+            println!("{}", out);
+            return;
+        }
+        if let Some(rewritten) = rewrite_for_hook(original, val, true) {
+            let mut updated = tool_input.as_object().cloned().unwrap_or_default();
+            updated.insert("command".to_string(), Value::String(rewritten));
+            let out = json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                    "updatedInput": updated
+                }
+            });
+            println!("{}", out);
+            return;
+        }
     }
     println!("{{}}");
 }
@@ -575,23 +632,31 @@ fn handle_gemini(val: &Value) {
         .and_then(|ti| ti.get("command"))
         .and_then(Value::as_str);
 
-    if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_for_hook(original, val, true)
-    {
-        let mut updated_input = val
-            .get("tool_input")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        updated_input.insert("command".to_string(), Value::String(rewritten));
-        let out = json!({
-            "decision": "allow",
-            "hookSpecificOutput": {
-                "tool_input": updated_input
-            }
-        });
-        println!("{}", out);
-        return;
+    if let Some(original) = cmd {
+        if let Some(block) = guard_and_snapshot(original, val, "gemini") {
+            let out = json!({
+                "decision": "deny",
+                "reason": block.reason
+            });
+            println!("{}", out);
+            return;
+        }
+        if let Some(rewritten) = rewrite_for_hook(original, val, true) {
+            let mut updated_input = val
+                .get("tool_input")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            updated_input.insert("command".to_string(), Value::String(rewritten));
+            let out = json!({
+                "decision": "allow",
+                "hookSpecificOutput": {
+                    "tool_input": updated_input
+                }
+            });
+            println!("{}", out);
+            return;
+        }
     }
     println!("{{\"decision\":\"allow\"}}");
 }
@@ -610,19 +675,27 @@ fn handle_copilot(val: &Value) {
         .and_then(|obj| obj.get("command"))
         .and_then(Value::as_str);
 
-    if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_for_hook(original, val, true)
-    {
-        let mut modified = parsed_args
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default();
-        modified.insert("command".to_string(), Value::String(rewritten));
-        // Omit `permissionDecision` so Copilot CLI applies `modifiedArgs` under its own policy.
-        let out = json!({
-            "modifiedArgs": modified
-        });
-        println!("{}", out);
-        return;
+    if let Some(original) = cmd {
+        if let Some(block) = guard_and_snapshot(original, val, "copilot") {
+            let out = json!({
+                "permissionDecision": "deny",
+                "permissionDecisionReason": block.reason
+            });
+            println!("{}", out);
+            return;
+        }
+        if let Some(rewritten) = rewrite_for_hook(original, val, true) {
+            let mut modified = parsed_args
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default();
+            modified.insert("command".to_string(), Value::String(rewritten));
+            // Omit `permissionDecision` so Copilot CLI applies `modifiedArgs` under its own policy.
+            let out = json!({
+                "modifiedArgs": modified
+            });
+            println!("{}", out);
+            return;
+        }
     }
     println!("{{}}");
 }
@@ -638,19 +711,147 @@ fn handle_cline(val: &Value) {
         .or_else(|| val.get("tool_input").and_then(|ti| ti.get("command")))
         .and_then(Value::as_str);
 
-    if let Some(original) = cmd
-        && let Some(rewritten) = rewrite_command(original)
-    {
-        let out = json!({
-            "cancel": false,
-            "contextModification": format!(
-                "Tip: prefer `{rewritten}` to reduce noisy command output while preserving errors and .raw recovery."
-            )
-        });
-        println!("{}", out);
-        return;
+    if let Some(original) = cmd {
+        if let Some(block) = guard_and_snapshot(original, val, "cline") {
+            let out = json!({
+                "cancel": true,
+                "errorMessage": block.reason
+            });
+            println!("{}", out);
+            return;
+        }
+        if let Some(rewritten) = rewrite_command(original) {
+            let out = json!({
+                "cancel": false,
+                "contextModification": format!(
+                    "Tip: prefer `{rewritten}` to reduce noisy command output while preserving errors and .raw recovery."
+                )
+            });
+            println!("{}", out);
+            return;
+        }
     }
     println!("{{\"cancel\":false}}");
+}
+
+/// Handles OpenCode and Pi plugin `pre-tool` JSON (`{ command, session_id?, cwd? }`),
+/// running snapshots, the retry breaker, optional guard checks, and command rewriting
+/// in one subprocess call.
+fn handle_plugin_pretool(val: &Value, tool_label: &str) {
+    if let Some(original) = val.get("command").and_then(Value::as_str) {
+        if let Some(block) = guard_and_snapshot(original, val, tool_label) {
+            println!("{}", json!({ "block": true, "reason": block.reason }));
+            return;
+        }
+        if let Some(rewritten) = rewrite_for_hook(original, val, true) {
+            println!("{}", json!({ "command": rewritten }));
+            return;
+        }
+    }
+    println!("{{}}");
+}
+
+/// Extracts the working directory reported by a harness hook payload (falling back to cwd).
+fn extract_hook_cwd(val: &Value) -> Option<std::path::PathBuf> {
+    if let Some(s) = val
+        .get("cwd")
+        .or_else(|| {
+            val.get("toolCall")
+                .and_then(|tc| tc.get("args"))
+                .and_then(|a| a.get("Cwd"))
+        })
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(std::path::PathBuf::from(s));
+    }
+    if let Some(uri) = val
+        .get("workspacePaths")
+        .or_else(|| val.get("workspace_roots"))
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        let stripped = uri.strip_prefix("file://").unwrap_or(uri);
+        return Some(std::path::PathBuf::from(stripped));
+    }
+    std::env::current_dir().ok()
+}
+
+/// Runs command guard checks and takes a shadow Git snapshot before mutating commands.
+/// Always fails open on snapshot errors so a broken repo never stalls an agent.
+fn guard_and_snapshot(
+    original: &str,
+    val: &Value,
+    tool_label: &str,
+) -> Option<crate::undo::BlockVerdict> {
+    let sid = extract_safe_session_id(val);
+    if let Some(block) = crate::undo::check_command_with_retry(original, sid) {
+        return Some(block);
+    }
+    if crate::undo::should_snapshot_command(original)
+        && let Some(cwd) = extract_hook_cwd(val)
+    {
+        let _ = crate::undo::take_snapshot(&cwd, original, tool_label, sid, "pre");
+    }
+    None
+}
+
+/// Loads per-repo learned rules from `~/.config/tokrim/learned/<repo>.md` once at `SessionStart`.
+/// Prints `{}` (no tokens, no context mutation) when no rules file exists for this repo.
+pub fn handle_session_start(target: &str, val: &Value) {
+    let Some(text) = load_learned_rules_for_hook(val) else {
+        if matches!(
+            target,
+            "antigravity" | "agy" | "claude" | "codex" | "gemini"
+        ) {
+            println!("{{}}");
+        }
+        return;
+    };
+    match target {
+        "antigravity" | "agy" => {
+            println!(
+                "{}",
+                json!({
+                    "injectSteps": [{
+                        "systemMessage": {
+                            "systemMessage": text
+                        }
+                    }]
+                })
+            );
+        }
+        "claude" | "codex" | "gemini" => {
+            println!(
+                "{}",
+                json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": "SessionStart",
+                        "additionalContext": text
+                    }
+                })
+            );
+        }
+        "opencode" | "pi" | "plain" => {
+            print!("{text}");
+        }
+        _ => {
+            println!("{{}}");
+        }
+    }
+}
+
+/// Reads pure Markdown learned rules for the repo containing `val`'s cwd/workspace, if present.
+pub fn load_learned_rules_for_hook(val: &Value) -> Option<String> {
+    let store_dir = crate::learn::learned_store_dir()?;
+    let cwd = extract_hook_cwd(val)?;
+    let repo_root = crate::undo::find_git_root(&cwd).unwrap_or(cwd);
+    let path = crate::learn::repo_rules_path(&store_dir, &repo_root);
+    let raw = std::fs::read_to_string(path).ok()?;
+    let trimmed = raw.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 /// Rewrites a bare (or `rtk`-prefixed) command—or individual segments of an unquoted
