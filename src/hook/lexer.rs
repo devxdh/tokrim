@@ -46,9 +46,13 @@ pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str, bool)>>
             match b {
                 b'\\' => escaped = true,
                 b'"' => in_double = false,
-                // Reject command substitution inside double quotes (e.g. "$(rm -rf /)" or "`id`").
+                // Reject backticks across the chain; mark only this segment non-rewritable on balanced `$(...)`.
                 b'`' => return None,
-                b'$' if bytes.get(idx + 1) == Some(&b'(') => return None,
+                b'$' if bytes.get(idx + 1) == Some(&b'(') => {
+                    idx = scan_balanced_cmd_subst(bytes, idx + 2)?;
+                    seg_rewritable = false;
+                    continue;
+                }
                 _ => {}
             }
             idx += 1;
@@ -85,7 +89,11 @@ pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str, bool)>>
             b'\'' => in_single = true,
             b'"' => in_double = true,
             b'(' | b')' | b'`' | b'{' | b'}' => return None,
-            b'$' if bytes.get(idx + 1) == Some(&b'(') => return None,
+            b'$' if bytes.get(idx + 1) == Some(&b'(') => {
+                idx = scan_balanced_cmd_subst(bytes, idx + 2)?;
+                seg_rewritable = false;
+                continue;
+            }
             b'<' => {
                 // Reject heredocs (`<<`) across the whole command; single `<` only skips this segment.
                 if bytes.get(idx + 1) == Some(&b'<') {
@@ -168,6 +176,59 @@ pub(crate) fn split_rewrite_chains(cmd: &str) -> Option<Vec<(&str, &str, bool)>>
     }
 
     Some(parts)
+}
+
+/// Scans past a balanced `$(...)` command substitution starting right after `$(`.
+/// Returns the byte index immediately after the matching `)`, or `None` if unclosed
+/// or containing unsafe constructs (backticks or heredocs).
+fn scan_balanced_cmd_subst(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut depth = 1usize;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut idx = start;
+    while idx < bytes.len() {
+        let b = bytes[idx];
+        if escaped {
+            escaped = false;
+            idx += 1;
+            continue;
+        }
+        if in_single {
+            if b == b'\'' {
+                in_single = false;
+            }
+            idx += 1;
+            continue;
+        }
+        if in_double {
+            match b {
+                b'\\' => escaped = true,
+                b'"' => in_double = false,
+                b'`' => return None,
+                _ => {}
+            }
+            idx += 1;
+            continue;
+        }
+        match b {
+            b'\\' => escaped = true,
+            b'\'' => in_single = true,
+            b'"' => in_double = true,
+            b'`' => return None,
+            b'<' if bytes.get(idx + 1) == Some(&b'<') => return None,
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(idx + 1);
+                }
+            }
+            _ => {}
+        }
+        idx += 1;
+    }
+    None
 }
 
 /// Returns true when `bytes[idx]` (`>`) is part of a standalone `2>&1` or `1>&2` fd-merge.

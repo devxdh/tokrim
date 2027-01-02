@@ -121,6 +121,9 @@ Every command is piped (`| cat`) to match how AI coding agents read terminal out
 
 ## Live Agent Harness Reports (`reports/agents/`)
 
-- [Antigravity (`agy 1.6.4` · Gemini Neon High, `rtk 1.4.0` vs `tkr 1.30.2`, 38 commands + 4 live sessions)](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md): **82.3%** vs **53.8%**, **56/58** facts · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md)
+- [Antigravity (`agy 1.6.7` · Gemini Helium High V3, `rtk-ai/rtk` @ `71ee8894`, `raw` vs `rtk 1.4.0` vs `tkr 1.39.1+fixes`, 12 tasks x `k=3`)](./reports/agents/AGY_GEMINI_HELIUM_HIGH_RTK_REPO_V3_TEST.md): Shell-Heavy **-9.3% Gem / -8.0% S5.6 (`p=0.0312`)**, fresh input **-21.2%**, **0** truncs (vs `rtk 10`, `raw 15`), **36/36** pass · [log](./reports/agents/AGY_GEMINI_HELIUM_HIGH_RTK_REPO_V3_LOG.md)
+- [Antigravity (`agy 1.6.7` · Gemini Helium Low V2, `rtk-ai/rtk` @ `71ee8894`, `raw` vs `rtk 1.4.0` vs `tkr 1.39.1+fixes`, 12 tasks x `k=3`)](./reports/agents/AGY_GEMINI_HELIUM_LOW_RTK_REPO_V2_TEST.md): Overall fresh input **-11.6% (`p=0.0073`)**, Shell-Heavy **-10.9% Gem / -8.2% S5.6**, **0** truncs (vs `rtk 4`, `raw 12`), **36/36** pass · [log](./reports/agents/AGY_GEMINI_HELIUM_LOW_RTK_REPO_V2_LOG.md)
+- [Antigravity (`agy 1.6.4` · Gemini Neon High, `tokrim` repo, `k=3`)](./reports/agents/AGY_GEMINI_NEON_HIGH_TEST.md): fresh input **-24.4%**, Shell-Heavy **-20.3% Gem / -15.5% S5.6**, **18/18** pass · [log](./reports/agents/AGY_GEMINI_NEON_HIGH_LOG.md)
+- [Antigravity (`agy 1.6.4` · Gemini Neon Low, `tokrim` repo, `k=3`)](./reports/agents/AGY_GEMINI_NEON_LOW_TEST.md): fresh input **-9.3%**, Shell-Heavy **-11.1% Gem / -8.1% S5.6**, **18/18** pass · [log](./reports/agents/AGY_GEMINI_NEON_LOW_LOG.md)
 - [Antigravity (Claude Opus 5.5, `rtk 1.4.0` vs `tkr 1.22.0`, 37 commands)](./reports/agents/AGY_CLAUDE_OPUS_TEST.md): **87.8%** vs **58.5%** · [log](./reports/agents/AGY_CLAUDE_OPUS_LOG.md)
-- [All agent reports](./reports/agents/README.md) · run your own with [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md)
+- [All agent reports & pooled stats](./reports/agents/README.md) · run your own with [`.agents/skills/agent-benchmark/SKILL.md`](./.agents/skills/agent-benchmark/SKILL.md)

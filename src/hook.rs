@@ -277,6 +277,7 @@ fn is_narrow_single_test(words: &[&str]) -> bool {
                 return false;
             }
             let mut has_target = false;
+            let mut has_package = false;
             let mut skip_next = false;
             for &w in rest {
                 if skip_next {
@@ -286,27 +287,31 @@ fn is_narrow_single_test(words: &[&str]) -> bool {
                 if w == "--" {
                     // Only treat as narrow when a real test filter follows (not e.g. `-- --ignored`).
                     let rest_idx = rest.iter().position(|&x| x == "--").unwrap_or(rest.len());
-                    return rest
-                        .get(rest_idx + 1..)
-                        .is_some_and(|tail| tail.iter().any(|t| !t.starts_with('-')));
+                    return !has_package
+                        && rest
+                            .get(rest_idx + 1..)
+                            .is_some_and(|tail| tail.iter().any(|t| !t.starts_with('-')));
                 }
                 if matches!(w, "--test" | "--bin" | "--example" | "--bench") {
                     has_target = true;
                     skip_next = true;
                     continue;
                 }
-                if matches!(
-                    w,
-                    "-p" | "--package" | "--features" | "--target" | "--profile"
-                ) {
+                if matches!(w, "-p" | "--package") {
+                    has_package = true;
+                    skip_next = true;
+                    continue;
+                }
+                if matches!(w, "--features" | "--target" | "--profile") {
                     skip_next = true;
                     continue;
                 }
                 if w.starts_with('-') {
                     continue;
                 }
-                // Explicit positional test filter (e.g. `my_test_name` or `mod::test_name`).
-                if has_target || w.contains("::") || w.len() >= 16 {
+                // Explicit positional test filter on a single target (never skip multi-target `-p <pkg>`
+                // invocations whose `Compiling`/`Running`/`filtered out` headers exceed the hook notice).
+                if !has_package && (has_target || w.contains("::") || w.len() >= 16) {
                     return true;
                 }
             }

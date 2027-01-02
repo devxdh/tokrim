@@ -2246,3 +2246,207 @@ Start  2: slow_fail\n\
     );
     assert!(!ctest_out.contains("ok detail"), "{ctest_out}");
 }
+
+#[test]
+fn cargo_custom_target_dir_per_suite_counts_and_failure_dedup() {
+    use tokrim::transformer::cargo::CargoTransformer;
+
+    let ctx = TransformContext {
+        tool: "cargo",
+        args: &[],
+    };
+
+    // 1. Custom CARGO_TARGET_DIR (`cargo-target-tkr/` without `target/`) + multi-suite summary
+    //    emits per-suite counts and strips `Compiling`/`Running` boilerplate cleanly.
+    let multi = "\
+   Compiling rtk-engine v0.49.0 (/tmp/wt/engine)\n\
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.39s\n\
+     Running unittests src/lib.rs (/tmp/cargo-target-tkr/debug/deps/rtk_engine-abc)\n\
+running 299 tests\n\
+test a::ok_one ... ok\n\
+test result: ok. 299 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s\n\
+     Running tests/guide_examples.rs (/tmp/cargo-target-tkr/debug/deps/guide_examples-def)\n\
+running 1 test\n\
+test guide_ok ... ok\n\
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\
+   Doc-tests rtk_engine\n\
+running 0 tests\n\
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+    let out = String::from_utf8(CargoTransformer.transform(multi.as_bytes(), &ctx).output).unwrap();
+    assert!(!out.contains("Running unittests"), "{out}");
+    assert!(!out.contains("Compiling "), "{out}");
+    assert!(
+        out.contains("ok: 300 passed, 0 failed (2 suites) [lib 299, guide_examples 1]"),
+        "{out}"
+    );
+
+    // 2. Failing test run keeps panic location/assertion verbatim while dropping duplicate trailing list.
+    let failing = "\
+running 2 tests\n\
+test ok_case ... ok\n\
+test methods::truncate::tests::test_long_line_capped ... FAILED\n\
+\n\
+failures:\n\
+\n\
+---- methods::truncate::tests::test_long_line_capped stdout ----\n\
+thread 'methods::truncate::tests::test_long_line_capped' panicked at engine/src/methods/truncate.rs:92:9:\n\
+assertion failed: out.chars().count() <= MAX_LINE_CHARS\n\
+\n\
+failures:\n\
+    methods::truncate::tests::test_long_line_capped\n\
+\n\
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n";
+    let fout =
+        String::from_utf8(CargoTransformer.transform(failing.as_bytes(), &ctx).output).unwrap();
+    assert!(
+        fout.contains("engine/src/methods/truncate.rs:92:9"),
+        "{fout}"
+    );
+    assert!(
+        fout.contains("test result: FAILED. 1 passed; 1 failed"),
+        "{fout}"
+    );
+    assert_eq!(
+        fout.matches("failures:").count(),
+        1,
+        "duplicate trailing failures: block should be dropped:\n{fout}"
+    );
+}
+
+#[test]
+fn diff_omitted_cargo_lock_summarizes_changed_package_versions() {
+    use tokrim::transformer::diff::DiffTransformer;
+
+    let diff = concat!(
+        "diff --git a/Cargo.lock b/Cargo.lock\n",
+        "--- a/Cargo.lock\n",
+        "+++ b/Cargo.lock\n",
+        "@@ -10,7 +10,7 @@\n",
+        " [[package]]\n",
+        " name = \"htmd\"\n",
+        "-version = \"0.5.6\"\n",
+        "+version = \"0.7.0\"\n",
+        " source = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+        "diff --git a/engine/Cargo.toml b/engine/Cargo.toml\n",
+        "--- a/engine/Cargo.toml\n",
+        "+++ b/engine/Cargo.toml\n",
+        "@@ -18,1 +18,1 @@\n",
+        "-htmd = \"0.5.6\"\n",
+        "+htmd = \"0.7.0\"\n",
+    );
+    let ctx = TransformContext {
+        tool: "git",
+        args: &[],
+    };
+    let out = String::from_utf8(DiffTransformer.transform(diff.as_bytes(), &ctx).output).unwrap();
+    assert!(
+        out.contains("[tkr: omitted lockfile diff Cargo.lock (")
+            && out.contains("changed: htmd 0.5.6 -> 0.7.0"),
+        "expected lockfile bump summary, got:\n{out}"
+    );
+}
+
+#[test]
+fn cargo_clippy_clean_summary_and_failing_test_prelude_dedup() {
+    use tokrim::transformer::cargo::CargoTransformer;
+
+    let clippy_args = vec![
+        "clippy".to_string(),
+        "-p".to_string(),
+        "rtk-engine".to_string(),
+    ];
+    let clippy_ctx = TransformContext {
+        tool: "cargo",
+        args: &clippy_args,
+    };
+    let clippy_raw = "    Checking rtk-engine v0.49.0\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.42s\n";
+    let cout = String::from_utf8(
+        CargoTransformer
+            .transform(clippy_raw.as_bytes(), &clippy_ctx)
+            .output,
+    )
+    .unwrap();
+    assert_eq!(cout, "cargo clippy: ok (0 warnings, 0 errors, 0.42s)\n");
+
+    let test_ctx = TransformContext {
+        tool: "cargo",
+        args: &[],
+    };
+    let failing = concat!(
+        "running 2 tests\n",
+        "test ok_case ... ok\n",
+        "test methods::truncate::tests::test_long_line_capped ... FAILED\n",
+        "\n",
+        "failures:\n",
+        "\n",
+        "---- methods::truncate::tests::test_long_line_capped stdout ----\n",
+        "thread 'methods::truncate::tests::test_long_line_capped' panicked at engine/src/methods/truncate.rs:92:9:\n",
+        "assertion failed: out.chars().count() <= MAX_LINE_CHARS\n",
+        "\n",
+        "failures:\n",
+        "    methods::truncate::tests::test_long_line_capped\n",
+        "\n",
+        "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n",
+    );
+    let fout = String::from_utf8(
+        CargoTransformer
+            .transform(failing.as_bytes(), &test_ctx)
+            .output,
+    )
+    .unwrap();
+    assert!(
+        fout.contains("engine/src/methods/truncate.rs:92:9"),
+        "{fout}"
+    );
+    assert_eq!(
+        fout.matches("failures:").count(),
+        1,
+        "duplicate trailing failures: block should be dropped:\n{fout}"
+    );
+}
+
+#[test]
+fn gh_pr_view_compacts_header_to_two_dense_lines() {
+    use tokrim::transformer::markdown::MarkdownTransformer;
+
+    let pr_raw = concat!(
+        "title:\tbuild(proxy): add a release profile\n",
+        "state:\tMERGED\n",
+        "author:\tyacineb (Yacine)\n",
+        "labels:\t\n",
+        "assignees:\t\n",
+        "reviewers:\taeppling (Approved), muradsalamov208-ship-it (Approved), bob (Changes requested)\n",
+        "projects:\t\n",
+        "milestone:\t\n",
+        "number:\t5534\n",
+        "url:\thttps://github.com/rtk-ai/rtk/pull/5534\n",
+        "additions:\t11\n",
+        "deletions:\t0\n",
+        "auto-merge:\tdisabled\n",
+        "--\n",
+        "## Summary\n\nAdds LTO.\n",
+    );
+    let args = vec!["pr".to_string(), "view".to_string(), "5534".to_string()];
+    let ctx = TransformContext {
+        tool: "gh",
+        args: &args,
+    };
+    let out = String::from_utf8(
+        MarkdownTransformer
+            .transform(pr_raw.as_bytes(), &ctx)
+            .output,
+    )
+    .unwrap();
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines[0],
+        "[MERGED] #5534 build(proxy): add a release profile"
+    );
+    assert_eq!(
+        lines[1],
+        "yacineb | +11/-0 | rev: 2 approved, changes requested: bob | https://github.com/rtk-ai/rtk/pull/5534"
+    );
+    assert_eq!(lines[2], "--");
+    assert!(out.contains("Adds LTO."), "{out}");
+    assert!(!out.contains("auto-merge"), "{out}");
+}

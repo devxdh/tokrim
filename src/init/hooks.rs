@@ -86,8 +86,26 @@ fn entry_has_doubled_windows_backslash(val: &Value, hook_target: &str) -> bool {
     }
 }
 
+fn is_stable_exe_path(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    p.file_stem().and_then(|st| st.to_str()) == Some("tkr")
+        && !s.contains("/Cellar/")
+        && !s.contains("\\Cellar\\")
+        && !s.contains("/linuxbrew/")
+        && !s.contains("/target/debug/")
+        && !s.contains("\\target\\debug\\")
+}
+
 fn find_stable_tkr_path() -> Option<PathBuf> {
-    // Prefer `$PATH` first so versioned Homebrew Cellar `argv[0]` paths don't break on upgrade.
+    // Prefer the running binary when it lives at a stable location (e.g. ~/.cargo/bin,
+    // ~/.local/bin, or target/release) so `tkr init --hook` always wires the exact binary
+    // the user invoked. Fall back to `$PATH` for versioned Homebrew Cellar or debug paths.
+    if let Ok(exe) = env::current_exe()
+        && is_stable_exe_path(&exe)
+    {
+        return Some(exe);
+    }
+
     if let Some(path_var) = env::var_os("PATH") {
         for dir in env::split_paths(&path_var) {
             #[cfg(windows)]

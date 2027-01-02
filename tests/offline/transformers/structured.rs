@@ -891,3 +891,55 @@ fn json_large_object_emits_one_line_schema_sketch_with_original_lengths() {
     .transform_with_report(&small, &ctx);
     assert!(small_note.is_none(), "unexpected note: {small_note:?}");
 }
+
+#[test]
+fn json_agy_9kb_cap_triggers_6kb_regime_and_preserves_wide_object_array_counts() {
+    use serde_json::{Map, Value, json};
+    use tokrim::transformer::json::cap_json_value_with_report;
+
+    // Simulate GitHub Release JSON with 15 scalar keys before `assets` (10 items, >20 KB total).
+    let mut obj = Map::new();
+    for i in 0..15 {
+        obj.insert(format!("field_{i:02}"), json!(format!("val-{i}")));
+    }
+    let assets: Vec<Value> = (0..10)
+        .map(|i| {
+            json!({
+                "id": 1000 + i,
+                "name": format!("rtk-v0.49.0-target-{i}.tar.gz"),
+                "browser_download_url": format!("https://example.com/{i}/{}", "x".repeat(1800))
+            })
+        })
+        .collect();
+    obj.insert("assets".to_string(), Value::Array(assets));
+    let mut val = Value::Object(obj);
+    let raw = serde_json::to_vec(&val).unwrap();
+    assert!(raw.len() > 18_000);
+
+    // Antigravity passes `--max-bytes 9216`: overflow must trigger the <= 6 KB cap
+    // AND keep `_tkr_counts[".assets"] == 10` inline so agents never recall `.raw` to count items.
+    let report = cap_json_value_with_report(&mut val, 9_216).unwrap();
+    assert!(
+        report.output.len() <= 6_144,
+        "expected <= 6 KB cap under --max-bytes 9216, got {} B",
+        report.output.len()
+    );
+    let parsed: Value = serde_json::from_slice(&report.output).unwrap();
+    assert_eq!(parsed["_tkr_truncated"], json!(true));
+    assert_eq!(parsed["_tkr_counts"][".assets"], json!(10));
+
+    // Wide object schema sketch must prioritize `assets[10]` even past the first 10 keys.
+    let ctx = TransformContext {
+        tool: "curl",
+        args: &[],
+    };
+    let (_, note) = JsonTransformer {
+        profile: JsonProfile::Generic,
+    }
+    .transform_with_report(&raw, &ctx);
+    let note_str = note.expect("expected schema sketch note");
+    assert!(
+        note_str.contains("assets[10]"),
+        "expected prioritized assets[10] in schema sketch, got: {note_str}"
+    );
+}
