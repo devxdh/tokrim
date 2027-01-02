@@ -6,8 +6,8 @@ use serde_json::json;
 
 use super::guard::{check_dangerous_command, is_guard_enabled};
 use super::snapshot::{
-    find_git_root, is_undo_enabled, list_snapshots, plan_restore, prune_snapshots,
-    restore_single_file, restore_snapshot,
+    file_exists_in_snapshot, find_git_root, is_safe_repo_rel_path, is_undo_enabled, list_snapshots,
+    plan_restore, prune_snapshots, restore_single_file, restore_snapshot,
 };
 use crate::ui;
 
@@ -46,7 +46,9 @@ pub fn run_undo(args: &[String]) -> i32 {
                 match v.parse::<u64>() {
                     Ok(n) if n >= 1 => prune_days = Some(n),
                     _ => {
-                        eprintln!("tkr undo: invalid --days '{v}'");
+                        eprintln!(
+                            "tkr undo: invalid --days '{v}' (expected positive integer; omit --days to prune all)"
+                        );
                         return 2;
                     }
                 }
@@ -61,18 +63,32 @@ pub fn run_undo(args: &[String]) -> i32 {
                 i += 1;
             }
             s if s.starts_with("--file=") => {
-                single_file = Some(PathBuf::from(&s["--file=".len()..]));
+                let v = &s["--file=".len()..];
+                if v.is_empty() {
+                    eprintln!("tkr undo: missing value for --file");
+                    return 2;
+                }
+                single_file = Some(PathBuf::from(v));
             }
             "--session" => {
                 let Some(v) = args.get(i + 1) else {
                     eprintln!("tkr undo: missing value for --session");
                     return 2;
                 };
+                if v.is_empty() {
+                    eprintln!("tkr undo: missing value for --session");
+                    return 2;
+                }
                 session_filter = Some(v.to_string());
                 i += 1;
             }
             s if s.starts_with("--session=") => {
-                session_filter = Some(s["--session=".len()..].to_string());
+                let v = &s["--session=".len()..];
+                if v.is_empty() {
+                    eprintln!("tkr undo: missing value for --session");
+                    return 2;
+                }
+                session_filter = Some(v.to_string());
             }
             "--check" => {
                 let rest = &args[i + 1..];
@@ -163,7 +179,14 @@ pub fn run_undo(args: &[String]) -> i32 {
         return 0;
     }
 
-    let max_items = if show_all { None } else { Some(20) };
+    // Load full history when resolving an explicit step/ID so older snapshots work without --all.
+    let resolving_explicit =
+        !show_list && !show_status && target.as_deref().is_some_and(|t| t != "latest");
+    let max_items = if show_all || resolving_explicit {
+        None
+    } else {
+        Some(20)
+    };
     let records = list_snapshots(&repo_root, session_filter.as_deref(), max_items);
 
     if show_status {
@@ -187,7 +210,7 @@ pub fn run_undo(args: &[String]) -> i32 {
                 records.len()
             );
             println!(
-                "  Snapshots: {}  ·  Seatbelt: {}",
+                "  Snapshots: {}  ·  Guard: {}",
                 if is_undo_enabled() {
                     "on"
                 } else {
@@ -276,11 +299,47 @@ pub fn run_undo(args: &[String]) -> i32 {
 
     if let Some(ref file) = single_file {
         let rel = file.to_string_lossy();
+        let Some(safe_rel) = is_safe_repo_rel_path(&rel) else {
+            eprintln!("tkr undo: invalid repository-relative path '{rel}'");
+            return 1;
+        };
         if dry_run {
-            println!(
-                "Would restore '{rel}' from snapshot {} ({}).",
-                chosen.short_id, chosen.when
-            );
+            let exists = file_exists_in_snapshot(&repo_root, &chosen.commit, &safe_rel);
+            let live_exists = repo_root.join(&safe_rel).exists();
+            let action = if exists {
+                "restore"
+            } else if live_exists {
+                "remove"
+            } else {
+                "missing"
+            };
+            if as_json {
+                println!(
+                    "{}",
+                    json!({
+                        "commit": chosen.commit,
+                        "short_id": chosen.short_id,
+                        "file": rel.as_ref(),
+                        "action": action
+                    })
+                );
+            } else if exists {
+                println!(
+                    "Would restore '{rel}' from snapshot {} ({}).",
+                    chosen.short_id, chosen.when
+                );
+            } else if live_exists {
+                println!(
+                    "Would remove '{rel}' (not present in snapshot {} ({})).",
+                    chosen.short_id, chosen.when
+                );
+            } else {
+                eprintln!(
+                    "tkr undo: file '{rel}' does not exist in snapshot {}",
+                    chosen.short_id
+                );
+                return 1;
+            }
             return 0;
         }
         return match restore_single_file(&repo_root, &chosen.commit, &rel) {
@@ -377,8 +436,8 @@ fn print_undo_help() {
            --all             Show all snapshots instead of the latest 20\n  \
            --prune           Delete stored undo refs (combine with --days <N>)\n  \
            --days, -d <N>    Used with --prune to keep recent snapshots\n  \
-           --status          Show snapshot count and seatbelt status\n  \
-           --check <cmd...>  Test whether the safety seatbelt blocks a command\n  \
+           --status          Show snapshot count and guard status\n  \
+           --check <cmd...>  Test whether the command guard blocks a command\n  \
            --json            Print JSON output\n  \
            --no-color        Disable ANSI colors\n  \
            -h, --help        Print this help\n\n\

@@ -240,7 +240,12 @@ pub(super) fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOu
             arr.iter()
                 .any(|entry| has_hook_command(&entry.to_string(), "session-start"))
         });
-    if already && has_start && !has_broken_windows {
+    let has_broken_start = cfg!(windows)
+        && root
+            .get("hooks")
+            .and_then(|h| h.get("SessionStart"))
+            .is_some_and(|v| entry_has_doubled_windows_backslash(v, "session-start"));
+    if already && has_start && !has_broken_windows && !has_broken_start {
         return Ok(InitOutcome::AlreadyPresent(settings_path));
     }
     if dry_run {
@@ -277,7 +282,7 @@ pub(super) fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOu
             }]
         }));
     }
-    if !has_start {
+    if !has_start || has_broken_start {
         let start_arr = hooks_obj
             .entry("SessionStart")
             .or_insert_with(|| json!([]))
@@ -285,6 +290,9 @@ pub(super) fn apply_hook_gemini(home: &Path, dry_run: bool) -> io::Result<InitOu
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "SessionStart must be an array")
             })?;
+        if has_broken_start {
+            start_arr.retain(|entry| !has_hook_command(&entry.to_string(), "session-start"));
+        }
         start_arr.push(json!({
             "hooks": [{
                 "name": "tokrim-learned",

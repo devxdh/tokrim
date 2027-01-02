@@ -23,10 +23,10 @@ tkr undo a1b2c3d4
 # Restore a single file only
 tkr undo --file src/auth.rs
 
-# Check snapshot count and seatbelt status
+# Check snapshot count and guard status
 tkr undo --status
 
-# Test whether the safety seatbelt would block a command
+# Test whether the command guard blocks a command
 tkr undo --check "git push --force origin main"
 
 # Delete stored undo refs older than 14 days (omit --days to clear all)
@@ -41,11 +41,11 @@ tkr undo --prune --days 14
 - Skips snapshots when any single untracked file is larger than 50 MB to prevent `.git/objects` bloat.
 - Unchanged trees are deduplicated (no duplicate snapshot commit).
 
-## What the seatbelt blocks
+## What the guard blocks
 
 Only irreversible actions:
 
-- Catastrophic `rm -rf` targeting `/`, `/*`, `~`, `~/...`, `$HOME`, `..`, `.`, or `.git`.
+- Catastrophic `rm -rf` targeting `/`, `/*`, `./*`, `../*`, `~`, `~/...`, `$HOME`, `..`, `.`, or `.git`.
 - `git push --force`, `-f`, or `+ref` (suggests `--force-with-lease`, which is allowed).
 - Destructive SQL (`DROP TABLE`, `DROP DATABASE`, `DROP SCHEMA`, `TRUNCATE TABLE`) via `psql`, `mysql`, `mariadb`, `sqlite3`, `sqlcmd`, or `cockroach`.
 - `curl` / `wget` uploads referencing credential files (`.env`, `id_rsa`, `id_ed25519`, `.aws/credentials`, `.npmrc`, `*.pem`, `*.key`).
@@ -57,7 +57,7 @@ Quoted text like `git commit -m "avoid DROP TABLE"` or `echo "rm -rf ~"` is igno
 ## Opt-outs
 
 - `TOKRIM_UNDO=0` disables shadow Git snapshots.
-- `TOKRIM_GUARD=0` disables seatbelt blocks and the retry breaker.
+- `TOKRIM_GUARD=0` disables command blocks and the retry breaker.
 - `--dry-run` on `tkr undo` previews changes without touching disk.
 - Reverting a snapshot saves a `backup` snapshot first so running `tkr undo` again reverts the undo.
 
@@ -73,7 +73,7 @@ Quoted text like `git commit -m "avoid DROP TABLE"` or `echo "rm -rf ~"` is igno
 | `--all` | Show all snapshots instead of the latest 20 |
 | `--prune` | Delete stored undo refs (pair with `--days <N>`) |
 | `-d`, `--days <N>` | Age threshold for `--prune` |
-| `--status` | Show snapshot count and seatbelt status |
-| `--check <cmd...>` | Test whether the seatbelt blocks a command |
+| `--status` | Show snapshot count and guard status |
+| `--check <cmd...>` | Test whether the command guard blocks a command |
 | `--json` | Print JSON |
 | `--no-color` | Disable ANSI colors |

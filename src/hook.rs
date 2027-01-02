@@ -22,7 +22,7 @@ pub mod permissions;
 pub fn run_hook(args: &[String]) -> i32 {
     let Some(target) = args.first().map(String::as_str) else {
         eprintln!(
-            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|post|post-failure|post-copilot|post-cursor|post-openclaw|post-pi|cursor|codex|gemini|copilot|cline>"
+            "Usage: tkr hook <antigravity|agy-post|agy-post-invalidate|claude|post|post-failure|post-copilot|post-cursor|post-openclaw|post-pi|cursor|codex|gemini|copilot|cline|session-start>"
         );
         return 2;
     };
@@ -35,7 +35,9 @@ pub fn run_hook(args: &[String]) -> i32 {
     let Ok(val) = serde_json::from_str::<Value>(&input) else {
         match target {
             "antigravity" | "gemini" => println!("{{\"decision\":\"allow\"}}"),
-            "agy-post" | "post-antigravity" | "agy-post-invalidate" => println!("{{}}"),
+            "agy-post" | "post-antigravity" | "agy-post-invalidate" | "session-start" => {
+                println!("{{}}")
+            }
             "cursor" => println!("{{\"permission\":\"allow\"}}"),
             "copilot" => println!("{{}}"),
             "cline" => println!("{{\"cancel\":false}}"),
@@ -102,7 +104,7 @@ pub fn run_hook(args: &[String]) -> i32 {
         }
         other => {
             eprintln!(
-                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-failure, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, or cline)",
+                "tkr hook: unknown target '{}' (expected antigravity, agy-post, agy-post-invalidate, claude, post, post-failure, post-copilot, post-cursor, post-openclaw, post-pi, cursor, codex, gemini, copilot, cline, or session-start)",
                 other
             );
             return 2;
@@ -140,7 +142,7 @@ pub fn run_rewrite(args: &[String]) -> i32 {
 
 /// Handles Antigravity `PreToolUse` JSON (`toolCall.args.CommandLine`) and prints
 /// an `allow` decision with an optional `overwrite.CommandLine`, or `deny` when blocked
-/// by the Safe YOLO seatbelt / retry circuit-breaker.
+/// by the command guard.
 /// Why: Antigravity's `PreToolUse` schema requires `"decision": "allow"` alongside `"overwrite"`.
 fn handle_antigravity(val: &Value) {
     let cmd = val
@@ -407,7 +409,7 @@ fn handle_claude(val: &Value) {
             return;
         }
 
-        // Run Safe YOLO seatbelt + retry breaker + shadow snapshot before rewriting.
+        // Run command guard + retry breaker + shadow snapshot before rewriting.
         if let Some(block) = guard_and_snapshot(original, val, "claude") {
             let out = json!({
                 "hookSpecificOutput": {
@@ -754,7 +756,7 @@ fn extract_hook_cwd(val: &Value) -> Option<std::path::PathBuf> {
     std::env::current_dir().ok()
 }
 
-/// Runs Safe YOLO seatbelt checks and takes a shadow Git snapshot before mutating commands.
+/// Runs command guard checks and takes a shadow Git snapshot before mutating commands.
 /// Always fails open on snapshot errors so a broken repo never stalls an agent.
 fn guard_and_snapshot(
     original: &str,
@@ -777,7 +779,10 @@ fn guard_and_snapshot(
 /// Prints `{}` (no tokens, no context mutation) when no rules file exists for this repo.
 pub fn handle_session_start(target: &str, val: &Value) {
     let Some(text) = load_learned_rules_for_hook(val) else {
-        if matches!(target, "antigravity" | "claude" | "codex" | "gemini") {
+        if matches!(
+            target,
+            "antigravity" | "agy" | "claude" | "codex" | "gemini"
+        ) {
             println!("{{}}");
         }
         return;

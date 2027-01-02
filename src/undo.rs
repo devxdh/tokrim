@@ -1,8 +1,8 @@
-//! Shadow Git undo snapshots and Safe YOLO seatbelt (`tkr undo`).
+//! Shadow Git undo snapshots and command safety guard (`tkr undo`).
 //!
 //! Snapshots the working tree (tracked + untracked, honoring `.gitignore`) into
 //! hidden `refs/tkr/undo/<session>` commits before mutating agent commands, and
-//! blocks irreversible disasters or runaway identical-command retry loops.
+//! blocks irreversible actions or repeated identical-command loops.
 
 mod cli;
 mod guard;
@@ -18,3 +18,13 @@ pub use snapshot::{
     is_undo_enabled, list_snapshots, plan_restore, prune_snapshots, restore_single_file,
     restore_snapshot, take_snapshot, take_snapshot_at_root,
 };
+
+pub(super) fn truncate_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let mut out: String = s.chars().take(max.saturating_sub(3)).collect();
+        out.push_str("...");
+        out
+    }
+}

@@ -6,11 +6,12 @@
 //! and `.git/index` are never touched.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
+use super::truncate_chars;
 use crate::sessions;
 
 /// Hidden ref namespace holding `tkr undo` snapshot chains.
@@ -65,14 +66,13 @@ pub struct RestorePlan {
 struct TempIndex(PathBuf);
 
 impl TempIndex {
-    fn new(repo_root: &Path) -> Self {
+    fn new(git_dir: Option<&Path>) -> Self {
         let name = format!(
             "tkr-undo-idx-{}-{:016x}",
             std::process::id(),
             fastrand::u64(..)
         );
         // Prefer `.git/` when writable so the index stays on the same filesystem.
-        let git_dir = resolve_git_dir(repo_root);
         let path = if let Some(gd) = git_dir
             && gd.is_dir()
         {
@@ -101,33 +101,36 @@ pub fn is_undo_enabled() -> bool {
 
 /// Returns the Git repository root containing `dir`, or `None` if outside Git.
 pub fn find_git_root(dir: &Path) -> Option<PathBuf> {
+    resolve_repo_paths(dir).map(|(root, _)| root)
+}
+
+/// Resolves both `--show-toplevel` and `--git-dir` in a single `git rev-parse` call.
+fn resolve_repo_paths(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let out = git_cmd(dir)
-        .args(["rev-parse", "--show-toplevel"])
+        .args(["rev-parse", "--show-toplevel", "--git-dir"])
         .output()
         .ok()?;
     if !out.status.success() {
         return None;
     }
     let text = String::from_utf8(out.stdout).ok()?;
-    let trimmed = text.trim();
-    (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+    let mut lines = text.lines();
+    let root = PathBuf::from(lines.next()?.trim());
+    if root.as_os_str().is_empty() {
+        return None;
+    }
+    let gd_raw = lines.next().map(str::trim).unwrap_or(".git");
+    let gd_path = PathBuf::from(gd_raw);
+    let git_dir = if gd_path.is_absolute() {
+        gd_path
+    } else {
+        dir.join(gd_path)
+    };
+    Some((root, git_dir))
 }
 
 fn resolve_git_dir(repo_root: &Path) -> Option<PathBuf> {
-    let out = git_cmd(repo_root)
-        .args(["rev-parse", "--git-dir"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let raw = String::from_utf8(out.stdout).ok()?;
-    let p = PathBuf::from(raw.trim());
-    Some(if p.is_absolute() {
-        p
-    } else {
-        repo_root.join(p)
-    })
+    resolve_repo_paths(repo_root).map(|(_, gd)| gd)
 }
 
 /// Captures the current working tree (tracked + untracked, honoring `.gitignore`)
@@ -142,15 +145,27 @@ pub fn take_snapshot(
     if !is_undo_enabled() {
         return SnapshotOutcome::Skipped("disabled by TOKRIM_UNDO=0");
     }
-    let Some(repo_root) = find_git_root(dir) else {
+    let Some((repo_root, git_dir)) = resolve_repo_paths(dir) else {
         return SnapshotOutcome::Skipped("not a git repository");
     };
-    take_snapshot_at_root(&repo_root, cmd, tool, session, kind)
+    take_snapshot_inner(&repo_root, Some(&git_dir), cmd, tool, session, kind)
 }
 
 /// Same as [`take_snapshot`] when the repo root is already resolved.
 pub fn take_snapshot_at_root(
     repo_root: &Path,
+    cmd: &str,
+    tool: &str,
+    session: Option<&str>,
+    kind: &str,
+) -> SnapshotOutcome {
+    let git_dir = resolve_git_dir(repo_root);
+    take_snapshot_inner(repo_root, git_dir.as_deref(), cmd, tool, session, kind)
+}
+
+fn take_snapshot_inner(
+    repo_root: &Path,
+    git_dir: Option<&Path>,
     cmd: &str,
     tool: &str,
     session: Option<&str>,
@@ -163,7 +178,7 @@ pub fn take_snapshot_at_root(
     let safe_session = sanitize_ref_segment(session.unwrap_or("default"));
     let ref_name = format!("{UNDO_REF_PREFIX}{safe_session}");
 
-    let Some(tree_hash) = build_working_tree(repo_root) else {
+    let Some(tree_hash) = build_working_tree(repo_root, git_dir) else {
         return SnapshotOutcome::Skipped("failed to write shadow tree");
     };
 
@@ -237,16 +252,15 @@ pub fn list_snapshots(
 
     let now_s = sessions::now_unix_s();
     let mut records = Vec::new();
-    let per_ref_limit = max_items.unwrap_or(100).max(20);
 
     for ref_name in refs {
-        let out = git_cmd(repo_root)
-            .args([
-                "log",
-                &format!("-n{per_ref_limit}"),
-                "--format=%H%x00%ct%x00%B%x1e",
-                &ref_name,
-            ])
+        let mut cmd = git_cmd(repo_root);
+        cmd.arg("log");
+        if let Some(limit) = max_items {
+            cmd.arg(format!("-n{}", limit.max(20)));
+        }
+        let out = cmd
+            .args(["--format=%H%x00%ct%x00%B%x1e", &ref_name])
             .output();
         let Ok(out) = out else {
             continue;
@@ -275,7 +289,7 @@ pub fn list_snapshots(
                 .map(|m| m.ts)
                 .filter(|&t| t > 0)
                 .unwrap_or(fallback_ts);
-            let short_id: String = commit.chars().take(8).collect();
+            let short_id = short_hash(commit);
             let fallback_session = ref_name
                 .strip_prefix(UNDO_REF_PREFIX)
                 .unwrap_or("default")
@@ -314,11 +328,56 @@ pub fn list_snapshots(
     records
 }
 
+/// Validates that `rel` is a safe repository-relative path outside `.git/`.
+/// Uses `Path::components()` so names like `src/foo..bar.rs` are allowed while
+/// `..`, absolute paths, Windows drive prefixes, and `.git/...` are rejected.
+pub(super) fn is_safe_repo_rel_path(rel: &str) -> Option<PathBuf> {
+    if rel.is_empty() || rel.contains('\0') {
+        return None;
+    }
+    let normalized = rel.replace('\\', "/");
+    let stripped = normalized.strip_prefix("./").unwrap_or(&normalized);
+    if stripped.is_empty() || stripped.starts_with('/') {
+        return None;
+    }
+    // Reject Windows drive-letter prefixes (`C:/...`) even when checked on Unix.
+    let b = stripped.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        return None;
+    }
+    let mut clean = PathBuf::new();
+    let mut first = true;
+    for comp in Path::new(stripped).components() {
+        match comp {
+            Component::CurDir => continue,
+            Component::Normal(seg) => {
+                if first && seg == ".git" {
+                    return None;
+                }
+                first = false;
+                clean.push(seg);
+            }
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    (!clean.as_os_str().is_empty()).then_some(clean)
+}
+
 /// Computes which files would be restored or removed when reverting to `target_commit`.
 pub fn plan_restore(repo_root: &Path, target_commit: &str) -> Result<RestorePlan, String> {
+    let git_dir = resolve_git_dir(repo_root);
+    let (plan, _) = plan_restore_with_tree(repo_root, git_dir.as_deref(), target_commit)?;
+    Ok(plan)
+}
+
+fn plan_restore_with_tree(
+    repo_root: &Path,
+    git_dir: Option<&Path>,
+    target_commit: &str,
+) -> Result<(RestorePlan, String), String> {
     let target_tree = resolve_ref(repo_root, &format!("{target_commit}^{{tree}}"))
         .ok_or_else(|| format!("snapshot '{target_commit}' not found"))?;
-    let current_tree = build_working_tree(repo_root)
+    let current_tree = build_working_tree(repo_root, git_dir)
         .ok_or_else(|| "failed to inspect working tree".to_string())?;
 
     let mut modified_or_deleted = Vec::new();
@@ -351,7 +410,7 @@ pub fn plan_restore(repo_root: &Path, target_commit: &str) -> Result<RestorePlan
             let Some(path) = iter.next() else {
                 break;
             };
-            if path.is_empty() || path.starts_with(".git/") {
+            if is_safe_repo_rel_path(path).is_none() {
                 continue;
             }
             if status == "A" {
@@ -362,36 +421,49 @@ pub fn plan_restore(repo_root: &Path, target_commit: &str) -> Result<RestorePlan
         }
     }
 
-    Ok(RestorePlan {
-        commit: target_commit.to_string(),
-        short_id: target_commit.chars().take(8).collect(),
-        modified_or_deleted,
-        added_after,
-    })
+    Ok((
+        RestorePlan {
+            commit: target_commit.to_string(),
+            short_id: short_hash(target_commit),
+            modified_or_deleted,
+            added_after,
+        },
+        target_tree,
+    ))
 }
 
 /// Restores the entire working tree to `target_commit`, saving a `pre-undo` safety
 /// snapshot first so the user can always undo the undo. Never mutates `.git/index`.
 pub fn restore_snapshot(repo_root: &Path, target_commit: &str) -> Result<RestorePlan, String> {
-    let plan = plan_restore(repo_root, target_commit)?;
+    if has_oversized_untracked(repo_root) {
+        return Err(
+            "refusing to overwrite working tree: untracked file exceeds 50 MB backup cap (move it or use --file <path>)"
+                .to_string(),
+        );
+    }
+
+    let git_dir = resolve_git_dir(repo_root);
+    let (plan, target_tree) = plan_restore_with_tree(repo_root, git_dir.as_deref(), target_commit)?;
     if plan.modified_or_deleted.is_empty() && plan.added_after.is_empty() {
         return Ok(plan);
     }
 
     // Save current state before overwriting so the user can revert an accidental undo.
-    let _ = take_snapshot_at_root(
+    if let SnapshotOutcome::Skipped(reason) = take_snapshot_inner(
         repo_root,
+        git_dir.as_deref(),
         "tkr undo backup",
         "undo",
         Some("undo-backup"),
         "pre-undo",
-    );
-
-    let target_tree = resolve_ref(repo_root, &format!("{target_commit}^{{tree}}"))
-        .ok_or_else(|| format!("snapshot '{target_commit}' not found"))?;
+    ) {
+        return Err(format!(
+            "backup snapshot failed ({reason}); nothing changed"
+        ));
+    }
 
     // Restore modified & deleted files via a temporary shadow index so `.git/index` is untouched.
-    let temp_idx = TempIndex::new(repo_root);
+    let temp_idx = TempIndex::new(git_dir.as_deref());
     let read_ok = git_cmd(repo_root)
         .env("GIT_INDEX_FILE", temp_idx.path())
         .args(["read-tree", &target_tree])
@@ -409,14 +481,14 @@ pub fn restore_snapshot(repo_root: &Path, target_commit: &str) -> Result<Restore
         return Err("git checkout-index failed".to_string());
     }
 
-    // Remove files created after the target snapshot (strictly inside repo root, never `.git/`).
+    // Remove files created after the target snapshot (strictly inside repo root, never via symlinks).
     let canonical_root = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
     for rel in &plan.added_after {
-        if rel.contains("..") || rel.starts_with('/') || rel.starts_with(".git") {
+        let Some(safe_rel) = is_safe_repo_rel_path(rel) else {
             continue;
-        }
-        let target_path = canonical_root.join(rel);
-        if target_path.starts_with(&canonical_root)
+        };
+        let target_path = canonical_root.join(&safe_rel);
+        if ancestor_inside_root(&target_path, &canonical_root)
             && (target_path.is_file() || target_path.is_symlink())
         {
             let _ = fs::remove_file(&target_path);
@@ -427,48 +499,84 @@ pub fn restore_snapshot(repo_root: &Path, target_commit: &str) -> Result<Restore
     Ok(plan)
 }
 
+/// Checks whether `rel_path` exists in `target_commit`.
+pub(super) fn file_exists_in_snapshot(
+    repo_root: &Path,
+    target_commit: &str,
+    rel_path: &Path,
+) -> bool {
+    let spec = format!("{target_commit}:{}", rel_path_to_git(rel_path));
+    git_cmd(repo_root)
+        .args(["cat-file", "-e", &spec])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 /// Restores a single file `rel_path` from `target_commit` (leaving `.git/index` untouched).
 pub fn restore_single_file(
     repo_root: &Path,
     target_commit: &str,
     rel_path: &str,
 ) -> Result<(), String> {
-    let clean_rel = rel_path.replace('\\', "/");
-    let clean_rel = clean_rel.trim_start_matches("./");
-    if clean_rel.is_empty() || clean_rel.starts_with('/') || clean_rel.contains("..") {
+    let Some(safe_rel) = is_safe_repo_rel_path(rel_path) else {
         return Err(format!("invalid repository-relative path '{rel_path}'"));
+    };
+    let git_rel = rel_path_to_git(&safe_rel);
+    if resolve_ref(repo_root, &format!("{target_commit}^{{commit}}")).is_none() {
+        return Err(format!(
+            "snapshot '{}' does not exist",
+            short_hash(target_commit)
+        ));
     }
 
-    // Save current state before overwriting.
-    let _ = take_snapshot_at_root(
-        repo_root,
-        &format!("tkr undo --file {clean_rel}"),
-        "undo",
-        Some("undo-backup"),
-        "pre-undo",
-    );
+    let git_dir = resolve_git_dir(repo_root);
+    if is_undo_enabled()
+        && let SnapshotOutcome::Skipped(reason) = take_snapshot_inner(
+            repo_root,
+            git_dir.as_deref(),
+            &format!("tkr undo --file {git_rel}"),
+            "undo",
+            Some("undo-backup"),
+            "pre-undo",
+        )
+    {
+        return Err(format!(
+            "backup snapshot failed ({reason}); nothing changed"
+        ));
+    }
 
-    let spec = format!("{target_commit}:{clean_rel}");
+    let canonical_root = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let dest = canonical_root.join(&safe_rel);
+    if !ancestor_inside_root(&dest, &canonical_root) {
+        return Err(format!(
+            "refusing to write outside repository for '{git_rel}'"
+        ));
+    }
+
+    let spec = format!("{target_commit}:{git_rel}");
     let out = git_cmd(repo_root)
         .args(["show", &spec])
         .output()
         .map_err(|e| format!("git show failed: {e}"))?;
-    let dest = repo_root.join(clean_rel);
     if out.status.success() {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("failed to create dir: {e}"))?;
         }
-        fs::write(&dest, &out.stdout).map_err(|e| format!("failed to write '{clean_rel}': {e}"))?;
+        fs::write(&dest, &out.stdout).map_err(|e| format!("failed to write '{git_rel}': {e}"))?;
         Ok(())
     } else if dest.is_file() || dest.is_symlink() {
-        fs::remove_file(&dest).map_err(|e| format!("failed to remove '{clean_rel}': {e}"))?;
+        fs::remove_file(&dest).map_err(|e| format!("failed to remove '{git_rel}': {e}"))?;
         Ok(())
     } else {
         Err(format!(
-            "file '{clean_rel}' does not exist in snapshot {}",
-            &target_commit[..target_commit.len().min(8)]
+            "file '{git_rel}' does not exist in snapshot {}",
+            short_hash(target_commit)
         ))
     }
+}
+
+fn rel_path_to_git(rel: &Path) -> String {
+    rel.to_string_lossy().replace('\\', "/")
 }
 
 /// Deletes `refs/tkr/undo/*` refs older than `older_than_days` (or all when `None`).
@@ -507,8 +615,8 @@ pub fn prune_snapshots(repo_root: &Path, older_than_days: Option<u64>) -> usize 
 }
 
 /// Builds a Git tree hash representing the current working tree using a temp index.
-fn build_working_tree(repo_root: &Path) -> Option<String> {
-    let temp_idx = TempIndex::new(repo_root);
+fn build_working_tree(repo_root: &Path, git_dir: Option<&Path>) -> Option<String> {
+    let temp_idx = TempIndex::new(git_dir);
     let has_head = resolve_ref(repo_root, "HEAD").is_some();
     let init_ok = if has_head {
         git_cmd(repo_root)
@@ -618,6 +726,17 @@ fn git_cmd(dir: &Path) -> Command {
     cmd
 }
 
+fn ancestor_inside_root(path: &Path, canonical_root: &Path) -> bool {
+    let mut cur = path.parent();
+    while let Some(dir) = cur {
+        if dir.exists() {
+            return fs::canonicalize(dir).is_ok_and(|cp| cp.starts_with(canonical_root));
+        }
+        cur = dir.parent();
+    }
+    false
+}
+
 fn clean_empty_parents(file_path: &Path, root: &Path) {
     let mut cur = file_path.parent();
     while let Some(dir) = cur {
@@ -650,12 +769,6 @@ fn sanitize_ref_segment(raw: &str) -> String {
     }
 }
 
-fn truncate_chars(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        let mut out: String = s.chars().take(max.saturating_sub(3)).collect();
-        out.push_str("...");
-        out
-    }
+fn short_hash(commit: &str) -> String {
+    commit.chars().take(8).collect()
 }

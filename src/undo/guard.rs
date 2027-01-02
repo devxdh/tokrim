@@ -1,8 +1,8 @@
-//! Safe YOLO seatbelt and runaway retry circuit-breaker for `tkr hook`.
+//! Command safety guard and retry loop breaker for `tkr hook`.
 //!
-//! Blocks only irreversible disasters (catastrophic `rm`, `git push --force`,
+//! Blocks irreversible actions (catastrophic `rm`, `git push --force`,
 //! destructive SQL statements, uploading sensitive credential files over HTTP,
-//! raw disk writes) and stops runaway identical-command retry loops.
+//! raw disk writes) and stops repeated identical-command loops.
 //!
 //! Uses [`crate::hook::lexer`] so quoted prose like `git commit -m "DROP TABLE"`
 //! or `echo "rm -rf ~"` never triggers false blocks. Set `TOKRIM_GUARD=0` to bypass.
@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::truncate_chars;
 use crate::hook::lexer;
 use crate::sessions;
 use crate::spill;
@@ -23,7 +24,7 @@ const RETRY_LIMIT: usize = 4;
 /// Time window (seconds) in which consecutive identical commands count as a loop.
 const RETRY_WINDOW_SECS: i64 = 120;
 
-/// Verdict returned by the Safe YOLO seatbelt.
+/// Verdict returned by the command safety guard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockVerdict {
     pub rule: &'static str,
@@ -91,7 +92,7 @@ pub fn check_dangerous_command(cmd: &str) -> Option<BlockVerdict> {
     None
 }
 
-/// Checks both the seatbelt rules and the per-session runaway retry breaker.
+/// Checks both the guard rules and the per-session repeated-command breaker.
 pub fn check_command_with_retry(cmd: &str, session_id: Option<&str>) -> Option<BlockVerdict> {
     if !is_guard_enabled() {
         return None;
@@ -176,6 +177,8 @@ fn check_rm(bin: &str, args: &[String]) -> Option<BlockVerdict> {
         let norm = t.trim_end_matches('/');
         let catastrophic = t == "/"
             || t == "/*"
+            || t == "./*"
+            || t == "../*"
             || norm == "~"
             || t.starts_with("~/")
             || norm == "$HOME"
@@ -183,7 +186,6 @@ fn check_rm(bin: &str, args: &[String]) -> Option<BlockVerdict> {
             || norm == "${HOME}"
             || t.starts_with("${HOME}/")
             || norm == ".."
-            || norm == "../"
             || norm == ".git"
             || t.starts_with(".git/")
             || norm == ".";
@@ -199,15 +201,35 @@ fn check_rm(bin: &str, args: &[String]) -> Option<BlockVerdict> {
     None
 }
 
+/// Extracts `(subcommand, rest)` from `git` args, skipping global flags like `-C <dir>`.
+fn git_subcommand_and_rest(args: &[String]) -> Option<(&str, &[String])> {
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if matches!(
+            a,
+            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--exec-path"
+        ) {
+            i += 2;
+            continue;
+        }
+        if a.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        return Some((a, &args[i + 1..]));
+    }
+    None
+}
+
 fn check_git_force_push(bin: &str, args: &[String]) -> Option<BlockVerdict> {
     if bin != "git" {
         return None;
     }
-    let sub_idx = args.iter().position(|a| !a.starts_with('-'))?;
-    if args[sub_idx] != "push" {
+    let (sub, rest) = git_subcommand_and_rest(args)?;
+    if sub != "push" {
         return None;
     }
-    let rest = &args[sub_idx + 1..];
     let has_lease = rest
         .iter()
         .any(|a| a == "--force-with-lease" || a.starts_with("--force-with-lease="));
@@ -258,9 +280,12 @@ fn check_secret_upload(bin: &str, args: &[String]) -> Option<BlockVerdict> {
     if !matches!(bin, "curl" | "wget") {
         return None;
     }
-    let is_upload = args.iter().any(|a| {
-        matches!(
-            a.as_str(),
+    let mut upload_values: Vec<&str> = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if matches!(
+            a,
             "-d" | "--data"
                 | "--data-raw"
                 | "--data-binary"
@@ -271,20 +296,48 @@ fn check_secret_upload(bin: &str, args: &[String]) -> Option<BlockVerdict> {
                 | "--upload-file"
                 | "--post-file"
                 | "--body-file"
-        ) || a.starts_with("--data=")
-            || a.starts_with("--data-binary=@")
-            || a.starts_with("--upload-file=")
-            || a.starts_with("--post-file=")
-            || a.starts_with("--body-file=")
-    });
-    if !is_upload {
-        return None;
+        ) {
+            if let Some(next) = args.get(i + 1) {
+                upload_values.push(next.as_str());
+            }
+            i += 2;
+            continue;
+        }
+        if let Some((_, val)) = a
+            .strip_prefix("--data=")
+            .map(|v| ("", v))
+            .or_else(|| a.strip_prefix("--data-raw=").map(|v| ("", v)))
+            .or_else(|| a.strip_prefix("--data-binary=").map(|v| ("", v)))
+            .or_else(|| a.strip_prefix("--data-urlencode=").map(|v| ("", v)))
+            .or_else(|| a.strip_prefix("--form=").map(|v| ("", v)))
+            .or_else(|| a.strip_prefix("--upload-file=").map(|v| ("", v)))
+            .or_else(|| a.strip_prefix("--post-file=").map(|v| ("", v)))
+            .or_else(|| a.strip_prefix("--body-file=").map(|v| ("", v)))
+        {
+            upload_values.push(val);
+            i += 1;
+            continue;
+        }
+        // Attached short upload flags (`-d@.env`, `-T.env`, `-Ffile=@.env`).
+        for prefix in ["-d", "-F", "-T"] {
+            if let Some(val) = a.strip_prefix(prefix)
+                && !val.is_empty()
+            {
+                upload_values.push(val);
+                break;
+            }
+        }
+        i += 1;
     }
-    for a in args {
-        let candidate = a
+
+    for raw in upload_values {
+        if raw.starts_with("http://") || raw.starts_with("https://") {
+            continue;
+        }
+        let candidate = raw
             .split_once('=')
             .map(|(_, v)| v)
-            .unwrap_or(a.as_str())
+            .unwrap_or(raw)
             .trim_start_matches('@');
         if redact::is_sensitive_filename(candidate)
             || candidate.contains(".aws/credentials")
@@ -318,8 +371,10 @@ fn check_disk_destroy(bin: &str, args: &[String]) -> Option<BlockVerdict> {
         });
     }
     if bin == "chmod"
-        && args.iter().any(|a| a == "-R" || a == "--recursive")
-        && args.iter().any(|a| a == "777")
+        && args.iter().any(|a| {
+            a == "--recursive" || (a.starts_with('-') && !a.starts_with("--") && a.contains('R'))
+        })
+        && args.iter().any(|a| matches!(a.as_str(), "777" | "0777"))
         && args.iter().any(|a| a == "/" || a == "/*")
     {
         return Some(BlockVerdict {
@@ -335,7 +390,7 @@ fn check_retry_loop(cmd: &str, session_id: &str) -> Option<BlockVerdict> {
     if norm.is_empty() || !should_snapshot_command(&norm) {
         return None;
     }
-    let state_path = retry_state_path(session_id);
+    let state_path = retry_state_path(session_id)?;
     let now_s = sessions::now_unix_s();
     let prev: Option<RetryState> = fs::read_to_string(&state_path)
         .ok()
@@ -365,7 +420,7 @@ fn check_retry_loop(cmd: &str, session_id: &str) -> Option<BlockVerdict> {
         return Some(BlockVerdict {
             rule: "retry-loop",
             reason: format!(
-                "Circuit-breaker paused repeated command ({}x in {RETRY_WINDOW_SECS}s): `{}`. Inspect the error or change approach before retrying (or set TOKRIM_GUARD=0).",
+                "Paused repeated command ({}x in {RETRY_WINDOW_SECS}s): `{}`. Inspect the error or change approach before retrying (or set TOKRIM_GUARD=0).",
                 next.count,
                 truncate_chars(&norm, 80)
             ),
@@ -374,37 +429,86 @@ fn check_retry_loop(cmd: &str, session_id: &str) -> Option<BlockVerdict> {
     None
 }
 
-fn retry_state_path(session_id: &str) -> PathBuf {
+fn retry_state_path(session_id: &str) -> Option<PathBuf> {
     let safe: String = session_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .take(48)
         .collect();
-    spill::resolve_spill_dir().join(format!("retry-{safe}.json"))
+    if safe.is_empty() {
+        return None;
+    }
+    Some(spill::resolve_spill_dir().join(format!("retry-{safe}.json")))
 }
 
 fn strip_leading_wrappers(tokens: &[String]) -> Vec<String> {
     let mut i = 0usize;
     while i < tokens.len() {
         let t = tokens[i].as_str();
-        if lexer::is_env_assignment(t)
-            || matches!(
-                t,
-                "sudo" | "env" | "command" | "nohup" | "time" | "tkr" | "rtk"
-            )
-        {
+        if lexer::is_env_assignment(t) {
             i += 1;
             continue;
         }
-        if matches!(t, "--hook" | "--session" | "--max-bytes") {
-            i += if t == "--hook" { 1 } else { 2 };
-            continue;
+        match t {
+            "sudo" => {
+                i += 1;
+                while i < tokens.len() {
+                    let opt = tokens[i].as_str();
+                    if matches!(
+                        opt,
+                        "-u" | "-g" | "-h" | "-p" | "-C" | "-T" | "--user" | "--group"
+                    ) {
+                        i += 2;
+                    } else if opt.starts_with('-') && opt != "--" {
+                        i += 1;
+                    } else if opt == "--" {
+                        i += 1;
+                        break;
+                    } else {
+                        break;
+                    }
+                }
+                continue;
+            }
+            "env" => {
+                i += 1;
+                while i < tokens.len() {
+                    let opt = tokens[i].as_str();
+                    if matches!(opt, "-u" | "-C" | "--unset" | "--chdir") {
+                        i += 2;
+                    } else if opt == "-i" || opt == "--ignore-environment" || opt == "-0" {
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                continue;
+            }
+            "command" => {
+                i += 1;
+                while i < tokens.len() && matches!(tokens[i].as_str(), "-p" | "-v" | "-V") {
+                    i += 1;
+                }
+                continue;
+            }
+            "nohup" | "time" | "tkr" | "rtk" => {
+                i += 1;
+                continue;
+            }
+            "--hook" => {
+                i += 1;
+                continue;
+            }
+            "--session" | "--max-bytes" => {
+                i += 2;
+                continue;
+            }
+            _ if t.starts_with("--session=") || t.starts_with("--max-bytes=") => {
+                i += 1;
+                continue;
+            }
+            _ => break,
         }
-        if t.starts_with("--session=") || t.starts_with("--max-bytes=") {
-            i += 1;
-            continue;
-        }
-        break;
     }
     tokens[i..].to_vec()
 }
@@ -421,6 +525,10 @@ fn has_file_write_redirect(cmd: &str) -> bool {
     let mut i = 0usize;
     while i < bytes.len() {
         match bytes[i] {
+            b'\\' if !in_single && i + 1 < bytes.len() => {
+                i += 2;
+                continue;
+            }
             b'\'' if !in_double => in_single = !in_single,
             b'"' if !in_single => in_double = !in_double,
             b'>' if !in_single && !in_double => {
@@ -454,23 +562,26 @@ fn is_readonly_command(bin: &str, args: &[String]) -> bool {
         | "where" | "echo" | "printf" | "true" | "false" | "readlink" | "realpath" | "diff"
         | "jq" | "bat" | "less" | "ps" | "df" | "du" | "free" | "env" | "printenv" => true,
         "git" => {
-            matches!(
-                args.iter()
-                    .find(|a| !a.starts_with('-'))
-                    .map(String::as_str),
-                Some(
-                    "status"
-                        | "log"
-                        | "diff"
-                        | "show"
-                        | "branch"
-                        | "rev-parse"
-                        | "ls-files"
-                        | "blame"
-                )
-            ) && !args
-                .iter()
-                .any(|a| matches!(a.as_str(), "-d" | "-D" | "-m" | "-M"))
+            let Some((sub, rest)) = git_subcommand_and_rest(args) else {
+                return false;
+            };
+            match sub {
+                "status" | "log" | "rev-parse" | "ls-files" | "blame" => true,
+                "diff" | "show" => !rest
+                    .iter()
+                    .any(|a| a == "--output" || a.starts_with("--output=")),
+                "branch" => {
+                    let has_mut_flag = rest.iter().any(|a| {
+                        matches!(
+                            a.as_str(),
+                            "-d" | "-D" | "-m" | "-M" | "-c" | "-C" | "-u" | "--delete" | "--move"
+                        )
+                    });
+                    let has_positional = rest.iter().any(|a| !a.starts_with('-'));
+                    !has_mut_flag && !has_positional
+                }
+                _ => false,
+            }
         }
         "gh" => matches!(
             (
@@ -489,7 +600,7 @@ fn is_readonly_command(bin: &str, args: &[String]) -> bool {
         "find" => !args.iter().any(|a| {
             matches!(
                 a.as_str(),
-                "-delete" | "-exec" | "-execdir" | "-ok" | "-fprint"
+                "-delete" | "-exec" | "-execdir" | "-ok" | "-fprint" | "-fprintf"
             )
         }),
         "sed" => !args
@@ -506,22 +617,22 @@ fn is_readonly_command(bin: &str, args: &[String]) -> bool {
                     | "--output"
                     | "-d"
                     | "--data"
+                    | "--data-raw"
+                    | "--data-binary"
                     | "-F"
                     | "--form"
                     | "-T"
                     | "--upload-file"
-            )
+                    | "--post-file"
+                    | "--body-file"
+            ) || a.starts_with("--output=")
+                || a.starts_with("--data=")
+                || a.starts_with("-d")
+                || a.starts_with("-F")
+                || a.starts_with("-T")
+                || a.starts_with("-o")
+                || (a.starts_with('-') && !a.starts_with("--") && a[1..].contains(['o', 'O']))
         }),
         _ => false,
-    }
-}
-
-fn truncate_chars(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        let mut out: String = s.chars().take(max.saturating_sub(3)).collect();
-        out.push_str("...");
-        out
     }
 }

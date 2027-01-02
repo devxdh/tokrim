@@ -266,7 +266,7 @@ tkr undo --list                          # browse snapshots saved before agent c
 tkr undo --dry-run                       # preview files that would change
 tkr undo                                 # revert the latest step (saves a backup first)
 tkr undo --file src/auth.rs              # restore one file only
-tkr undo --check "git push --force"      # test whether the seatbelt blocks a command
+tkr undo --check "git push --force"      # test whether the guard blocks a command
 ```
 
 ### Inspect any session visually (`tkr autopsy`)
