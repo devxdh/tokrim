@@ -191,17 +191,17 @@ Using **Claude Desktop**, **Zed**, **Cline**, or **Windsurf** (apps without shel
 
 ## More tools built in
 
-You do not need hooks to try most of these. They are ordered by what people tend to reach for first:
+You do not need hooks to try most of these:
 
-| Priority | Feature | Why you would use it | Start here |
-| :--- | :--- | :--- | :--- |
-| 1 | **Undo shell changes**<br>([guide](./docs/undo.md)) | Built-in `/rewind` usually misses shell commands (`rm`, `mv`, `sed -i`, scripts, formatters). Saves a hidden snapshot before mutating agent commands (auto-pruned after 14 days, no `git log` or `stash` clutter) and pauses 4x stuck retry loops. Also has an opt-in guard (`TOKRIM_GUARD=1`) for auto-approve runs without a sandbox. | `tkr undo --list`<br>`tkr undo --diff`<br>`tkr undo --path src/auth/` |
-| 2 | **Review AI diffs**<br>([guide](./docs/review-pack-redact.md)) | Checks what an agent just changed before you push: leaked keys, risky new packages, skipped tests, and broken APIs, without guessing or calling a model. | `tkr review`<br>`tkr review --last 3`<br>`tkr review --branch` |
-| 3 | **Switch agents cleanly**<br>([guide](./docs/sessions-and-xray.md)) | Browse sessions across 10 coding agents and copy a short, redacted brief with live git state so the next agent picks up right where the last one stopped. | `tkr session list --no-tmp`<br>`tkr handoff --to codex --copy` |
-| 4 | **Stop repeat mistakes**<br>([guide](./docs/learn-and-autopsy.md)) | Reads past session logs offline, flags bloated or outdated `AGENTS.md` instructions, and turns recurring mistakes into up to 5 short rules saved outside your repo (`SessionStart` loads them automatically on supported hooks). | `tkr learn .`<br>`tkr learn . --apply` |
-| 5 | **See where tokens go**<br>([guide](./docs/sessions-and-xray.md)) | Shows how much you lose to oversized file reads, cut-off outputs, edit-mismatch retries, and secret leaks across recent sessions. Exports a shareable SVG card too. | `tkr xray --days 7`<br>`tkr xray --svg --out xray.svg` |
-| 6 | **Inspect a bad session**<br>([guide](./docs/learn-and-autopsy.md)) | Opens your worst (or any) session as a visual HTML timeline or SVG card so you can jump straight to the step where the agent looped or hit errors. | `tkr autopsy -w --html --open` |
-| 7 | **Share code safely**<br>([guide](./docs/review-pack-redact.md)) | `pack` bundles files under a token budget (full target files, outlined neighbors, secrets scrubbed) for web chats. `redact` strips keys from any pipe or checks diffs in CI. | `tkr pack src --budget 8k --copy`<br>`git diff \| tkr redact --check` |
+| Feature | Why you would use it | Start here |
+| :--- | :--- | :--- |
+| **Undo shell changes**<br>([guide](./docs/undo.md)) | Built-in `/rewind` usually misses shell commands (`rm`, `mv`, `sed -i`, scripts, formatters). Saves a hidden snapshot before mutating agent commands (auto-pruned after 14 days, no `git log` or `stash` clutter) and pauses 4x stuck retry loops. Also has an opt-in guard (`TOKRIM_GUARD=1`) for auto-approve runs without a sandbox. | `tkr undo --list`<br>`tkr undo --diff`<br>`tkr undo --path src/auth/` |
+| **Review AI diffs**<br>([guide](./docs/review-pack-redact.md)) | Checks what an agent just changed before you push: leaked keys, risky new packages, skipped tests, and broken APIs, without guessing or calling a model. | `tkr review`<br>`tkr review --last 3`<br>`tkr review --branch` |
+| **Switch agents cleanly**<br>([guide](./docs/sessions-and-xray.md)) | Browse sessions across 10 coding agents and copy a short, redacted brief with live git state so the next agent picks up right where the last one stopped. | `tkr session list --no-tmp`<br>`tkr handoff --to codex --copy` |
+| **Stop repeat mistakes**<br>([guide](./docs/learn-and-autopsy.md)) | Reads past session logs offline, flags bloated or outdated `AGENTS.md` instructions, and turns recurring mistakes into up to 5 short rules saved outside your repo (`SessionStart` loads them automatically on supported hooks). | `tkr learn .`<br>`tkr learn . --apply` |
+| **See where tokens go**<br>([guide](./docs/sessions-and-xray.md)) | Shows how much you lose to oversized file reads, cut-off outputs, edit-mismatch retries, and secret leaks across recent sessions. Exports a shareable SVG card too. | `tkr xray --days 7`<br>`tkr xray --svg --out xray.svg` |
+| **Inspect a bad session**<br>([guide](./docs/learn-and-autopsy.md)) | Opens your worst (or any) session as a visual HTML timeline or SVG card so you can jump straight to the step where the agent looped or hit errors. | `tkr autopsy -w --html --open` |
+| **Share code safely**<br>([guide](./docs/review-pack-redact.md)) | `pack` bundles files under a token budget (full target files, outlined neighbors, secrets scrubbed) for web chats. `redact` strips keys from any pipe or checks diffs in CI. | `tkr pack src --budget 8k --copy`<br>`git diff \| tkr redact --check` |
 
 All guides and a quick "pick the right command" index live in [docs/](./docs/README.md).
 
