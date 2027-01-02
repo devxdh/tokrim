@@ -35,7 +35,7 @@ pub(super) fn render_terminal(r: &AutopsyReport, p: &ui::Palette) {
     );
     println!(
         "  .raw recalls: {:>5}     Secret hits: {:>5}",
-        r.raw_recalls, r.secret_hits
+        r.raw_recalls, r.redaction_count
     );
     if r.has_token_metrics {
         println!(

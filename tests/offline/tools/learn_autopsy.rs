@@ -281,7 +281,7 @@ fn learn_mines_swaps_loops_edits_truncations_and_redacts_secrets() {
 
     let auto = build_autopsy_report(&tl, Some(&home), 1_800_000_000);
     assert_eq!(auto.errors, 3);
-    assert_eq!(auto.secret_hits, 1);
+    assert_eq!(auto.redaction_count, 1);
     assert!(auto.loops >= 1);
 
     let html = render_autopsy_html(&auto);
