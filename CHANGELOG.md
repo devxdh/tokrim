@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.41.1](https://github.com/devxdh/tokrim/compare/v1.41.0...v1.41.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* harden UTF-8 safety, redaction, routing, transformers, and Windows support ([#223](https://github.com/devxdh/tokrim/issues/223)) ([671110c](https://github.com/devxdh/tokrim/commit/671110c81a80aa82eb5882a17520a08f0e680609))
+
 ## [1.41.0](https://github.com/devxdh/tokrim/compare/v1.40.0...v1.41.0) (2027-01-02)
 
 
